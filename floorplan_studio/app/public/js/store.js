@@ -34,6 +34,10 @@ window.Store = (function () {
     /* null = "now". Set by the time scrubber so daylight can be inspected at
      * any hour without waiting for it. */
     when: null,
+    timeZone: null,             // the house's IANA zone, from Home Assistant; null = this browser's
+    lightPref: 'neutral',       // the editing light: 'neutral' or 'live' — this browser's, never the project's
+    qualityPref: 'auto',        // the editor's drawing quality (quality.js) — this browser's, never the project's
+    sunPreview: null,           // { at, elevation, azimuth } from the server for a previewed hour (Store.previewStates)
     entities: [],
     states: {},
 
@@ -290,8 +294,22 @@ window.Store = (function () {
     return SunModel.mergeConfig(S.project && S.project.sun, f && f.sun);
   }
 
+  /* The states a scene is drawn with, plus — while an hour is previewed in a
+   * house that takes its sun from sun.sun and has no location of its own —
+   * where the server says the sun is at that hour (main.js asks), in place of
+   * sun.sun's "now". While the slider moves, the LAST answer stands until a
+   * newer one arrives: falling back to now in between drew full sun at a
+   * dragged 22:00 and then snapped to night. */
+  function previewStates(states) {
+    const cfg = sunConfig();
+    const p = S.sunPreview;
+    if (!S.when || cfg.source !== 'entity' || !p) return states;
+    return Object.assign({}, states, { [cfg.sunEntity]: { state: p.elevation > 0 ? 'above_horizon' : 'below_horizon',
+      attributes: { elevation: p.elevation, azimuth: p.azimuth } } });
+  }
+
   return {
-    S, on, emit, clone, sunConfig,
+    S, on, emit, clone, sunConfig, previewStates,
     floor, theme, uiTheme, setAdvanced, setMultiSelect,
     mutate, undo, redo, replaceProject, setSynced, adoptMerged,
     uniqueId, newRoomId, newItemId, renameRoom,

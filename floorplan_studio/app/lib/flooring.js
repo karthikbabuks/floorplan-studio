@@ -890,6 +890,58 @@
     return out;
   }
 
+  /* ----------------------------------------------------------------- memo ----
+   *
+   * Every generator above is a pure function of what it is handed: the
+   * resolved options (theme tokens already substituted), the seed id, the
+   * projector and — for a field — the area it covers. The plan is rebuilt on
+   * every drag step in the editor and on every state change in the dashboard,
+   * and before this each rebuild drew every grain of gravel and every blade of
+   * grass again, then fingerprinted it, to arrive at exactly the same nodes.
+   * That was about a third of a build.
+   *
+   * So the finished output is kept, keyed on everything it depends on, and a
+   * repeat is handed the same nodes. Scripts are not kept: they are the user's
+   * own code and may read the room they are handed. The cache is bounded and
+   * least-recently-used, so a room being dragged (new bounds every step) only
+   * ever costs a few entries. The arrays are copied per call so a caller can
+   * push onto them; the nodes inside are shared and are not to be mutated —
+   * nothing in the renderer does. */
+  const MEMO_MAX = 128;
+  const memo = new Map();
+
+  /* The projector reduced to the numbers that matter. Only an affine
+   * projector — the only kind `makeProjector` makes — can be summed up this
+   * way, and one without `ppf` is not assumed to be one. */
+  function projectorKey(P) {
+    if (!P || typeof P.ppf !== 'number' || typeof P.X !== 'function' || typeof P.Y !== 'function' || typeof P.S !== 'function') return null;
+    return [P.X(0), P.Y(0), P.X(1), P.Y(1), P.S(1)].join(',');
+  }
+
+  function memoGet(k) {
+    const hit = memo.get(k);
+    if (!hit) return null;
+    memo.delete(k); memo.set(k, hit);
+    return { fill: hit.fill, defs: hit.defs.slice(), nodes: hit.nodes.slice() };
+  }
+
+  /* Kept nodes are frozen, all the way down. A node shared between two
+   * scenes must not be changed by either, and frozen it cannot be — which is
+   * also what lets `PlanScene.nodeToSvg` keep the string it made for one. */
+  function seal(n) {
+    if (!n || typeof n !== 'object' || Object.isFrozen(n)) return n;
+    if (n.attrs) Object.freeze(n.attrs);
+    if (Array.isArray(n.children)) { n.children.forEach(seal); Object.freeze(n.children); }
+    return Object.freeze(n);
+  }
+
+  function memoSet(k, out) {
+    out.defs.forEach(seal); out.nodes.forEach(seal);
+    memo.set(k, { fill: out.fill, defs: out.defs.slice(), nodes: out.nodes.slice() });
+    while (memo.size > MEMO_MAX) memo.delete(memo.keys().next().value);
+    return out;
+  }
+
   function build(flooringDoc, key, P, ctx) {
     const def = resolve(flooringDoc, key);
     let o = Object.assign({}, def.options || {});
@@ -908,9 +960,24 @@
       const s = runScript(id, o, P, ctx);
       return { fill: base.fill, defs: [], nodes: s.nodes, error: s.error };
     }
+    const pk = (TILE[gen] || FIELD[gen]) ? projectorKey(P) : null;
+    let mk = null;
+    if (pk !== null) {
+      let optsKey = null;
+      try { optsKey = JSON.stringify(o); } catch (e) { optsKey = null; }
+      if (optsKey !== null) {
+        /* A tile is drawn in its own pattern space and never reads the room;
+         * a field is drawn across the room's own bounds. */
+        const b = FIELD[gen] && ctx.bounds;
+        mk = gen + '|' + id + '|' + pk + '|' + (b ? [b.x0, b.y0, b.x1, b.y1].join(',') : '') + '|' + optsKey;
+        const hit = memoGet(mk);
+        if (hit) return hit;
+      }
+    }
     if (TILE[gen]) {
       const r = TILE[gen](id, o, P);
-      return renameDefs({ fill: r.fill, defs: r.defs, nodes: [] }, id);
+      const out = renameDefs({ fill: r.fill, defs: r.defs, nodes: [] }, id);
+      return mk ? memoSet(mk, out) : out;
     }
     if (FIELD[gen]) {
       const r = FIELD[gen](id, o, P, ctx);
@@ -921,7 +988,8 @@
        * are a slab. Anything that returns only nodes still gets exactly the
        * plain base it always got. */
       const base = r.fill ? r : TILE.plain(id, o);
-      return renameDefs({ fill: base.fill, defs: r.defs || [], nodes: r.nodes }, id);
+      const out = renameDefs({ fill: base.fill, defs: r.defs || [], nodes: r.nodes }, id);
+      return mk ? memoSet(mk, out) : out;
     }
     return { fill: o.color || '#e6eaf0', defs: [], nodes: [], error: `unknown generator "${gen}"` };
   }

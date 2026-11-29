@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Benchmark this device · Floorplan Studio</title>
+<!-- Ingress serves this under /api/hassio_ingress/<token>/, so every asset and
+     API call must be RELATIVE. No leading slashes anywhere in this file. -->
+<link rel="stylesheet" href="css/app.css">
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<style>
+  body { margin: 0; padding: 0; background: var(--appBg, #eef1f6); overflow: auto; height: auto; }
+  .bench-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--panelBg); }
+  .bench-bar h1 { font-size: 15px; margin: 0; font-weight: 600; flex: 1 1 auto; }
+  .bench-body { box-sizing: border-box; width: 100%; max-width: 1100px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
+  .bench-note { font-size: 13px; line-height: 1.5; color: var(--muted); margin: 0; }
+  .bench-status { font-size: 14px; line-height: 1.4; min-height: 1.4em; }
+  .bench-summary { font-size: 15px; line-height: 1.5; padding: 12px 14px; border: 1px solid var(--accent); border-radius: 8px; background: var(--panelBg); }
+  /* The plan is painted here for real: a hidden or off-screen stage would let
+   * the browser skip the very work being timed. */
+  .bench-stage { position: relative; overflow: hidden; width: 100%; aspect-ratio: 4 / 3; max-height: 55vh; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .bench-stage svg { display: block; position: absolute; inset: 0; }
+  /* Fixed columns: a user-agent string is one unbroken line as wide as a
+   * phone, and an auto table would push the page sideways to fit it. */
+  .bench-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; background: var(--panelBg); border-radius: 8px; overflow: hidden; }
+  .bench-table td { padding: 5px 10px; border-top: 1px solid var(--line); vertical-align: top; overflow-wrap: anywhere; }
+  .bench-c1 { width: 30%; } .bench-c2 { width: 25%; }
+  .bench-table td:nth-child(2) { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .bench-table td:nth-child(3) { color: var(--muted); }
+  .bench-section th { text-align: left; padding: 10px 10px 4px; font-size: 13px; color: var(--accent); }
+  .bench-json textarea { width: 100%; box-sizing: border-box; min-height: 180px; font: 12px ui-monospace, monospace; }
+  @media (max-width: 600px) {
+    .bench-table td { padding: 5px 6px; }
+    .bench-c1 { width: 34%; } .bench-c2 { width: 30%; }
+  }
+</style>
+</head>
+<body>
+<header class="bench-bar">
+  <h1>Benchmark this device</h1>
+  <a class="btn" href="./" title="Back to the editor">← Editor</a>
+  <button id="benchStart" class="btn primary" type="button">Start</button>
+  <button id="benchCopy" class="btn" type="button" disabled>Copy results</button>
+</header>
+<main class="bench-body" id="benchApp">
+  <p class="bench-note">Times how fast this screen draws two invented houses (the demo house and the five-floor test house): building the scene, painting it, today's night layer, switching a lamp, a canvas light pass and a short pan and zoom. Your own project is never opened. Nothing is saved or sent anywhere, and the results hold only this device's facts and timings, on this page until you copy them.</p>
+  <div class="bench-status" id="benchStatus" role="status" aria-live="polite">Loading…</div>
+  <div class="bench-summary" id="benchSummary" hidden></div>
+  <div class="bench-stage" id="benchStage" hidden></div>
+  <table class="bench-table" id="benchTable"></table>
+  <details class="bench-json"><summary>Results as JSON</summary><textarea id="benchJson" readonly spellcheck="false" aria-label="Results as JSON"></textarea></details>
+</main>
+<script src="js/shapes.js"></script>
+<script src="js/flooring.js"></script>
+<script src="js/sun.js"></script>
+<script src="js/controls.js"></script>
+<script src="js/lighting.js"></script>
+<script src="js/plan-scene.js"></script>
+<script src="js/light-canvas.js"></script>
+<script src="js/quality.js"></script>
+<script src="js/bench.js"></script>
+</body>
+</html>

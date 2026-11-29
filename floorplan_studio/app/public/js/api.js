@@ -48,6 +48,9 @@ window.API = (function () {
 
   return {
     bootstrap: () => req('api/bootstrap'),
+    /* Where the sun is at a moment, from Home Assistant's own location (the
+     * server keeps the coordinates; only the elevation and azimuth come back). */
+    sunAt: (at, tz) => req(`api/sun?at=${encodeURIComponent(at)}${tz ? `&tz=${encodeURIComponent(tz)}` : ''}`),
     project: () => req('api/project'),
     clientId: () => CLIENT_ID,
     /* `base` is the `savedAt` of the copy this document was built on. A server

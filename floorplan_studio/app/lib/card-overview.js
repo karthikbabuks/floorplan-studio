@@ -62,8 +62,21 @@ FPS_FMT.kwh = FPS_FMT.energy;
  * to and change its length with it. */
 const FPS_DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const FPS_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-function fpsShortDate(d) {
-  return `${FPS_DAYS[d.getDay()]}, ${String(d.getDate()).padStart(2, '0')}/${FPS_MONTHS[d.getMonth()]}/${String(d.getFullYear() % 100).padStart(2, '0')}`;
+function fpsShortDate(d, tz) {
+  /* On the house's calendar when a zone is given (fpsHouseZone). */
+  const p = SunModel.zoned(d, tz);
+  const weekday = new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  return `${FPS_DAYS[weekday]}, ${String(p.d).padStart(2, '0')}/${FPS_MONTHS[p.m - 1]}/${String(p.y % 100).padStart(2, '0')}`;
+}
+
+/* Which clock a dashboard's dates are on: Home Assistant's own choice for
+ * this user (Profile → Time zone): 'server' is the house's zone, 'local' the
+ * viewing device's. An older Home Assistant without the choice gets the
+ * house's. null means the device's. */
+function fpsHouseZone(hass) {
+  const locale = hass && hass.locale;
+  if (locale && locale.time_zone === 'local') return null;
+  return (hass && hass.config && SunModel.validZone(hass.config.time_zone)) || null;
 }
 
 function fpsEl(tag, cls, text) {
@@ -226,7 +239,8 @@ class FpsHouseCard extends HTMLElement {
      * card left open overnight would otherwise keep yesterday's until
      * something in the house changed. A person's picture too, which Home
      * Assistant can swap without the state moving. */
-    const sig = new Date().toDateString() + '|' + ids.map((id) => {
+    const zone = fpsHouseZone(this._hass);
+    const sig = fpsShortDate(new Date(), zone) + '|' + ids.map((id) => {
       const st = states[id] || {};
       return id + '=' + (st.state || '?') + (id.startsWith('person.') ? '@' + ((st.attributes || {}).entity_picture || '') : '');
     }).join('|');
@@ -253,7 +267,7 @@ class FpsHouseCard extends HTMLElement {
     const head = fpsEl('button', 'fps-house-head');
     head.type = 'button';
     head.appendChild(fpsEl('span', 'fps-house-title', cfg.title || FPS_DATA.project.name || 'Home'));
-    if (cfg.showDate !== false) head.appendChild(fpsEl('span', 'fps-house-date', '· ' + fpsShortDate(new Date())));
+    if (cfg.showDate !== false) head.appendChild(fpsEl('span', 'fps-house-date', '· ' + fpsShortDate(new Date(), zone)));
     const wx = cfg.weather && states[cfg.weather];
     if (wx) {
       const w = fpsEl('span', 'fps-house-wx');

@@ -26,14 +26,50 @@ window.Panels = (function () {
 
   /* ---------- toast ---------- */
 
-  let toastTimer;
+  /* Where a toast appears. It used to be fixed to the bottom of the WINDOW,
+   * which is exactly where the status bar is — so the one message most people
+   * see first ("Entity list unavailable…") sat on top of Snap, Grid, the time
+   * slider and zoom for five seconds. It now hangs off the status bar's top
+   * edge instead (`.statusbar .toast` in app.css): centred over the plan, never
+   * over the bar, the rail or the inspector, and above the bar however many
+   * rows the bar has wrapped to — no height has to be measured for that.
+   *
+   * A modal is the exception. `showModal()` puts the dialog in the browser's
+   * top layer, which nothing in the page can paint over whatever its z-index,
+   * so a toast raised from inside a dialog ("Dashboard generated", "Not valid
+   * JSON") used to be drawn underneath it and never seen. While a dialog is
+   * open the toast moves INTO it, which puts it in the top layer too. */
+  const toastHost = () => ($('modal').open ? $('modal') : document.querySelector('.statusbar'));
+  let toastTimer, toastLast = '', toastCount = 0;
+  function hideToast() {
+    clearTimeout(toastTimer);
+    $('toast').hidden = true;
+    document.body.classList.remove('toast-on');
+  }
   function toast(msg, isErr) {
     const t = $('toast');
-    t.textContent = msg;
+    const host = toastHost();
+    if (host && t.parentNode !== host) host.appendChild(t);
+    /* The same words again while they are still showing are one message
+     * that happened twice, not a second message — a count says so without
+     * the toast blinking off and back on. */
+    const again = !t.hidden && msg === toastLast;
+    toastCount = again ? toastCount + 1 : 1;
+    toastLast = msg;
     t.className = 'toast' + (isErr ? ' err' : '');
+    t.setAttribute('role', isErr ? 'alert' : 'status');
+    t.replaceChildren(...[h('span', { class: 'toast-msg' }, msg),
+      toastCount > 1 ? h('span', { class: 'toast-count' }, '×' + toastCount) : null,
+      /* An error is worth reading to the end, so it stays longer and can be
+       * dismissed by hand instead of only by waiting. */
+      isErr ? h('button', { class: 'toast-x', type: 'button', 'aria-label': 'Dismiss', title: 'Dismiss', onclick: hideToast }, '✕') : null].filter(Boolean));
     t.hidden = false;
+    /* How tall it is, for the one layout that has to make room for it: an
+     * open drawer on a phone (app.css, beside `.toast`). */
+    document.body.classList.add('toast-on');
+    document.body.style.setProperty('--toast-h', t.offsetHeight + 'px');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, isErr ? 5200 : 2600);
+    toastTimer = setTimeout(hideToast, isErr ? 8000 : 2600);
   }
 
   /* ---------- help ----------
@@ -220,6 +256,9 @@ window.Panels = (function () {
   function closeModal() {
     $('modal').close();
     $('modal').hidden = true;
+    /* A toast raised inside the dialog would otherwise close with it. */
+    const t = $('toast');
+    if (t.parentNode === $('modal')) document.querySelector('.statusbar').appendChild(t);
   }
 
   /* The panels' `adv()`/`advNote()`, for dialogs.
@@ -424,37 +463,132 @@ window.Panels = (function () {
     return svg;
   }
 
+  /* The library's per-PERSON memory: which types were picked lately, which
+   * are starred, which categories are folded. All three are about how one
+   * person works, not about the house — the same reasoning that keeps
+   * `advanced` out of project.json — so they live in this browser and a
+   * private window simply starts without them. */
+  const LIB_RECENT_KEY = 'fps.libRecent', LIB_FAV_KEY = 'fps.libFavourites', LIB_FOLD_KEY = 'fps.libFolded';
+  const LIB_RECENT_MAX = 6;
+  function readList(key) {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(key) || '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch (e) { return []; }
+  }
+  function writeList(key, list) {
+    try { window.localStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* this session only */ }
+  }
+  /* Picking a type — by click or by drag — is what "used" means here. The
+   * placing itself happens in canvas.js, which has no business knowing the
+   * library keeps a history. */
+  function noteTypeUsed(key) {
+    writeList(LIB_RECENT_KEY, [key].concat(readList(LIB_RECENT_KEY).filter((k) => k !== key)).slice(0, LIB_RECENT_MAX));
+  }
+  function toggleFavourite(key) {
+    const favs = readList(LIB_FAV_KEY);
+    writeList(LIB_FAV_KEY, favs.includes(key) ? favs.filter((k) => k !== key) : favs.concat(key));
+    renderLibrary();
+  }
+  function toggleFolded(id) {
+    const folded = readList(LIB_FOLD_KEY);
+    writeList(LIB_FOLD_KEY, folded.includes(id) ? folded.filter((k) => k !== id) : folded.concat(id));
+    renderLibrary();
+  }
+
+  /* Drawn, not typed: ★ and ☆ are among the symbols some tablet fonts lack,
+   * the same tofu-box failure the tool icons were redrawn to escape. */
+  function starIcon(filled) {
+    const NS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16'); svg.setAttribute('width', '14'); svg.setAttribute('height', '14');
+    svg.setAttribute('aria-hidden', 'true');
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', 'M8 1.6l1.95 4.1 4.45.55-3.27 3.08.84 4.42L8 11.6l-3.97 2.15.84-4.42L1.6 6.25l4.45-.55Z');
+    p.setAttribute('fill', filled ? 'currentColor' : 'none');
+    p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '1.3'); p.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(p);
+    return svg;
+  }
+
+  /* One column, the whole name. Two columns of 110 px cut most names in
+   * half — "Bulb / pen…", "Emergenc…" — and a tooltip is no answer on a
+   * tablet, which has no hover to show one. A row per type costs more height,
+   * which is what folding a category is for, and what Favourites and
+   * Recently used at the top save you from scrolling for.
+   *
+   * A folded category draws nothing at all, not hidden rows: this list is
+   * rebuilt every time a type is armed, and each row is a real `Shapes`
+   * drawing. A search unfolds everything it matches, because a hit you have
+   * to go and open is a hit you did not find. */
   function renderLibrary() {
     const box = $('libraryList');
     const q = ($('libSearch').value || '').trim().toLowerCase();
     box.replaceChildren();
+    const types = S.library.types || {};
     const cats = S.library.categories || [];
+    const catLabel = Object.fromEntries(cats.map((c) => [c.id, c.label]));
+    const favs = readList(LIB_FAV_KEY).filter((k) => types[k]);
+    const recent = readList(LIB_RECENT_KEY).filter((k) => types[k]);
+    const folded = new Set(readList(LIB_FOLD_KEY));
+    const matches = (k, t) => !q || k.toLowerCase().includes(q) || (t.label || '').toLowerCase().includes(q)
+      || (catLabel[t.category] || '').toLowerCase().includes(q);
+
+    const row = (key, t) => {
+      const fav = favs.includes(key);
+      const btn = h('button', {
+        class: 'lib-item', title: `${t.label} — ${t.kind}\nClick the plan to place one, or drag this onto it.`,
+        draggable: 'true',
+        'aria-pressed': String(!!(S.armed && S.armed.typeKey === key)),
+        onclick: () => {
+          const arming = !(S.armed && S.armed.typeKey === key);
+          if (arming) noteTypeUsed(key);
+          Store.arm(arming ? key : null);
+        },
+        /* Native HTML drag and drop — canvas.js's own dragover/drop handle
+         * the far end. `effectAllowed`/`dropEffect` both say "copy" so the
+         * cursor reads as "place a new one", not "move this button". */
+        ondragstart: (ev) => {
+          noteTypeUsed(key);
+          ev.dataTransfer.setData('application/x-fps-type', key);
+          ev.dataTransfer.effectAllowed = 'copy';
+        },
+      }, h('span', { class: 'lbl' }, t.label || key));
+      btn.prepend(typeIcon(key, t, { scheme: Shapes.resolveScheme((t.render || {}).scheme, S.project.schemes) }));
+      /* A sibling, not a child: a button inside a button is not valid HTML
+       * and a tap on it would arm the type as well. */
+      const star = h('button', {
+        class: 'lib-star' + (fav ? ' on' : ''), type: 'button',
+        'aria-pressed': String(fav),
+        'aria-label': (fav ? 'Remove from favourites: ' : 'Add to favourites: ') + (t.label || key),
+        title: fav ? 'Remove from favourites' : 'Add to favourites',
+        onclick: () => toggleFavourite(key),
+      }, starIcon(fav));
+      return h('div', { class: 'lib-row' }, btn, star);
+    };
+    const section = (id, label, keys, foldable) => {
+      const shown = keys.filter((k) => matches(k, types[k]));
+      if (!shown.length) return;
+      const open = !foldable || !!q || !folded.has(id);
+      const head = foldable
+        ? h('button', {
+          class: 'lib-head', type: 'button', 'aria-expanded': String(open),
+          disabled: !!q, onclick: () => toggleFolded(id),
+        }, h('span', { class: 'lib-caret', 'aria-hidden': 'true' }, open ? '▾' : '▸'), label,
+        h('span', { class: 'lib-count' }, String(shown.length)))
+        : h('h3', { class: 'lib-head' }, label, h('span', { class: 'lib-count' }, String(shown.length)));
+      const list = h('div', { class: 'lib-list' });
+      if (open) for (const k of shown) list.appendChild(row(k, types[k]));
+      box.appendChild(h('div', { class: 'lib-cat' }, head, open ? list : null));
+    };
+
+    section('fav', [starIcon(true), ' Favourites'], favs, false);
+    section('recent', 'Recently used', recent, false);
     for (const cat of cats) {
-      const entries = Object.entries(S.library.types)
-        .filter(([, t]) => t.category === cat.id)
-        .filter(([k, t]) => !q || k.toLowerCase().includes(q) || (t.label || '').toLowerCase().includes(q))
-        .sort((a, b) => (a[1].label || a[0]).localeCompare(b[1].label || b[0]));
-      if (!entries.length) continue;
-      const items = h('div', { class: 'lib-items' });
-      for (const [key, t] of entries) {
-        const btn = h('button', {
-          class: 'lib-item', title: `${t.label} — ${t.kind}\nClick the plan to place one, or drag this onto it.`,
-          draggable: 'true',
-          'aria-pressed': String(!!(S.armed && S.armed.typeKey === key)),
-          onclick: () => { Store.arm(S.armed && S.armed.typeKey === key ? null : key); },
-          /* Native HTML drag and drop — canvas.js's own dragover/drop handle
-           * the far end. `effectAllowed`/`dropEffect` both say "copy" so the
-           * cursor reads as "place a new one", not "move this button". */
-          ondragstart: (ev) => {
-            ev.dataTransfer.setData('application/x-fps-type', key);
-            ev.dataTransfer.effectAllowed = 'copy';
-          },
-        }, h('span', { class: 'lbl' }, t.label || key));
-        btn.prepend(typeIcon(key, t, { scheme: Shapes.resolveScheme((t.render || {}).scheme, S.project.schemes) }));
-        items.appendChild(btn);
-      }
-      box.appendChild(h('div', { class: 'lib-cat' }, h('h3', {}, cat.label), items));
+      section('cat:' + cat.id, cat.label, Object.keys(types).filter((k) => types[k].category === cat.id)
+        .sort((a, b) => (types[a].label || a).localeCompare(types[b].label || b)), true);
     }
+    if (!box.children.length) box.appendChild(h('p', { class: 'empty' }, `Nothing in the library matches "${q}".`));
     $('placeHint').textContent = S.armed
       ? `Placing ${S.library.types[S.armed.typeKey].label}. Click the plan; Esc to stop.`
       : 'Pick a type and click the plan, or drag it straight onto the plan.';
@@ -910,18 +1044,97 @@ window.Panels = (function () {
     box.appendChild(h('button', { class: 'btn danger', onclick: () => Canvas.deleteSelected() }, 'Delete room'));
   }
 
+  /* The colour picker's own state: open or not, the search, the group
+   * filter. It belongs to this browser tab and outlives the inspector being
+   * rebuilt — which happens on every edit, including the one that picks a
+   * colour. Recent colours are a convenience of the PERSON, like `advanced`,
+   * so they live in localStorage and never in the project. */
+  const colourUi = { open: false, query: '', group: 'All' };
+  const RECENT_COLOURS_KEY = 'fps.recentColours';
+  function recentColours() {
+    try {
+      const v = JSON.parse(window.localStorage.getItem(RECENT_COLOURS_KEY) || '[]');
+      return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
+    } catch (e) { return []; }
+  }
+  function rememberColour(id) {
+    const list = [id || ''].concat(recentColours().filter((x) => x !== (id || ''))).slice(0, 8);
+    try { window.localStorage.setItem(RECENT_COLOURS_KEY, JSON.stringify(list)); } catch (e) { /* this session only */ }
+  }
+
   function renderItemPanel(box, floor, item) {
     const t = PlanScene.resolveType(S.library, item) || {};
     /* The item panel asks for its own TYPE alongside the panel, so a camera's
      * sheet carries what a camera IS next to what the panel does with it. */
     box.appendChild(panelTitle(t.label || item.type, ['panel:item', 'type:' + item.kind + '.' + item.type]));
     box.appendChild(h('p', { class: 'hint' }, h('span', { class: 'badge' }, item.kind), ' ', item.id));
-    layerOrderField(box, floor.items, item, 'item order');
+    /* The ORDER of this panel is the order things get asked about. Where it
+     * is and how big — position, size, which way it faces — come first,
+     * because those are what you selected it to change nine times in ten; then
+     * what it is wired to; then how it looks. It used to open on layer order
+     * and put an 80-swatch colour grid above size and rotation, which left
+     * the two most-edited numbers 2000 px down a panel on a 900 px screen.
+     * Layer order, which matters only when two things overlap, now sits at
+     * the bottom beside Delete. */
 
     box.appendChild(h('div', { class: 'field row' },
       h('div', {}, h('label', {}, 'x (ft)'), numInput(item.at[0], (v) => Store.mutate(() => { item.at[0] = v ?? 0; }, 'x'), 0.0625)),
       h('div', {}, h('label', {}, 'y (ft)'), numInput(item.at[1], (v) => Store.mutate(() => { item.at[1] = v ?? 0; }, 'y'), 0.0625)),
     ));
+
+    /* type-declared properties, grouped
+     *
+     * A flat list of nine numbers is a form nobody reads. The grouping below is
+     * by what the property DOES, not by type: size, which way it points, what
+     * it reaches, how much light it makes. `rot` and the coverage pair are
+     * lifted out of the list because they have better controls than a number
+     * box — see below. */
+    /* `hitRect` is declared so an MCP caller can find it, and edited by the
+     * Tap area block below — offering it a second time as four raw numbers in
+     * the generic list is how two controls end up disagreeing. */
+    const props = (t.props || []).filter((p) => p.type !== 'channels' && p.key !== 'hitRect');
+    const SIZE = new Set(UINavigation.groups.size);
+    /* `cone` belongs here rather than in the generic list: it gates whether
+     * `fov` and `range` are shown at all, so the three have to be drawn by one
+     * function or the checkbox appears twice and the wrong copy is the one
+     * people find. */
+    const AIM = new Set(UINavigation.groups.aim);
+    const LAMP = new Set(UINavigation.groups.lamp);
+
+    /* ---- Look ----
+     *
+     * The variant is chosen by looking at the thing, not by reading its name
+     * out of a dropdown: "bullet" and "turret" mean nothing until you see them,
+     * and the whole point of a marker variant is how it reads on the plan.
+     *
+     * Each swatch is drawn by the SAME Shapes.marker/Shapes.furniture the
+     * renderer calls, so the picker cannot drift from what lands on the plan.
+     * Colours come through as `currentColor`, which lets the selected state
+     * recolour the drawing by setting one CSS property on the button.
+     *
+     * Markers pick their look by FAMILY (`t.render.family`); furniture has no
+     * such registry — one shape name is one drawing function that branches on
+     * `c.p.variant` itself, so its variant names come from
+     * `Shapes.furnitureVariantsOf(shape)` instead. Either way, once a grid
+     * exists to set `variant`, the generic property list below must not also
+     * offer it as a second, redundant text field. */
+    const family = ((t.render || {}).family) || null;
+    const furnitureShape = item.kind === 'furniture' ? ((t.render || {}).shape || null) : null;
+    const markerVariants = family && window.Shapes ? Shapes.variantsOf(family) : [];
+    const furnitureVariants = furnitureShape && window.Shapes ? Shapes.furnitureVariantsOf(furnitureShape) : [];
+    const hasVariantGrid = markerVariants.length > 1 || furnitureVariants.length > 1;
+    const rest = props.filter((p) => UINavigation.propSection(t, p) === 'properties'
+      && !((t.render || {}).surface && ['treadFinish', 'treadFinishOptions'].includes(p.key)));
+
+    if (item.kind === 'furniture' || props.some((p) => SIZE.has(p.key))) {
+      box.appendChild(locationTitle('section:item.size'));
+      box.appendChild(h('div', { class: 'field row' },
+        h('div', {}, h('label', {}, 'width (ft)'), numInput(item.props.w ?? (t.defaults || {}).w, (v) => Store.mutate(() => { item.props.w = v; }, 'w'))),
+        h('div', {}, h('label', {}, item.kind === 'furniture' ? 'depth (ft)' : 'height (ft)'), numInput(item.props.h ?? (t.defaults || {}).h, (v) => Store.mutate(() => { item.props.h = v; }, 'h'))),
+      ));
+    }
+
+    if (props.some((p) => AIM.has(p.key))) PanelsExtra.aimFields(box, item, t, props);
 
     /* Most furniture is inert, but a type may declare `render.bindable` — a
      * flight of stairs with lit risers is a real thing with a switch on it.
@@ -974,59 +1187,6 @@ window.Panels = (function () {
         onchange: (e) => Store.mutate(() => { item.room = e.target.value || null; }, 'room'),
       }))));
     }
-
-    /* type-declared properties, grouped
-     *
-     * A flat list of nine numbers is a form nobody reads. The grouping below is
-     * by what the property DOES, not by type: size, which way it points, what
-     * it reaches, how much light it makes. `rot` and the coverage pair are
-     * lifted out of the list because they have better controls than a number
-     * box — see below. */
-    /* `hitRect` is declared so an MCP caller can find it, and edited by the
-     * Tap area block below — offering it a second time as four raw numbers in
-     * the generic list is how two controls end up disagreeing. */
-    const props = (t.props || []).filter((p) => p.type !== 'channels' && p.key !== 'hitRect');
-    const SIZE = new Set(UINavigation.groups.size);
-    /* `cone` belongs here rather than in the generic list: it gates whether
-     * `fov` and `range` are shown at all, so the three have to be drawn by one
-     * function or the checkbox appears twice and the wrong copy is the one
-     * people find. */
-    const AIM = new Set(UINavigation.groups.aim);
-    const LAMP = new Set(UINavigation.groups.lamp);
-
-    /* ---- Look ----
-     *
-     * The variant is chosen by looking at the thing, not by reading its name
-     * out of a dropdown: "bullet" and "turret" mean nothing until you see them,
-     * and the whole point of a marker variant is how it reads on the plan.
-     *
-     * Each swatch is drawn by the SAME Shapes.marker/Shapes.furniture the
-     * renderer calls, so the picker cannot drift from what lands on the plan.
-     * Colours come through as `currentColor`, which lets the selected state
-     * recolour the drawing by setting one CSS property on the button.
-     *
-     * Markers pick their look by FAMILY (`t.render.family`); furniture has no
-     * such registry — one shape name is one drawing function that branches on
-     * `c.p.variant` itself, so its variant names come from
-     * `Shapes.furnitureVariantsOf(shape)` instead. Either way, once a grid
-     * exists to set `variant`, the generic property list below must not also
-     * offer it as a second, redundant text field. */
-    const family = ((t.render || {}).family) || null;
-    const furnitureShape = item.kind === 'furniture' ? ((t.render || {}).shape || null) : null;
-    const markerVariants = family && window.Shapes ? Shapes.variantsOf(family) : [];
-    const furnitureVariants = furnitureShape && window.Shapes ? Shapes.furnitureVariantsOf(furnitureShape) : [];
-    const hasVariantGrid = markerVariants.length > 1 || furnitureVariants.length > 1;
-    const rest = props.filter((p) => UINavigation.propSection(t, p) === 'properties'
-      && !((t.render || {}).surface && ['treadFinish', 'treadFinishOptions'].includes(p.key)));
-    if ((t.render || {}).surface) PanelsExtra.flooringField(box, null, {
-      label: 'Tread finish', nullable: true,
-      get: () => ({ key: Object.hasOwn(item.props, 'treadFinish') ? item.props.treadFinish : t.defaults?.treadFinish,
-        options: Object.hasOwn(item.props, 'treadFinishOptions') ? item.props.treadFinishOptions : t.defaults?.treadFinishOptions }),
-      set: (key, options) => Store.mutate(() => {
-        item.props.treadFinish = key || null;
-        item.props.treadFinishOptions = options || null;
-      }, 'tread finish'),
-    });
 
     if (markerVariants.length > 1) {
       box.appendChild(locationTitle('section:item.look'));
@@ -1118,32 +1278,94 @@ window.Panels = (function () {
      * "Plain" is first and is a real choice rather than a blank: it clears the
      * item's scheme, which drops it back to the theme (or to whatever the
      * library type names as its own default), and that is what everything
-     * already on a plan is. */
+     * already on a plan is.
+     *
+     * Closed, this is one row: the colour the item has, drawn on it, and a
+     * button. All eighty used to be drawn at 60 px every time the panel
+     * rebuilt — which is every edit — and stood as a 1400 px wall between the
+     * Look grid and everything below it. Open, it is the same drawings at
+     * chip size with a search and the scheme groups as filters, so "oak" or
+     * "velvet" is one word away instead of a scroll. Whether it is open, and
+     * what was searched, last across rebuilds (module state below) so picking
+     * a colour does not slam the picker shut on the next one. */
     {
       const custom = Array.isArray(S.project.schemes) ? S.project.schemes : [];
       const typeKey = item.kind + '.' + item.type;
       box.appendChild(locationTitle('section:item.colour'));
-      const grid = h('div', { class: 'variant-grid schemes' });
-      const swatch = (id, scheme, label, title) => {
-        const btn = h('button', {
-          class: 'variant' + ((item.scheme || '') === (id || '') ? ' on' : ''),
-          title,
-          onclick: () => Store.mutate(() => {
-            if (id) item.scheme = id; else delete item.scheme;
-          }, 'colour'),
-        });
-        btn.appendChild(typeIcon(typeKey, t, { scheme, px: 36, props: item.props }));
-        btn.appendChild(h('span', {}, label));
-        return btn;
-      };
       const typeDefault = (t.render || {}).scheme
         ? Shapes.resolveScheme((t.render || {}).scheme, custom) : null;
-      grid.appendChild(swatch(null, typeDefault, 'plain',
-        typeDefault ? `the type's own default — ${typeDefault.label}` : 'drawn in the theme, like everything else'));
-      for (const s of Shapes.schemeList(custom)) {
-        grid.appendChild(swatch(s.id, s, s.label, `${s.group} — ${s.label}${s.custom ? ' (yours)' : ''}`));
+      const entries = [{
+        id: null, scheme: typeDefault, label: 'plain', group: '',
+        title: typeDefault ? `the type's own default — ${typeDefault.label}` : 'drawn in the theme, like everything else',
+      }].concat(Shapes.schemeList(custom).map((s) => ({
+        id: s.id, scheme: s, label: s.label, group: s.group,
+        title: `${s.group} — ${s.label}${s.custom ? ' (yours)' : ''}`,
+      })));
+      const isCurrent = (e) => (item.scheme || '') === (e.id || '');
+      /* A scheme id the list does not know — a custom scheme since deleted, a
+       * project from a newer editor — is still what the item says. Show the
+       * id rather than pretending it is plain. */
+      const current = entries.find(isCurrent) || {
+        id: item.scheme, scheme: Shapes.resolveScheme(item.scheme, custom), label: item.scheme, group: 'not in this editor',
+      };
+      const choose = (e) => {
+        rememberColour(e.id);
+        Store.mutate(() => { if (e.id) item.scheme = e.id; else delete item.scheme; }, 'colour');
+      };
+
+      const toggle = h('button', {
+        class: 'btn tiny', type: 'button', 'aria-expanded': String(colourUi.open),
+        onclick: () => { colourUi.open = !colourUi.open; renderInspector(); },
+      }, colourUi.open ? 'Close' : 'Change…');
+      box.appendChild(h('div', { class: 'colour-current' },
+        typeIcon(typeKey, t, { scheme: current.scheme, px: 36, props: item.props }),
+        h('div', { class: 'colour-name' }, h('strong', {}, current.label),
+          h('span', {}, current.id ? current.group : (typeDefault ? 'the type\'s default' : 'the theme\'s colours'))),
+        toggle));
+
+      if (colourUi.open) {
+        const recent = recentColours().filter((id) => entries.some((e) => (e.id || '') === id));
+        const groups = ['All'].concat(recent.length ? ['Recent'] : [],
+          [...new Set(entries.map((e) => e.group).filter(Boolean))]);
+        if (!groups.includes(colourUi.group)) colourUi.group = 'All';
+        const search = h('input', {
+          type: 'search', value: colourUi.query, placeholder: `Search ${entries.length} colours…`,
+          'aria-label': 'Search colours',
+        });
+        const chips = h('div', { class: 'chip-row', role: 'group', 'aria-label': 'Colour groups' });
+        const grid = h('div', { class: 'colour-grid' });
+        const draw = () => {
+          const q = colourUi.query.trim().toLowerCase();
+          const inGroup = colourUi.group === 'All' ? entries
+            : colourUi.group === 'Recent' ? recent.map((id) => entries.find((e) => (e.id || '') === id))
+              : entries.filter((e) => !e.id || e.group === colourUi.group);
+          const shown = inGroup.filter((e) => !q || e.label.toLowerCase().includes(q)
+            || (e.group || '').toLowerCase().includes(q) || (e.id || '').includes(q));
+          grid.replaceChildren();
+          for (const e of shown) {
+            const btn = h('button', {
+              class: 'colour-chip' + (isCurrent(e) ? ' on' : ''), type: 'button',
+              title: e.title, 'aria-label': e.label, 'aria-pressed': String(isCurrent(e)),
+              onclick: () => choose(e),
+            });
+            btn.appendChild(typeIcon(typeKey, t, { scheme: e.scheme, px: 26, props: item.props }));
+            grid.appendChild(btn);
+          }
+          if (!shown.length) grid.appendChild(h('p', { class: 'empty' }, 'No colour matches.'));
+          for (const c of chips.children) c.setAttribute('aria-pressed', String(c.dataset.group === colourUi.group));
+        };
+        for (const gname of groups) {
+          chips.appendChild(h('button', {
+            class: 'chip', type: 'button', 'data-group': gname,
+            onclick: () => { colourUi.group = gname; draw(); },
+          }, gname));
+        }
+        /* Typing filters in place: rebuilding the whole inspector per key
+         * would take the focus out of the box being typed in. */
+        search.addEventListener('input', () => { colourUi.query = search.value; draw(); });
+        draw();
+        box.appendChild(h('div', { class: 'colour-picker' }, search, chips, grid));
       }
-      box.appendChild(grid);
       box.appendChild(h('div', { class: 'field' },
         h('button', {
           class: 'link',
@@ -1152,46 +1374,16 @@ window.Panels = (function () {
         }, UINavigation.label('dialog:schemes'))));
     }
 
-    if (item.kind === 'furniture' || props.some((p) => SIZE.has(p.key))) {
-      box.appendChild(locationTitle('section:item.size'));
-      box.appendChild(h('div', { class: 'field row' },
-        h('div', {}, h('label', {}, 'width (ft)'), numInput(item.props.w ?? (t.defaults || {}).w, (v) => Store.mutate(() => { item.props.w = v; }, 'w'))),
-        h('div', {}, h('label', {}, item.kind === 'furniture' ? 'depth (ft)' : 'height (ft)'), numInput(item.props.h ?? (t.defaults || {}).h, (v) => Store.mutate(() => { item.props.h = v; }, 'h'))),
-      ));
-    }
-
-    /* Tap area. A marker's tap circle is already about twice its visible disc,
-     * which is right for a lamp and hopeless for a marker that stands for
-     * something ten feet across — a solar array, a water tank. Setting a
-     * rectangle here makes the whole object tappable; smaller targets sitting
-     * on top of it still win, because tap shapes are ordered largest-first. */
-    if (item.kind !== 'furniture') adv(box, () => {
-      const hr = (item.props || {}).hitRect;
-      box.appendChild(locationTitle('section:item.tap'));
-      box.appendChild(h('label', { class: 'inline' },
-        h('input', {
-          type: 'checkbox', checked: Array.isArray(hr),
-          onchange: (e) => Store.mutate(() => {
-            if (e.target.checked) {
-              const w = numOr(item.props.w, 4), hgt = numOr(item.props.h, 4);
-              item.props = Object.assign({}, item.props, { hitRect: [item.at[0] - w / 2, item.at[1] - hgt / 2, w, hgt] });
-            } else if (item.props) delete item.props.hitRect;
-          }, 'tap area'),
-        }), ' Bigger than the marker'));
-      if (Array.isArray(hr)) {
-        const set = (i, v) => Store.mutate(() => { const r = item.props.hitRect.slice(); r[i] = v ?? 0; item.props.hitRect = r; }, 'tap area');
-        box.appendChild(h('div', { class: 'field row' },
-          h('div', {}, h('label', {}, 'x (ft)'), numInput(hr[0], (v) => set(0, v), 0.0625)),
-          h('div', {}, h('label', {}, 'y (ft)'), numInput(hr[1], (v) => set(1, v), 0.0625)),
-        ));
-        box.appendChild(h('div', { class: 'field row' },
-          h('div', {}, h('label', {}, 'width (ft)'), numInput(hr[2], (v) => set(2, v), 0.0625)),
-          h('div', {}, h('label', {}, 'height (ft)'), numInput(hr[3], (v) => set(3, v), 0.0625)),
-        ));
-      }
+    if ((t.render || {}).surface) PanelsExtra.flooringField(box, null, {
+      label: 'Tread finish', nullable: true,
+      get: () => ({ key: Object.hasOwn(item.props, 'treadFinish') ? item.props.treadFinish : t.defaults?.treadFinish,
+        options: Object.hasOwn(item.props, 'treadFinishOptions') ? item.props.treadFinishOptions : t.defaults?.treadFinishOptions }),
+      set: (key, options) => Store.mutate(() => {
+        item.props.treadFinish = key || null;
+        item.props.treadFinishOptions = options || null;
+      }, 'tread finish'),
     });
 
-    if (props.some((p) => AIM.has(p.key))) PanelsExtra.aimFields(box, item, t, props);
     if (item.kind === 'fixture' && props.some((p) => LAMP.has(p.key))) PanelsExtra.lampFields(box, floor, item, t, props);
 
     /* A property marked `advanced` in the library is one that changes
@@ -1328,6 +1520,37 @@ window.Panels = (function () {
       }
     }
 
+    /* Tap area. A marker's tap circle is already about twice its visible disc,
+     * which is right for a lamp and hopeless for a marker that stands for
+     * something ten feet across — a solar array, a water tank. Setting a
+     * rectangle here makes the whole object tappable; smaller targets sitting
+     * on top of it still win, because tap shapes are ordered largest-first. */
+    if (item.kind !== 'furniture') adv(box, () => {
+      const hr = (item.props || {}).hitRect;
+      box.appendChild(locationTitle('section:item.tap'));
+      box.appendChild(h('label', { class: 'inline' },
+        h('input', {
+          type: 'checkbox', checked: Array.isArray(hr),
+          onchange: (e) => Store.mutate(() => {
+            if (e.target.checked) {
+              const w = numOr(item.props.w, 4), hgt = numOr(item.props.h, 4);
+              item.props = Object.assign({}, item.props, { hitRect: [item.at[0] - w / 2, item.at[1] - hgt / 2, w, hgt] });
+            } else if (item.props) delete item.props.hitRect;
+          }, 'tap area'),
+        }), ' Bigger than the marker'));
+      if (Array.isArray(hr)) {
+        const set = (i, v) => Store.mutate(() => { const r = item.props.hitRect.slice(); r[i] = v ?? 0; item.props.hitRect = r; }, 'tap area');
+        box.appendChild(h('div', { class: 'field row' },
+          h('div', {}, h('label', {}, 'x (ft)'), numInput(hr[0], (v) => set(0, v), 0.0625)),
+          h('div', {}, h('label', {}, 'y (ft)'), numInput(hr[1], (v) => set(1, v), 0.0625)),
+        ));
+        box.appendChild(h('div', { class: 'field row' },
+          h('div', {}, h('label', {}, 'width (ft)'), numInput(hr[2], (v) => set(2, v), 0.0625)),
+          h('div', {}, h('label', {}, 'height (ft)'), numInput(hr[3], (v) => set(3, v), 0.0625)),
+        ));
+      }
+    });
+
     /* multi-channel devices: the extension board's outlets, a wall switch's
      * gangs. Same machinery, one entity per channel — but the words come from
      * the type, because "+ outlet" under a light switch is wrong and "Outlets"
@@ -1360,6 +1583,8 @@ window.Panels = (function () {
         }, 'add channel'),
       }, `+ ${noun}`));
     }
+
+    layerOrderField(box, floor.items, item, 'item order');
 
     advNote(box);
     box.appendChild(h('div', { class: 'subhead' }, ' '));

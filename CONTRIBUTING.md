@@ -95,7 +95,7 @@ Then, as applicable:
 - **Added or changed an app option?** Add it to `floorplan_studio/config.yaml`'s `schema:` *and* to
   `floorplan_studio/translations/en.yaml`. A test checks that every schema key is translated,
   because an untranslated option shows the user a raw key.
-- **Version policy:** keep the development version at `0.0.1`. Do not bump it
+- **Version policy:** keep the development version at `0.0.2`. Do not bump it
   unless the maintainer explicitly asks. User testing precedes the alpha
   release; current development commits may be replaced by a clean initial
   release commit. When a version change is authorized, keep config.yaml,

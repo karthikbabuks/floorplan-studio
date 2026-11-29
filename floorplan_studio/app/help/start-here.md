@@ -38,7 +38,7 @@ invented house against a stand-in Home Assistant in your browser.
 
 So: draw your house. Two sensible precautions while it is at this stage —
 generate to a **new** dashboard path rather than over one you rely on, and keep
-an exported copy of your project, which is one button in the top bar.
+an exported copy of your project: **File → Export…** in the top bar.
 
 ## The shape of the work
 
@@ -74,7 +74,7 @@ successful save.
 So a greyed-out button is the answer to "do I need to save?" — no. Ctrl/Cmd+S
 still writes immediately whenever you want it to.
 
-Turn **Autosave** off in the top bar and the button becomes the only way to
+Turn **Autosave** off in the top bar's **File** menu and the button becomes the only way to
 write. That setting belongs to the house rather than to your browser, so
 everyone editing the same plan agrees about whether it is on. Either way, closing
 the tab with unsaved changes still warns you first.

@@ -18,9 +18,25 @@ time**, then works out how much of it reaches each room.
 refuses to guess rather than lighting your house as though it were somewhere
 else. This is the single most common reason daylight appears to do nothing.
 
+**The house's clock.** Hours are the house's: the time slider, sunrise and
+sunset, and the date on the dashboard use Home Assistant's time zone, so 18:00
+on the slider is six in the evening at the house, wherever you are opening the
+editor from. With no Home Assistant connected, the browser's own zone is used.
+
 **A compass.** The sun arrives on a real bearing; the plan is drawn on a screen.
 The compass is what connects them, and getting it wrong lights the wrong side of
 the house at the wrong time of day.
+
+## Light to work by
+
+The editor draws the plan in **neutral light** by default: evenly lit, with no
+night, no sun patches and no light through the windows, the same at any hour —
+so the plan you are drawing does not go dark at night. Lamps that are on still
+glow, so you can see which are. Drag the **time slider** to preview the real
+light at that hour; **Now** goes back. The **Neutral / Live** switch beside it
+(also **View → Live light**) draws the sun and the night as they are now
+instead. The choice is this browser's, not the project's, and the dashboard
+always shows the live light.
 
 ## How a room gets lit
 
@@ -43,6 +59,20 @@ away sees much less sky than one facing an open yard, and the plan works that
 out from the wall's own **Height**.
 
 Where two rooms are drawn overlapping, the overlap is lit once, not twice.
+
+## Sun patches
+
+When the sun shines on a wall, each window, glass door or glass wall in it
+throws a **patch** of sunlight on the floor: the light that comes in over the
+sill and under the head, landing where it would. So a patch slants with the
+sun rather than coming straight in, and a window with a sill lights the floor
+some way into the room, not at the glass. A door has no sill, so its patch
+starts at the threshold.
+
+Each opening's own **Sill** and **Height** come first, then its type's. A glass
+wall or a railing's open side has neither, and uses the model's head height.
+A skylight, or any opening marked **Overhead**, throws no patch in from the
+wall it is filed under.
 
 ## Covered outdoor spaces
 
@@ -83,28 +113,29 @@ The constants the model runs on, none of which a house needs to touch:
 - **the sky curve** — how sky strength follows the sun's elevation. It peaks
   well before the zenith on purpose: a plan cares how much light gets *through*
   a window, and a high sun enters a vertical opening at a poor angle.
-- **sun patches** — the geometry of the beam a window throws on the floor.
+- **sun patches** — the head height for an opening that gives none, the
+  longest patch drawn, the lowest sun drawn, and how soft a patch's far edge
+  is.
 
 They are behind **Advanced** because "never needs to" is not "cannot".
 
 ## The hour you pick changes the drawing more than any setting
 
-Worth knowing before you conclude that daylight is not working. The beams are
-longest when the sun is **just above** the minimum elevation the model draws at,
-and they shorten fast as it climbs:
+Worth knowing before you conclude that daylight is not working. The lower the
+sun, the further in its light lands, and the patches shorten fast as it climbs:
 
 | Sun elevation | What the floor looks like |
 |---|---|
-| below ~4° | no beams; the sun is too low to model a patch honestly |
-| 5–10° | long raking beams reaching well into the room — the best light |
-| 25–35° | a short stub of light inside each window |
-| near the zenith | almost nothing; a vertical window is a poor aperture for it |
+| below ~4° | no patches; the sun is too low to model one honestly |
+| 5–15° | long patches deep in the room; a window's sill keeps the floor near it in shade, and a high sill can land the light past the far wall |
+| 25–35° | a patch a few feet in from each sunlit window, slanting with the sun |
+| near the zenith | a short strip right by the window; a vertical window is a poor aperture for it |
 
 So a plan that looks flat and evenly lit is usually a plan set at the wrong
-hour, not a plan with the model switched off. Scrub the time to an hour or so
-before sunset and the same house reads completely differently. This is the
-single biggest lever on whether a plan looks like a drawing or a photograph, and
-it is why the generated showcase picture is taken at 17:20 rather than midday.
+hour, not a plan with the model switched off. Scrub the time into the afternoon
+and the same house reads completely differently. This is the single biggest
+lever on whether a plan looks like a drawing or a photograph, and it is why the
+generated showcase picture is taken at 15:30 rather than midday.
 
 The **night scrim** is the other half of it, and it only applies once the sun is
 low — so raising it darkens the evening without touching the midday view.

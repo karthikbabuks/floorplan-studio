@@ -1,0 +1,257 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light canvas vs SVG</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 16px; background: #fff; color: #111; }
+  table { border-collapse: collapse; margin-top: 12px; }
+  td, th { border: 1px solid #ccc; padding: 4px 8px; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  .fail { background: #fdd; } .pass { background: #dfd; }
+  #shots canvas { width: 360px; margin: 4px; border: 1px solid #ccc; }
+</style>
+<h1>Light canvas against the SVG mask</h1>
+<p>Serve the repository root (<code>node tools/serve-static.js 8141 . test/light-browser.html</code>) and open this page.
+It uses only the synthetic houses in <code>bench-houses.json</code>. Each row draws the night with
+<code>light-canvas.js</code> from <code>scene.light</code> and compares it with today's SVG, rasterised by the browser at the same size.
+The night alone must match the SVG mask to within 0.2/255 on average and 4/255 at most. With the tints on, the canvas
+runs 1–3 levels lighter over tinted floor (rounding where many translucent shapes stack), so that comparison allows 0.6/255 on average.</p>
+<p id="status">Running…</p>
+<table id="out"><tr><th>case</th><th>what</th><th>res</th><th>size</th><th>mean |Δα|</th><th>max |Δα|</th><th>% px &gt; 2</th><th>mean |ΔRGB|</th><th>canvas ms</th><th>limit</th></tr></table>
+<div id="shots"></div>
+<script src="../floorplan_studio/app/lib/shapes.js"></script>
+<script src="../floorplan_studio/app/lib/flooring.js"></script>
+<script src="../floorplan_studio/app/lib/sun.js"></script>
+<script src="../floorplan_studio/app/lib/controls.js"></script>
+<script src="../floorplan_studio/app/lib/lighting.js"></script>
+<script src="../floorplan_studio/app/lib/plan-scene.js"></script>
+<script src="../floorplan_studio/app/lib/light-canvas.js"></script>
+<script>
+'use strict';
+(async function () {
+  const status = document.getElementById('status');
+  const table = document.getElementById('out');
+  const results = window.__results = [];
+  const data = await (await fetch('../floorplan_studio/app/public/bench-houses.json')).json();
+  const reg = data.registries;
+
+  const raster = (svgText, W, H) => new Promise((resolve, reject) => {
+    const sized = svgText.replace(/^<svg([^>]*?) width="[^"]*" height="[^"]*"/, `<svg$1 width="${W}" height="${H}"`);
+    const url = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }));
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      c.getContext('2d').drawImage(img, 0, 0, W, H); URL.revokeObjectURL(url); resolve(c);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('svg raster')); };
+    img.src = url;
+  });
+  /* Premultiplied comparison: alpha, and colour as it would land on white. */
+  const diff = (a, b) => {
+    const A = a.getContext('2d').getImageData(0, 0, a.width, a.height).data;
+    const B = b.getContext('2d').getImageData(0, 0, b.width, b.height).data;
+    let sa = 0, ma = 0, over = 0, sc = 0;
+    const n = A.length / 4;
+    for (let i = 0; i < A.length; i += 4) {
+      const d = Math.abs(A[i + 3] - B[i + 3]);
+      sa += d; if (d > ma) ma = d; if (d > 2) over++;
+      for (let k = 0; k < 3; k++) {
+        const ca = A[i + k] * A[i + 3] / 255 + 255 - A[i + 3], cb = B[i + k] * B[i + 3] / 255 + 255 - B[i + 3];
+        sc += Math.abs(ca - cb) / 3;
+      }
+    }
+    return { mean: sa / n, max: ma, over: 100 * over / n, rgb: sc / n };
+  };
+  const scratch = LightCanvas.scratchPool(() => document.createElement('canvas'));
+  const drawCanvas = (L, scale, W, H) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const t = performance.now();
+    LightCanvas.drawNight(c, L, { scale, x0: 0, y0: 0, w: W, h: H }, scratch);
+    return { c, ms: performance.now() - t };
+  };
+  const upscale = (src, W, H) => {
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(src, 0, 0, W, H); return c;
+  };
+  /* The flat page's own light: the scrim under its exact mask plus the
+   * lampWash layer, with only the defs they reach. */
+  const pageLight = (scene) => {
+    const keep = new Set(['scrim', 'lampWash']);
+    const body = scene.order.filter((k) => keep.has(k)).map((k) => `<g>${scene.layers[k].map(PlanScene.nodeToSvg).join('')}</g>`).join('');
+    const defs = scene.layers.defs.map(PlanScene.nodeToSvg).join('');
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${scene.width} ${scene.height}" width="${scene.width}" height="${scene.height}"><defs>${defs}</defs>${body}</svg>`;
+  };
+  const row = (r) => {
+    results.push(r);
+    const tr = document.createElement('tr');
+    tr.className = r.pass ? 'pass' : 'fail';
+    for (const v of [r.label, r.what, r.res, r.size, r.mean.toFixed(3), r.max, r.over.toFixed(2), r.rgb.toFixed(3), r.ms.toFixed(1), r.limit]) {
+      const td = document.createElement('td'); td.textContent = v; tr.appendChild(td);
+    }
+    table.appendChild(tr);
+  };
+
+  const lampsOn = (project) => {
+    const st = {};
+    for (const f of project.floors) for (const it of PlanScene.lightItems(f.items || [])) {
+      if (typeof it.entity === 'string' && it.entity.startsWith('light.')) st[it.entity] = { state: 'on', attributes: { brightness: 200, rgb_color: [255, 200, 130] } };
+    }
+    return st;
+  };
+  const demo = data.houses[0], test = data.houses[1];
+  const cases = [
+    { label: 'demo, night', project: demo.project, floor: demo.project.floors[0], when: new Date(demo.when), states: demo.states },
+    { label: 'demo, night, every lamp', project: demo.project, floor: demo.project.floors[0], when: new Date(demo.when), states: Object.assign({}, demo.states, lampsOn(demo.project)) },
+    { label: 'demo, dusk 19:15', project: demo.project, floor: demo.project.floors[0], when: new Date('2026-09-21T19:15:00Z'), states: demo.states },
+  ];
+  for (const f of test.project.floors) cases.push({ label: `test house, ${f.id}`, project: test.project, floor: f, when: new Date(Date.UTC(2026, 8, 21, 23, 40)), states: lampsOn(test.project) });
+  /* Its glass wall and partition made tinted: the tinted spill a lit room throws through them. */
+  {
+    const p = JSON.parse(JSON.stringify(test.project));
+    const f = p.floors.find((x) => x.id === 'ground');
+    for (const b of f.boundaries) if (b.type === 'glass_full' || b.type === 'glass_partition') b.type = 'glass_tinted';
+    cases.push({ label: 'test house, ground, tinted glass', project: p, floor: f, when: new Date(Date.UTC(2026, 8, 21, 23, 40)), states: lampsOn(p) });
+  }
+
+  const build = (c, light) => PlanScene.build(c.project, c.floor, reg.library, data.theme,
+    { states: c.states, boundaries: reg.boundaries, flooring: reg.flooring, when: c.when, compositing: 'flat', light });
+  /* The night as the SVG draws it — the scrim under its exact mask, with
+   * only the defs it reaches — as a document of its own. */
+  const nightDoc = (scene) => {
+    const nodes = scene.layers.scrim;
+    if (!nodes.length || nodes[0].attrs.mask !== 'url(#fpsLit)') return null;
+    const defs = PlanScene.defsFor(scene.layers.defs, [nodes]).map(PlanScene.nodeToSvg).join('');
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${scene.width} ${scene.height}" width="${scene.width}" height="${scene.height}"><defs>${defs}</defs>${nodes.map(PlanScene.nodeToSvg).join('')}</svg>`;
+  };
+  const LIMITS = { same: { mean: 0.2, max: 4 }, tier: { mean: 0.5, over: 2 }, page: { mean: 0.6, max: 6 } };
+  for (const c of cases) {
+    const both = build(c, 'both');
+    const L = both.light;
+    const doc = nightDoc(both);
+    if (!doc) { row({ label: c.label, what: 'no masked night', res: '-', size: '-', mean: 0, max: 0, over: 0, rgb: 0, ms: 0, limit: '-', pass: true }); continue; }
+    const nightOnly = Object.assign({}, L, { spill: [], tints: [] });
+    for (const res of [1, 0.5]) {
+      const W = Math.round(both.width * res), H = Math.round(both.height * res);
+      const ref = await raster(doc, W, H);
+      const got = drawCanvas(nightOnly, res, W, H);
+      const d = diff(got.c, ref);
+      const pass = d.mean <= LIMITS.same.mean && d.max <= LIMITS.same.max;
+      row(Object.assign({ label: c.label, what: 'night vs the SVG mask, same res', res, size: `${W}×${H}`, ms: got.ms, limit: 'mean ≤ 0.2, max ≤ 4', pass }, d));
+    }
+    {
+      const W = Math.round(both.width), H = Math.round(both.height);
+      const ref = await raster(doc, W, H);
+      const half = drawCanvas(nightOnly, 0.5, Math.ceil(W / 2), Math.ceil(H / 2));
+      const up = upscale(half.c, W, H);
+      const d = diff(up, ref);
+      const pass = d.mean <= LIMITS.tier.mean && d.over <= LIMITS.tier.over;
+      row(Object.assign({ label: c.label, what: 'night at 0.5, shown at 1×', res: '0.5→1', size: `${W}×${H}`, ms: half.ms, limit: 'mean ≤ 0.5, ≤ 2% px > 2', pass }, d));
+    }
+    {
+      const W = Math.round(both.width), H = Math.round(both.height);
+      const ref = await raster(pageLight(both), W, H);
+      const got = drawCanvas(L, 1, W, H);
+      const d = diff(got.c, ref);
+      const pass = d.mean <= LIMITS.page.mean && d.max <= LIMITS.page.max;
+      row(Object.assign({ label: c.label, what: 'night + tints + spill vs the flat page', res: 1, size: `${W}×${H}`, ms: got.ms, limit: 'mean ≤ 0.6, max ≤ 6', pass }, d));
+      if (c === cases[1]) { const s = document.getElementById('shots'); s.append(ref, got.c); }
+    }
+  }
+  /* Blended: the plan, the night drawn normally and the spill and tints
+   * multiplied over both — the SVG's own blend modes against the host's two
+   * canvases, composited here as CSS would (multiply). */
+  const docOf = (scene, keys) => {
+    const lists = keys.map((k) => scene.layers[k] || []);
+    const defs = PlanScene.defsFor(scene.layers.defs, lists).map(PlanScene.nodeToSvg).join('');
+    /* On an opaque sheet, as the card's stack has one behind its slices. */
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${scene.width} ${scene.height}" width="${scene.width}" height="${scene.height}"><defs>${defs}</defs>`
+      + `<rect width="${scene.width}" height="${scene.height}" fill="${data.theme.sheet || '#fff'}"/>${lists.map((l) => `<g>${l.map(PlanScene.nodeToSvg).join('')}</g>`).join('')}</svg>`;
+  };
+  for (const c of [cases[1], cases.find((x) => x.label.includes('tinted'))]) {
+    const b = PlanScene.build(c.project, c.floor, reg.library, data.theme,
+      { states: c.states, boundaries: reg.boundaries, flooring: reg.flooring, when: c.when, light: 'both' });
+    const under = b.order.slice(0, b.order.indexOf('scrim'));
+    const W = Math.round(b.width), H = Math.round(b.height);
+    /* Both flattened onto the opaque sheet, as the card's stack is: an SVG
+     * drawn as an image isolates its blend groups, and alone the plan below
+     * the light came out with holes in its alpha at the walls' corners. */
+    const flat = (img) => {
+      const c = document.createElement('canvas'); c.width = W; c.height = H;
+      const g = c.getContext('2d'); g.fillStyle = data.theme.sheet || '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0); return c;
+    };
+    const ref = flat(await raster(docOf(b, under.concat(['scrim', 'lampWash'])), W, H));
+    const got = flat(await raster(docOf(b, under), W, H));
+    const host = LightCanvas.host(() => document.createElement('canvas'));
+    const t = performance.now();
+    host.paint(b.light, { unitPx: 1, fraction: 1, maxPx: 4e6, visible: [0, 0, b.width, b.height] });
+    const ms = performance.now() - t;
+    const g = got.getContext('2d');
+    g.drawImage(host.canvases.main, 0, 0, W, H);
+    g.globalCompositeOperation = 'multiply';
+    g.drawImage(host.canvases.tint, 0, 0, W, H);
+    const d = diff(got, ref);
+    const pass = d.rgb <= 1 && d.max === 0;
+    row(Object.assign({ label: c.label, what: 'blended: plan + night + multiplied tints', res: 1, size: `${W}×${H}`, ms, limit: 'mean |ΔRGB| ≤ 1, opaque', pass }, d));
+  }
+
+  /* Daylight: the SVG's daylight layer (its feGaussianBlur on the side
+   * light included) against the day canvas, flat, at four hours; and
+   * blended, the plan with the day canvas screened over it. */
+  const dayCases = ['08:00', '11:30', '15:30', '17:20'].map((hm) => ({ label: `demo, ${hm}`, project: demo.project, floor: demo.project.floors[0],
+    when: new Date(`2026-09-21T${hm}:00Z`), states: demo.states }));
+  for (const c of dayCases) {
+    for (const compositing of ['flat', undefined]) {
+      const b = PlanScene.build(c.project, c.floor, reg.library, data.theme,
+        { states: c.states, boundaries: reg.boundaries, flooring: reg.flooring, when: c.when, compositing, light: 'both' });
+      if (!b.light.day) continue;
+      const W = Math.round(b.width), H = Math.round(b.height);
+      const under = b.order.slice(0, b.order.indexOf('daylight'));
+      const flatten = (img) => { const k = document.createElement('canvas'); k.width = W; k.height = H; const g = k.getContext('2d'); g.fillStyle = data.theme.sheet || '#fff'; g.fillRect(0, 0, W, H); g.drawImage(img, 0, 0); return k; };
+      const ref = flatten(await raster(docOf(b, under.concat(['daylight'])), W, H));
+      const got = flatten(await raster(docOf(b, under), W, H));
+      const host = LightCanvas.host(() => document.createElement('canvas'), null, 'day');
+      const t = performance.now();
+      host.paint(b.light, { unitPx: 2, fraction: 0.5, maxPx: 4e6, visible: [0, 0, b.width, b.height] });
+      const ms = performance.now() - t;
+      const g = got.getContext('2d');
+      g.globalCompositeOperation = compositing ? 'source-over' : 'screen';
+      g.drawImage(host.canvases.main, 0, 0, W, H);
+      const d = diff(got, ref);
+      const pass = d.rgb <= 1 && d.max === 0;
+      row(Object.assign({ label: c.label, what: `daylight${compositing ? ', flat' : ', blended'}: plan + day canvas`, res: 1, size: `${W}×${H}`, ms, limit: 'mean |ΔRGB| ≤ 1, opaque', pass }, d));
+      if (!compositing) continue;
+      /* The daylight alone against the SVG's (blur included), inside the
+       * rooms — the plan's own border and corners, where both blur into
+       * nothing, are left out. At the same resolution the plan's target is
+       * 1/255; at the hosts' half resolution shown at 1x, as for the night,
+       * the coarser drawing is allowed a little more. */
+      const alone = await raster(docOf(b, ['daylight']).replace(/<rect [^>]*\/>/, ''), W, H);
+      const inside = document.createElement('canvas'); inside.width = W; inside.height = H;
+      const ig = inside.getContext('2d'); ig.fillStyle = '#000';
+      for (const r of c.floor.rooms || []) {
+        const pts = PlanScene.roomPoints(r).map((q) => [b.projector.X(q[0]), b.projector.Y(q[1])]);
+        ig.beginPath(); pts.forEach((q, i) => (i ? ig.lineTo(q[0], q[1]) : ig.moveTo(q[0], q[1]))); ig.closePath(); ig.fill();
+      }
+      const M = ig.getImageData(0, 0, W, H).data, B2 = alone.getContext('2d').getImageData(0, 0, W, H).data;
+      for (const [unitPx, what, limit] of [[2, 'daylight alone at 1×, inside the rooms', 1], [1, 'daylight alone at 0.5, shown at 1×, inside the rooms', 1.25]]) {
+        const h2 = LightCanvas.host(() => document.createElement('canvas'), null, 'day');
+        const t2 = performance.now();
+        h2.paint(b.light, { unitPx, fraction: 0.5, maxPx: 4e6, visible: [0, 0, b.width, b.height] });
+        const ms2 = performance.now() - t2;
+        const up = upscale(h2.canvases.main, W, H);
+        const d2 = diff(up, alone);
+        const A2 = up.getContext('2d').getImageData(0, 0, W, H).data;
+        let sIn = 0, nIn = 0;
+        for (let i = 3; i < M.length; i += 4) if (M[i] === 255) { sIn += Math.abs(A2[i] - B2[i]); nIn++; }
+        d2.mean = sIn / Math.max(1, nIn);
+        row(Object.assign({ label: c.label, what, res: unitPx === 2 ? 1 : '0.5→1', size: `${W}×${H}`, ms: ms2, limit: `mean |Δα| ≤ ${limit} inside rooms`, pass: d2.mean <= limit }, d2));
+      }
+    }
+  }
+
+  const failed = results.filter((r) => !r.pass).length;
+  status.textContent = failed ? `${failed} of ${results.length} comparisons over their limit.` : `All ${results.length} comparisons within their limits.`;
+  window.__done = true;
+}()).catch((e) => { document.getElementById('status').textContent = 'Error: ' + e.message; window.__error = e.message; window.__done = true; });
+</script>

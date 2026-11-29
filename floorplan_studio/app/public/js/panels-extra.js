@@ -2006,11 +2006,12 @@ window.PanelsExtra = (function () {
       body.appendChild(numIn('Fall-off past the peak', 'extinction', 'falloff', 0.05));
 
       body.appendChild(h('div', { class: 'subhead' }, 'Advanced — sun patches'));
-      body.appendChild(numIn('Head height of an opening (ft)', 'beam', 'headFt', 0.5,
-        'Beam length is this over the tangent of the elevation, which is why a near-zenith noon throws shorter patches than a low morning sun.'));
+      body.appendChild(numIn('Head height when an opening gives none (ft)', 'beam', 'headFt', 0.5,
+        'A patch runs from the sill over the tangent of the elevation to the head over it, which is why a near-zenith noon throws shorter patches than a low morning sun. Each opening’s own sill and height come first, then its type’s; this is the head for a glass wall or an open side.'));
       body.appendChild(numIn('Longest patch drawn (ft)', 'beam', 'maxFt', 1));
       body.appendChild(numIn('Stop drawing below (° elevation)', 'beam', 'minElevation', 1));
-      body.appendChild(numIn('Spread (°)', 'beam', 'spreadDeg', 1));
+      body.appendChild(numIn('Far-edge softness (°)', 'beam', 'spreadDeg', 1,
+        'How gradually the far end of a patch fades out, as an angle seen from the opening.'));
 
       body.appendChild(h('div', { class: 'subhead' }, 'Advanced — corroboration'));
       body.appendChild(numIn('How much the panels are believed', 'solarSensor', 'weight', 0.05,
@@ -2084,8 +2085,10 @@ window.PanelsExtra = (function () {
         out.appendChild(h('p', { class: 'warn' },
           cfg.enabled ? 'Enabled, but there is no usable location yet.' : 'Daylight is off.'));
       } else {
-        const ev = cfg.location.lat != null ? SunModel.dayEvents(cfg.location.lat, cfg.location.lon, S.when || new Date()) : null;
-        const t = (iso) => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—');
+        /* The house's day and the house's clock (S.timeZone, from Home
+         * Assistant; null is this browser's). */
+        const ev = cfg.location.lat != null ? SunModel.dayEvents(cfg.location.lat, cfg.location.lon, S.when || new Date(), S.timeZone) : null;
+        const t = (iso) => (iso ? new Date(iso).toLocaleTimeString([], Object.assign({ hour: '2-digit', minute: '2-digit' }, S.timeZone ? { timeZone: S.timeZone } : {})) : '—');
         out.appendChild(h('table', { class: 'grid' },
           h('tr', {}, h('th', {}, 'Elevation'), h('td', {}, `${sc.elevation.toFixed(1)}°`)),
           h('tr', {}, h('th', {}, 'Azimuth'), h('td', {}, `${sc.azimuth.toFixed(1)}° true · ${sc.screenAngle.toFixed(0)}° on screen`)),

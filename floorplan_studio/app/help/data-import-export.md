@@ -4,7 +4,7 @@ title: Projects, backups, import and export
 summary: Where your project lives, how it is kept safe, and how to get a plan in or out.
 category: data
 tags: project, backup, import, export, svg, undo
-applies: dialog:import, dialog:export, panel:project, concept:project
+applies: dialog:file, dialog:import, dialog:export, panel:project, concept:project
 see: start-here, dashboard-install
 order: 70
 ---

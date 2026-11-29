@@ -54,6 +54,13 @@ function validate(project, library) {
   if (!project || typeof project !== 'object') { err('', 'project must be an object'); return { ok: false, errors, warnings }; }
   if (!Array.isArray(project.floors)) { err('floors', 'project.floors must be an array'); return { ok: false, errors, warnings }; }
 
+  /* The dashboard's drawing quality (quality.js), optional. Anything else is
+   * ignored by the card (auto), so it is a warning, not an error. */
+  const dashQuality = (project.dashboard || {}).quality;
+  if (dashQuality !== undefined && !['auto', 'low', 'balanced', 'high'].includes(dashQuality)) {
+    warn('dashboard.quality', `quality must be auto, low, balanced or high — got ${JSON.stringify(dashQuality)}, so the card picks for itself`);
+  }
+
   /* The sun is optional. Switching it on is not.
    *
    * A daylight model with no location has no solar position to compute, and one

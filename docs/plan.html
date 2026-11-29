@@ -58,7 +58,7 @@
 <p>  on one, so click near the wall you mean rather than in the middle of the room.</p>
 <ul><li><strong>Pan</strong> drags the plan around without touching anything on it.</li></ul>
 <p><strong>Esc</strong> always backs out: it stops placing, drops the selection, and closes a dialog.</p>
-<p>Every key, button and gesture — including what to do on a tablet with no keyboard — is in <strong>Mouse, trackpad and touch</strong>, linked below, and in the editor under <strong>⌨</strong> in the top bar or by pressing <strong><code>?</code></strong>. That list is generated from what the editor actually binds, so it is the one to trust.</p>
+<p>Every key, button and gesture — including what to do on a tablet with no keyboard — is in <strong>Mouse, trackpad and touch</strong>, linked below, and in the editor under <strong>View → Keyboard shortcuts</strong> in the top bar or by pressing <strong><code>?</code></strong>. That list is generated from what the editor actually binds, so it is the one to trust.</p>
 <h2>Zoom</h2>
 <p>Zooming moves the view, it does not scale the drawing. That is why a 1px wall stays a 1px wall at any zoom and the labels stay crisp — a CSS-scaled plan turns walls into fat bands and text into blurred stamps.</p>
 <p>It also keeps whatever you are pointing at where it is, so zooming in on a corner of the house does not send that corner off the edge of the window.</p>
@@ -78,7 +78,7 @@
 <p class="summary">How to move around the plan on each kind of device, and where a tablet with no keyboard finds the shortcuts.</p>
 
 <div class="body"><h3>How to access</h3>
-<ul><li><strong>Find it:</strong> Plan canvas → Select.</li><li><strong>Find it:</strong> Plan canvas → Pan.</li><li><strong>Find it:</strong> Top bar → Keyboard shortcuts.</li><li><strong>Find it:</strong> Top bar → More. On a narrow screen the top bar folds its Sun, Light, Logic, Dashboard, Import and Export buttons, the theme picker and the view switches into this menu.</li><li><strong>Find it:</strong> Top bar → Shortcut buttons → Multi.</li></ul>
+<ul><li><strong>Find it:</strong> Plan canvas → Select.</li><li><strong>Find it:</strong> Plan canvas → Pan.</li><li><strong>Find it:</strong> Top bar → View → Keyboard shortcuts.</li><li><strong>Find it:</strong> Top bar → More. On a narrow screen the top bar folds its File and View menus, the Notes, Sun, Light and Logic buttons and Dashboard into this panel, laid open under those headings.</li><li><strong>Find it:</strong> Top bar → Shortcut buttons → Multi.</li></ul>
 <p>The editor is meant to be equally usable with a mouse and keyboard, with a trackpad, and with a finger on a tablet. Those are three genuinely different machines, so a few things deliberately behave differently on each. The table below is generated from what the editor actually binds, so it cannot promise a gesture that is not there.</p>
 <h2>Zooming, and moving around a zoomed-in plan</h2>
 <p>Zoom always keeps the point you are pointing at where it is. Scroll-wheel zoom holds the spot under the pointer, a pinch holds the spot between your fingers, and the status bar's <strong>−</strong> and <strong>+</strong> hold the middle of the view. Nothing walks off screen while you are looking at it, which is what makes zooming in twice and carrying on a reasonable thing to do.</p>
@@ -101,9 +101,9 @@
 <p>Below about 900 pixels the tool rail and the properties inspector stop being columns and become drawers, so the plan gets the whole window:</p>
 <ul><li><strong>☰</strong> opens the tools and the device library. Choosing either closes it.</li><li><strong>▤</strong> opens the inspector for what is selected. Double-tapping something on</li></ul>
 <p>  the plan opens it too.</p>
-<ul><li><strong>⋯</strong> holds the rest of the top bar — Sun, Light, Logic, Dashboard, Import,</li></ul>
-<p>  Export, the shortcut list, the theme, Live states and Advanced. They are the   same controls, moved rather than duplicated.</p>
-<p>Those three buttons only exist at that width, and between them they stand in for two whole columns and nine buttons: a narrow screen ends up with <em>less</em> chrome around the plan than a wide one, not more.</p>
+<ul><li><strong>⋯</strong> holds the rest of the top bar — the <strong>File</strong> and <strong>View</strong> menus laid</li></ul>
+<p>  open under their headings, the Notes, Sun, Light and Logic buttons, and   Dashboard. They are the same controls, moved rather than duplicated.</p>
+<p>Those three buttons only exist at that width, and between them they stand in for two whole columns and most of the top bar: a narrow screen ends up with <em>less</em> chrome around the plan than a wide one, not more.</p>
 <p><strong>Esc</strong> closes whichever of those is open before it starts dropping selections.</p>
 <h2>Handles are sized for whatever you last touched</h2>
 <p>The resize squares and the rotation knob are drawn larger after a touch and smaller after a mouse, on the same machine, switching as you switch. A tablet with a keyboard and trackpad case is two devices depending on the minute, and a media query answered once when the page loaded cannot tell them apart.</p>
@@ -150,7 +150,7 @@
 <div class="wrap"><footer>
 Generated from help topics, library records and shared UI navigation by <code>tools/make-docs.js</code> — the same text the editor
 shows behind its <strong>?</strong> buttons and the MCP server returns from <code>get_help</code>.
-Every glyph is drawn by the app's own <code>shapes.js</code>. Version 0.0.1.
+Every glyph is drawn by the app's own <code>shapes.js</code>. Version 0.0.2.
 <br>Source, issues and releases: <a href="https://github.com/karthikbabuks/floorplan-studio">github.com/karthikbabuks/floorplan-studio</a>.
 </footer></div>
 <script src="help.js"></script>

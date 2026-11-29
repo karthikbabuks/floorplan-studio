@@ -195,15 +195,22 @@ async function handleApi(req, res, pathname, query) {
   }
 
   if (pathname === '/api/bootstrap' && method === 'GET') {
-    const [project, library, themes, flooring, boundaries, controls] = await Promise.all([
+    /* The house's time zone, if Home Assistant will say within a moment:
+     * the editor's hours are the house's. Slow or absent, the editor uses
+     * its own browser's, as it always did. */
+    const zone = ha.isConfigured()
+      ? Promise.race([ha.config().catch(() => null), new Promise((r) => setTimeout(() => r(null), 2000))])
+      : Promise.resolve(null);
+    const [project, library, themes, flooring, boundaries, controls, haConfig] = await Promise.all([
       store.readProject(), store.readLibrary(), store.readThemes(),
-      store.readFlooring(), store.readBoundaries(), store.readControls(),
+      store.readFlooring(), store.readBoundaries(), store.readControls(), zone,
     ]);
     return sendJson(res, 200, {
       project, library, themes, flooring, boundaries, controls,
       options: OPTIONS,
       mode: ha.mode(),
       haConfigured: ha.isConfigured(),
+      timeZone: (haConfig && haConfig.time_zone) || null,
       version: store.VERSION,
     });
   }
@@ -350,10 +357,21 @@ async function handleApi(req, res, pathname, query) {
    * library of its own and cannot disagree with the renderer. */
   if (pathname === '/api/sun' && method === 'GET') {
     const sun = require('./lib/sun');
-    const lat = parseFloat(query.get('lat')), lon = parseFloat(query.get('lon'));
+    let lat = parseFloat(query.get('lat')), lon = parseFloat(query.get('lon'));
+    /* No coordinates asked about: Home Assistant's own, used here and never
+     * sent — the answer is where the sun is, not where the house is. */
+    const fromHa = !isFinite(lat) && !isFinite(lon) && ha.isConfigured();
+    if (fromHa) {
+      const loc = await ha.location().catch(() => null);
+      if (loc) { lat = loc.lat; lon = loc.lon; }
+    }
     if (!isFinite(lat) || !isFinite(lon)) return sendJson(res, 400, { error: 'lat and lon required' });
     const when = query.get('at') ? new Date(query.get('at')) : new Date();
-    return sendJson(res, 200, { position: sun.position(lat, lon, when), day: sun.dayEvents(lat, lon, when) });
+    /* `tz`: the house's IANA zone, so "the day" is the house's, midnight to
+     * midnight; without it, Home Assistant's, then this server's. */
+    const tz = sun.validZone(query.get('tz'))
+      || (ha.isConfigured() ? (((await ha.config().catch(() => null)) || {}).time_zone || null) : null);
+    return sendJson(res, 200, { position: sun.position(lat, lon, when), day: sun.dayEvents(lat, lon, when, tz), timeZone: tz });
   }
 
   /* Entity list for the binding picker. Redacted to id/name/domain/state plus a
@@ -762,7 +780,7 @@ const server = http.createServer(async (req, res) => {
     /* The scene builder is shared with the server, so the browser is served the
      * very same file rather than a copy under public/. One implementation, no
      * chance of the editor and the exporter drifting apart. */
-    const SHARED = ['annotations.js', 'project-merge.js', 'room-identity.js', 'ui-navigation.js', 'input-actions.js', 'plan-scene.js', 'flooring.js', 'shapes.js', 'sun.js', 'controls.js', 'entity-bindings.js', 'lighting.js'];
+    const SHARED = ['annotations.js', 'project-merge.js', 'room-identity.js', 'ui-navigation.js', 'input-actions.js', 'plan-scene.js', 'flooring.js', 'shapes.js', 'sun.js', 'controls.js', 'entity-bindings.js', 'lighting.js', 'light-canvas.js', 'quality.js'];
     const sharedName = pathname.startsWith('/js/') ? pathname.slice(4) : null;
     if (sharedName && SHARED.includes(sharedName)) {
       return fs.createReadStream(path.join(__dirname, 'lib', sharedName))

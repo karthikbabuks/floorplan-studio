@@ -691,20 +691,22 @@ function statesFor(opts) {
   return out;
 }
 
-/* The still: the equinox at 17:20, which is golden hour for this latitude.
+/* The still: the equinox at 15:30, mid-afternoon at this latitude.
  *
  * The hour is the single biggest lever on whether this reads as a drawing or a
- * photograph, and it is worth being deliberate about. At 15:40 the sun sits
- * 29° up, which puts a short stub of light inside each window and flattens the
- * whole plan into even daylight — technically correct, visually inert. At 17:20
- * it is 7.6° up: just above `sun.beam.minElevation`, so the beams are at their
- * longest, they rake east across the floor from the west glass, and the lamps
- * that are on finally read as warm pools against them instead of being washed
- * out. Past 18:30 the sun is down, the beams vanish and the materials go with
- * them — which is the right mood for a frame of the animation and the wrong one
- * for the single image somebody judges the tool by. */
+ * photograph, and it is worth being deliberate about. A sun patch runs from
+ * where the light over a window's sill lands to where the light under its head
+ * lands, so the sun's height decides where it falls. At 15:30 the sun is 31° up
+ * and west-south-west: every west window throws a patch a few feet into its
+ * room, slanting north-east with the sun, and the south sliders throw long
+ * raking ones along the floor. Later, at 17:20 (7.6° up), the light over a
+ * 2 ft sill lands beyond the longest patch drawn, so the bedrooms go without
+ * and the living room's patch starts ten feet from the glass — honest, but it
+ * hides what the model does. Past 18:30 the sun is down and the patches vanish,
+ * which is the right mood for a frame of the animation and the wrong one for
+ * the single image somebody judges the tool by. */
 const STILL = {
-  when: new Date('2026-09-21T17:20:00Z'),
+  when: new Date('2026-09-21T15:30:00Z'),
   lampsOn: LAMPS_ON, fansOn: ['fan.demo_living', 'fan.demo_bed_main'],
   frontDoor: 'on', motion: true, drape: 100,
 };

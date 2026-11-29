@@ -334,7 +334,7 @@ const FIGURES = [
       { label: '1 · Rooms', patch(p, f) { p.sun.enabled = false; f.openings = []; f.items = []; for (const r of f.rooms) r.flooring = 'plain'; } },
       { label: '2 · Openings', patch(p, f) { f.items = []; for (const r of f.rooms) r.flooring = 'plain'; } },
       { label: '3 · Things and finishes', patch() {} },
-      { label: '4 · Bound, at golden hour', patch(p) { p.sun.enabled = true; p.lighting.enabled = true; }, state: aria.STILL },
+      { label: '4 · Bound, in the afternoon sun', patch(p) { p.sun.enabled = true; p.lighting.enabled = true; }, state: aria.STILL },
     ],
   },
   /* A picture another generator owns (make-gif.js), placed here. */
@@ -346,12 +346,12 @@ const FIGURES = [
   {
     id: 'daylight-hours', topic: 'concept-daylight', after: 'The hour you pick changes the drawing more than any setting',
     crop: [4, 25.5, 24, 13.5], min: '12rem',
-    caption: 'The demo living room on the equinox at 28° north, lamps off. Its windows face west and south, so the morning sun finds nothing to come through and the late sun comes a long way in.',
+    caption: 'The demo living room on the equinox at 28° north, lamps off. Its windows face west and south, so the morning sun only grazes the sliders and the late sun comes a long way in.',
     cells: [
-      { label: '09:00 — sun in the east, nothing faces it', state: { when: at('09:00') } },
+      { label: '09:00 — sun in the east, faint slants by the sliders', state: { when: at('09:00') } },
       { label: '12:00 — high sun, short patches by the sliders', state: { when: at('12:00') } },
-      { label: '15:00 — lower, reaching further in', state: { when: at('15:00') } },
-      { label: '16:45 — through the west window, the longest beams', state: { when: at('16:45') } },
+      { label: '15:00 — lower, the west window lights the floor a few feet in', state: { when: at('15:00') } },
+      { label: '16:45 — low, the west patch starts well in and runs across', state: { when: at('16:45') } },
     ],
   },
   {

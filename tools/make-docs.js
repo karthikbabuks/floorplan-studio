@@ -716,8 +716,8 @@ for (const c of help.categories()) {
       <figcaption>The dashboard it generates, filmed from the <a href="demo/index.html">live demo</a>: one invented house, a desktop and a phone, one day.</figcaption>
     </figure>
     <figure class="shot glass">
-      <img src="showcase-plan.svg" alt="A single-storey house drawn in Floorplan Studio at golden hour: three bedrooms, an open-plan living and dining room in oak chevron parquet, a marble hallway, a kitchen, and a teak terrace with a pergola and solar panels. Lamps that are on pool warm light onto the floor, ceiling fans are turning, and the front door reads as open.">
-      <figcaption>Aria House &mdash; the renderer's own output, at 17:20 on the equinox. Nothing here is a mockup.</figcaption>
+      <img src="showcase-plan.svg" alt="A single-storey house drawn in Floorplan Studio in the afternoon sun: three bedrooms, an open-plan living and dining room in oak chevron parquet, a marble hallway, a kitchen, and a teak terrace with a pergola and solar panels. Lamps that are on pool warm light onto the floor, ceiling fans are turning, and the front door reads as open.">
+      <figcaption>Aria House &mdash; the renderer's own output, at 15:30 on the equinox. Nothing here is a mockup.</figcaption>
     </figure>
   </section>
 

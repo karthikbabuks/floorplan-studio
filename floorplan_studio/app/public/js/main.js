@@ -313,9 +313,58 @@
   /* Returns whether it had anything to close, so Esc can fall through to
    * deselecting when it did not. */
   function closeOverlays() {
+    if (closeMenus()) return true;
     const open = OVERLAYS.some(([cls]) => document.body.classList.contains(cls));
     if (open) setOverlay(null);
     return open;
+  }
+
+  /* ---------- File and View menus ----------
+   *
+   * Plain disclosure menus: a button that shows a panel of ordinary controls
+   * (buttons, two ticks, a select). Not `role="menu"` — that role promises
+   * arrow-key roving focus over menu items only, and a panel holding a
+   * checkbox and a select is a disclosure, which Tab already walks. One open
+   * at a time; a click anywhere else, Esc (through closeOverlays above, so it
+   * is one Esc per thing open) or running a command closes it. A tick or the
+   * theme select leaves it open, because those are settings you may want to
+   * flip twice. Below the drawer width the menus lie open inside the ⋯ panel
+   * and none of this has anything to do. */
+  function openMenu() { return document.querySelector('.tb-menu.open'); }
+  function closeMenus(except) {
+    let closed = false;
+    for (const m of document.querySelectorAll('.tb-menu.open')) {
+      if (m === except) continue;
+      m.classList.remove('open');
+      const btn = m.querySelector('.menu-btn');
+      btn.setAttribute('aria-expanded', 'false');
+      /* Focus inside a panel that is about to vanish would fall to <body>. */
+      if (m.contains(document.activeElement)) btn.focus();
+      closed = true;
+    }
+    return closed;
+  }
+  function bindMenus() {
+    for (const m of document.querySelectorAll('.tb-menu')) {
+      const btn = m.querySelector('.menu-btn');
+      btn.addEventListener('click', () => {
+        const open = !m.classList.contains('open');
+        closeMenus(m);
+        m.classList.toggle('open', open);
+        btn.setAttribute('aria-expanded', String(open));
+      });
+      m.querySelector('.menu-pop').addEventListener('click', (ev) => {
+        if (ev.target.closest('.menu-item')) closeMenus();
+      });
+    }
+    document.addEventListener('pointerdown', (ev) => {
+      if (openMenu() && !ev.target.closest('.tb-menu')) closeMenus();
+    });
+    /* Tabbing out of a menu closes it, like clicking out does. */
+    document.addEventListener('focusin', (ev) => {
+      const m = openMenu();
+      if (m && !m.contains(ev.target)) closeMenus();
+    });
   }
 
   function bindChrome() {
@@ -345,25 +394,56 @@
 
     /* Time scrubber. Daylight is the one thing you cannot check by waiting,
      * so the plan can be driven to any hour of the current date. */
+    /* The minutes are the house's clock (S.timeZone): 18:00 on the slider is
+     * six in the evening where the house is, wherever this browser is. */
+    /* A house whose sun is sun.sun, with no location of its own: sun.sun only
+     * knows now, so the server is asked where the sun is at the previewed
+     * hour, from Home Assistant's location — which stays on the server. */
+    let sunAsk = 0;
+    const askSun = () => {
+      const cfg = Store.sunConfig();
+      const loc = cfg.location || {};
+      if (!S.when || cfg.source !== 'entity' || typeof loc.lat === 'number' || !(S.meta && S.meta.haConfigured)) return;
+      const at = S.when.toISOString();
+      clearTimeout(sunAsk);
+      sunAsk = setTimeout(async () => {
+        try {
+          const r = await API.sunAt(at, S.timeZone);
+          if (!r || !r.position || !S.when || S.when.toISOString() !== at) return;
+          S.sunPreview = { at, elevation: r.position.elevation, azimuth: r.position.azimuth };
+          Canvas.paint(); showSun();
+        } catch (e) { /* the preview keeps sun.sun's now */ }
+      }, 150);
+    };
     const applyTime = (mins) => {
-      const base = S.when ? new Date(S.when) : new Date();
-      base.setHours(Math.floor(mins / 60), mins % 60, 0, 0);
-      S.when = base;
-      $('timeLabel').textContent = String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+      const p = SunModel.zoned(S.when || new Date(), S.timeZone);
+      S.when = SunModel.zonedDate(p.y, p.m, p.d, Math.floor(mins / 60), mins % 60, S.timeZone);
+      askSun();
+      $('timeLabel').textContent = previewText(mins);
       Canvas.paint();
       showSun();
     };
     $('timeSlider').addEventListener('input', (e) => applyTime(Number(e.target.value)));
     $('timeNow').addEventListener('click', () => {
       S.when = null;
-      const now = new Date();
-      $('timeSlider').value = now.getHours() * 60 + now.getMinutes();
-      $('timeLabel').textContent = now.toTimeString().slice(0, 5);
+      S.sunPreview = null;
       Canvas.paint(); showSun();
     });
+    /* While the plan is drawn at "now", now keeps moving. Once a minute is
+     * the resolution the label shows, and a repaint a minute is nothing next
+     * to what a drag costs — but only when there is daylight to move: with
+     * the sun off the drawing does not depend on the hour at all, and a wall
+     * tablet left on the editor should not repaint for no visible change. */
+    setInterval(() => {
+      if (S.when || !Store.sunConfig().enabled) return;
+      Canvas.paint(); showSun();
+    }, 60000);
     $('btnExport').addEventListener('click', () => Panels.exportDialog());
     $('btnHelp').addEventListener('click', () => Panels.helpDialog());
     $('btnShortcuts').addEventListener('click', () => Panels.shortcutsDialog());
+    /* Relative, so Ingress keeps its prefix; unsaved edits are guarded by the
+     * same `beforeunload` as any other way of leaving the page. */
+    $('btnBench').addEventListener('click', () => { window.location.href = 'bench.html'; });
     $('btnSave').addEventListener('click', save);
     $('modalClose').addEventListener('click', () => Panels.closeModal());
     $('modal').addEventListener('cancel', (ev) => { ev.preventDefault(); Panels.closeModal(); });
@@ -374,6 +454,29 @@
       Store.mutate(() => { S.project.activeTheme = e.target.value; }, 'theme');
       Panels.applyUiTheme();
     });
+
+    /* The editing light: neutral (the default) or live, remembered in this
+     * browser and never in the project, so choosing it saves nothing and
+     * marks nothing unsaved. Two switches, one setting: the menu's checkbox
+     * and the select beside the time slider. */
+    const setLight = (pref) => {
+      S.lightPref = pref === 'live' ? 'live' : 'neutral';
+      try { localStorage.setItem('fps.editor.light', S.lightPref); } catch (e) { /* private mode: this session only */ }
+      $('liveLight').checked = S.lightPref === 'live';
+      $('lightMode').value = S.lightPref;
+      Canvas.paint(); showSun();
+    };
+    $('liveLight').addEventListener('change', (e) => setLight(e.target.checked ? 'live' : 'neutral'));
+    /* The editor's drawing quality, likewise this browser's. */
+    $('editorQuality').value = S.qualityPref;
+    $('editorQuality').addEventListener('change', (e) => {
+      S.qualityPref = Quality.TIERS.includes(e.target.value) ? e.target.value : 'auto';
+      try { localStorage.setItem('fps.editor.quality', S.qualityPref); } catch (err) { /* this session only */ }
+      Canvas.paint();
+    });
+    $('lightMode').addEventListener('change', (e) => setLight(e.target.value));
+    $('liveLight').checked = S.lightPref === 'live';
+    $('lightMode').value = S.lightPref;
 
     $('livePreview').addEventListener('change', (e) => {
       S.view.live = e.target.checked;
@@ -432,9 +535,12 @@
     $('scrim').addEventListener('click', () => setOverlay(null));
     /* Picking a tool or a type is the end of what the rail was open for. */
     $('tools').addEventListener('click', () => setOverlay(null));
-    $('libraryList').addEventListener('click', () => setOverlay(null));
+    /* Only picking a TYPE closes the drawer — a star or a category header is
+     * still working in the list. */
+    $('libraryList').addEventListener('click', (ev) => { if (ev.target.closest('.lib-item')) setOverlay(null); });
     /* A dialog opened from the ⋯ menu must not open behind it. */
-    $('topbarMore').addEventListener('click', (ev) => { if (ev.target.closest('.btn')) setOverlay(null); });
+    $('topbarMore').addEventListener('click', (ev) => { if (ev.target.closest('.btn:not(.menu-btn), .menu-item')) setOverlay(null); });
+    bindMenus();
 
     /* The columns come back when there is room for them, and a drawer left
      * open would then be a panel floating over its own permanent copy. */
@@ -471,6 +577,28 @@
     });
   }
 
+  const clockText = (mins) => String(Math.floor(mins / 60)).padStart(2, '0') + ':' + String(mins % 60).padStart(2, '0');
+  /* With neutral light, a dragged hour is a preview of that hour's light,
+   * and the label says so; Now goes back to neutral. */
+  const previewText = (mins) => (S.lightPref === 'neutral' ? 'preview ' : '') + clockText(mins);
+
+  /* The scrubber has to say what the plan is DRAWN at. `S.when === null`
+   * means "now" — the renderer asks the clock itself — but the slider's
+   * markup starts at 720, so a fresh editor drew the night-time house under a
+   * label reading 12:00 and nothing said the two disagreed. While following
+   * the clock, the slider and label are set from it, and "Now" shows pressed
+   * so it reads as a state you are in rather than only a button. Dragging the
+   * slider is what leaves that state (applyTime above sets `S.when`). */
+  function followClock() {
+    const live = !S.when;
+    $('timeNow').setAttribute('aria-pressed', String(live));
+    if (!live) return;
+    const now = SunModel.zoned(new Date(), S.timeZone);
+    const mins = now.h * 60 + now.mi;
+    $('timeSlider').value = mins;
+    $('timeLabel').textContent = clockText(mins);
+  }
+
   /* Live readout beside the scrubber, so the numbers behind the picture are
    * always visible rather than hidden in a dialog. */
   function showSun() {
@@ -478,7 +606,11 @@
     const cfg = Store.sunConfig();
     box.hidden = !cfg.enabled;
     if (!cfg.enabled) return;
-    const sc = SunModel.scene(cfg, S.states, S.when);
+    followClock();
+    /* Says which clock the hours are on when it is not this browser's. */
+    const own = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return null; } })();
+    $('timeLabel').title = S.timeZone && S.timeZone !== own ? `House time (${S.timeZone})` : 'Time of day';
+    const sc = SunModel.scene(cfg, Store.previewStates(S.states), S.when, { preview: !!S.when });
     $('sunReadout').textContent = sc
       ? `☀ ${sc.elevation.toFixed(0)}° az ${sc.azimuth.toFixed(0)}° · ${Math.round(sc.day * 100)}%`
       : 'no location set';
@@ -513,7 +645,12 @@
       return;
     }
 
+    try { S.lightPref = localStorage.getItem('fps.editor.light') === 'live' ? 'live' : 'neutral'; } catch (e) { S.lightPref = 'neutral'; }
+    try { const q = localStorage.getItem('fps.editor.quality'); S.qualityPref = Quality.TIERS.includes(q) ? q : 'auto'; } catch (e) { S.qualityPref = 'auto'; }
     S.project = data.project;
+    /* The house's time zone, from Home Assistant; null means this browser's.
+     * The slider's hours and the sun's times are the house's. */
+    S.timeZone = (data.timeZone && SunModel.validZone(data.timeZone)) || null;
     Store.setSynced(data.project);
     S.library = data.library;
     S.themes = data.themes;
@@ -571,6 +708,7 @@
         $('guidesUnits').value = (S.project.guides || {}).units || 'ft';
       }
       if (reason === 'project' || reason === 'floor' || reason === 'remote') { Canvas.paint(); Panels.renderInspector(); }
+      if (reason === 'floor') Canvas.refit();
       if (reason === 'floor' || reason === 'remote') Panels.renderFloors();
       if (reason === 'selection') { Canvas.drawSelection(); Panels.renderInspector(); }
       if (reason === 'tool') { syncTools(); Panels.renderLibrary(); }

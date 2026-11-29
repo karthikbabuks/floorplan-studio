@@ -17,13 +17,22 @@ module.exports = function (ok) {
     return scene.build({ ...project, floors: [f] }, f, lib, theme, { boundaries, flooring: fl });
   };
   const walk = nodes => nodes.flatMap(n => [n, ...walk(n.children || [])]);
+  /* A wall body is drawn as one path per paint, one closed subpath per wall. */
+  const subpaths = d => String(d).split('M').slice(1).map(sp => 'M' + sp.trim());
+  const wallsOn = (result, roomId, wall) => result.walls.filter(w => w.sides.some(x => x.room === roomId && (!wall || x.wall === wall)));
   const defs = result => result.layers.defs.filter(n => n.tag === 'pattern');
   const clips = result => result.layers.defs.filter(n => String(n.attrs?.id).startsWith('fpsTread-'));
   const original = draw().layers;
   const digest = require('node:crypto').createHash('sha256')
-    .update(JSON.stringify([original.furniture, original.boundaries, original.flooring, original.flooringField])).digest('hex');
-  // Recorded from the pre-surfaces renderer, not from the implementation under test.
-  ok('no opt-in preserves pre-surfaces stair, wall and room bytes', digest === '538f18963f9df2e6e92348cdb1484bcdf6680ceacda60cdc553c2546262923ba');
+    .update(JSON.stringify([original.furniture, original.flooring, original.flooringField])).digest('hex');
+  /* Recorded from the pre-surfaces renderer, not from the implementation under
+   * test. The walls are no longer in it: they are drawn joined now, one body
+   * per paint (test/walls.js checks their geometry), so their bytes changed on
+   * purpose. The stair and the room are pinned exactly as they were. */
+  ok('no opt-in preserves pre-surfaces stair and room bytes', digest === 'ce7cc865f42a0815e47a9675b61cdff77ee7bd1c7ef23c56b66dca902793ba27');
+  ok('and the room’s four plain walls are one closed band of partition, drawn once',
+    draw().walls.length === 4 && draw().walls.every(w => w.type === 'wall_partition')
+      && original.boundaries.filter(n => n.attrs.stroke === 'none').length === 1);
   const bare = JSON.stringify(original.furniture);
   ok('empty tread finish preserves the scheme drawing', JSON.stringify(draw({ treadFinish: null }).layers.furniture) === bare);
   const granite = draw({ treadFinish: 'granite_black' });
@@ -75,8 +84,14 @@ module.exports = function (ok) {
    * and must stop at the two endpoints instead of growing mitre tabs. */
   ok('an explicit exterior wall inside a larger site still fills inward',
     Math.min(...ys) === 40 && Math.max(...ys) === 70);
-  ok('and that detached exterior run cannot protrude past its endpoints',
-    Math.min(...xsWide) === 40 && Math.max(...xsWide) === 280);
+  /* Its corners are mitred into the plain partitions either side, which are
+   * centred on the room edge, so the corner reaches out to THEIR outer face
+   * (half a partition, 3.5 px) and no further — not the 0.75 ft tab a run
+   * squared off past its corner used to grow. */
+  const halfPartition = boundaries.types.wall_partition.thicknessFt / 2 * 20;
+  ok('and that detached exterior run reaches no further past its ends than the face of the wall it meets',
+    Math.abs(Math.min(...xsWide) - (40 - halfPartition)) < 1e-6 && Math.abs(Math.max(...xsWide) - (280 + halfPartition)) < 1e-6,
+    `${Math.min(...xsWide)} ${Math.max(...xsWide)}`);
   const perimeterRoom = { ...room, rect: [0, 0, 12, 12] };
   const perimeterBoundaries = [
     wall({ thicknessFt: 2, topFinish: 'granite_black' }, 'n', 'bn'),
@@ -85,22 +100,19 @@ module.exports = function (ok) {
     wall({ thicknessFt: 2, topFinish: 'granite_black' }, 'w', 'bw'),
   ];
   const perimeter = draw({}, { extent: { w: 12, h: 12 }, rooms: [perimeterRoom], boundaries: perimeterBoundaries });
-  const perimeterBands = perimeter.layers.boundaries.filter(n => n.roomId === 'r' && n.attrs?.stroke === 'none');
-  const bandsStayInside = bands => bands.every(n => {
-    const v = n.attrs.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
-    return v.every(x => x >= -1e-6 && x <= 240 + 1e-6);
-  });
+  const perimeterBands = wallsOn(perimeter, 'r');
+  const bandsStayInside = walls => walls.every(w => w.outline.flat().every(v => v * 20 >= -1e-6 && v * 20 <= 240 + 1e-6));
   ok('wide exterior wall tops fill inward and stay inside the room boundary', perimeterBands.length === 4 && bandsStayInside(perimeterBands));
   const reversedRoom = { ...room, shape: 'poly', points: [[0, 0], [0, 12], [12, 12], [12, 0]] };
   const reversed = draw({}, { extent: { w: 12, h: 12 }, rooms: [reversedRoom], boundaries: perimeterBoundaries });
-  const reversedBands = reversed.layers.boundaries.filter(n => n.roomId === 'r' && n.attrs?.stroke === 'none');
+  const reversedBands = wallsOn(reversed, 'r');
   ok('reversing a room outline cannot reverse which way its walls fill', reversedBands.length === 4 && bandsStayInside(reversedBands));
   const rooms = [{ ...room, id: 'a', rect: [0, 0, 6, 12] }, { ...room, id: 'b', rect: [6, 0, 6, 12] }];
   const centredShared = draw({}, { extent: { w: 12, h: 12 }, rooms, boundaries: [
     { id: 'shared', room: 'a', wall: 'e', type: 'wall_exterior', props: { thicknessFt: 1, topFinish: 'granite_black' } },
   ] });
-  const sharedBand = centredShared.layers.boundaries.find(n => n.roomId === 'a' && n.wall === 'e' && n.attrs?.stroke === 'none');
-  const sharedXs = sharedBand.attrs.d.match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_, i) => !(i % 2));
+  const sharedBand = wallsOn(centredShared, 'a', 'e')[0];
+  const sharedXs = sharedBand.outline.map(q => q[0] * 20);
   ok('a wall shared by two indoor rooms keeps its centre line', Math.min(...sharedXs) === 110 && Math.max(...sharedXs) === 130);
   /* One room touches only the middle of a longer edge. The two exposed pieces
    * are exterior runs and must fill inward; the shared middle is still a
@@ -110,9 +122,11 @@ module.exports = function (ok) {
   const mixed = draw({}, { extent: { w: 20, h: 20 }, rooms: mixedRooms, boundaries: [
     { id: 'mixed', room: 'a', wall: 'e', type: 'wall_exterior', props: { thicknessFt: 2, topFinish: 'granite_black' } },
   ] });
-  const mixedBands = mixed.layers.boundaries.filter(n => n.roomId === 'a' && n.wall === 'e' && n.attrs?.stroke === 'none');
-  const range = (node, axis) => node.attrs.d.match(/-?\d+(?:\.\d+)?/g).map(Number)
-    .filter((_, i) => i % 2 === axis).reduce((r, v) => [Math.min(r[0], v), Math.max(r[1], v)], [Infinity, -Infinity]);
+  const mixedBands = wallsOn(mixed, 'a', 'e');
+  /* The extent of a wall's body (from `scene.walls`) or of a path, in px. */
+  const range = (node, axis) => (node.outline ? node.outline.map(q => q[axis] * 20)
+    : (node.attrs ? node.attrs.d : node).match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_, i) => i % 2 === axis))
+    .reduce((r, v) => [Math.min(r[0], v), Math.max(r[1], v)], [Infinity, -Infinity]);
   const lower = mixedBands.find(n => range(n, 1)[1] <= 80 + 1e-6);
   const middle = mixedBands.find(n => range(n, 1)[0] >= 80 - 1e-6 && range(n, 1)[1] <= 160 + 1e-6);
   const upper = mixedBands.find(n => range(n, 1)[0] >= 160 - 1e-6);
@@ -125,7 +139,7 @@ module.exports = function (ok) {
     { id: 'short', room: 'a', wall: 'e', from: 0, to: 3, type: 'wall_exterior', props: { thicknessFt: 2, topFinish: 'granite_black' } },
   ] });
   const shortClip = shortExterior.layers.defs.find(n => String(n.attrs?.id).startsWith('fpsWallSurface-'));
-  const shortBand = shortClip.children.find(n => range(n, 1)[1] <= 60 + 1e-6);
+  const shortBand = subpaths(shortClip.children[0].attrs.d).find(d => range(d, 1)[1] <= 60 + 1e-6);
   ok('a short exterior run is not centred by an indoor room elsewhere on its edge',
     shortBand && JSON.stringify(range(shortBand, 0)) === JSON.stringify([200, 240])
       && JSON.stringify(range(shortBand, 1)) === JSON.stringify([0, 60]));
@@ -133,27 +147,31 @@ module.exports = function (ok) {
    * left a band of the old wall colour along the face — the report was that the
    * compound wall's material did not cover the wall. */
   ok('a finished wall top draws no outline over its own material',
-    wide.layers.boundaries.filter(n => n.tag === 'line' && n.roomId === 'r' && n.wall === 'n').length === 0);
+    wide.layers.boundaries.filter(n => n.attrs.stroke !== 'none' && (n.wallTypes || []).includes('wall_exterior')).length === 0);
   const plainWide = draw({}, { boundaries: [wall({ thicknessFt: 1.5 })] });
-  const plainLine = plainWide.layers.boundaries.find(n => n.tag === 'line' && n.roomId === 'r' && n.wall === 'n');
+  const plainLine = plainWide.layers.boundaries.find(n => n.attrs.stroke !== 'none' && (n.wallTypes || []).includes('wall_exterior'));
+  const plainYs = plainLine ? range(plainLine, 1) : [];
+  /* Butt ends (the default) — a square cap reached past the corner. */
   ok('an unfinished inward wall keeps its outline on its band, not hanging off its outer face',
-    !!plainLine && Math.abs(+plainLine.attrs.y1 - 55) < 1e-6 && plainLine.attrs['stroke-linecap'] === 'butt',
+    !!plainLine && Math.abs(plainYs[0] - 55) < 1e-6 && Math.abs(plainYs[1] - 55) < 1e-6 && !plainLine.attrs['stroke-linecap'],
     plainLine && JSON.stringify(plainLine.attrs));
   /* A parapet along a planter at the edge of the site is a half wall, not an
    * "exterior wall". Centred, half its body and a mitre tab at each end stuck
    * out past the plot. Nothing is beyond it, so the edge is its outer face. */
   const half = draw({}, { boundaries: [{ id: 'h', room: 'r', wall: 's', type: 'wall_half' }] });
-  const halfBand = half.layers.boundaries.find(n => n.roomId === 'r' && n.wall === 's' && n.attrs?.stroke === 'none');
+  const halfBand = wallsOn(half, 'r', 's')[0];
+  /* Across: wholly inside the room edge. Along: out to the outer faces of
+   * the centred partitions it is mitred into, as above. */
   ok('any wall set on an edge with nothing beyond it fills inward rather than straddling the edge',
-    !!halfBand && JSON.stringify(range(halfBand, 1)) === JSON.stringify([270, 280])
-      && JSON.stringify(range(halfBand, 0)) === JSON.stringify([40, 280]),
-    halfBand && halfBand.attrs.d);
+    !!halfBand && JSON.stringify(range(halfBand, 1).map(v => +v.toFixed(6))) === JSON.stringify([270, 280])
+      && JSON.stringify(range(halfBand, 0).map(v => +v.toFixed(6))) === JSON.stringify([40 - halfPartition, 280 + halfPartition]),
+    halfBand && JSON.stringify(halfBand.outline));
   const corner = draw({}, { boundaries: [
     wall({ thicknessFt: 2, topFinish: 'granite_black' }, 'n', 'bn'),
     { id: 'bw', room: 'r', wall: 'w', type: 'wall_exterior' },
   ] });
   const materialAt = corner.layers.boundaries.findIndex(n => n.tag === 'g');
-  const plainOutlineAt = corner.layers.boundaries.findIndex(n => n.tag === 'line' && n.wall === 'w');
+  const plainOutlineAt = corner.layers.boundaries.findIndex(n => n.attrs.stroke !== 'none' && (n.wallTypes || []).includes('wall_exterior'));
   ok('a plain wall’s outline sits under the finished wall it runs into, not across its granite',
     materialAt > -1 && plainOutlineAt > -1 && plainOutlineAt < materialAt);
   ok('wall finish is drawn in one clipped field', wide.layers.boundaries.filter(n => n.tag === 'g').length === 1);
@@ -192,10 +210,13 @@ module.exports = function (ok) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
   const curvedRoom = { id: 'r', shape: 'poly', points: [[2, 2], [14, 2], [14, 14, 10], [2, 14]] };
   const curve = draw({}, { rooms: [curvedRoom], boundaries: [wall({ topFinish: 'granite_black' }, 'e')] });
-  ok('curved wall material follows every flattened segment', curve.layers.defs.find(n => String(n.attrs?.id).startsWith('fpsWallSurface-')).children.length > 3);
+  ok('curved wall material follows every flattened segment',
+    subpaths(curve.layers.defs.find(n => String(n.attrs?.id).startsWith('fpsWallSurface-')).children[0].attrs.d).length
+      === scene.roomEdges(curvedRoom).filter(e => e.wall === 'e').length);
   const withDoor = draw({}, { boundaries: [wall({ topFinish: 'granite_black' })],
     openings: [{ id: 'o', room: 'r', wall: 'n', at: 6, w: 3, type: 'door' }] });
-  ok('wall material leaves an opening between two runs', withDoor.layers.defs.find(n => String(n.attrs?.id).startsWith('fpsWallSurface-')).children.length === 2);
+  ok('wall material leaves an opening between two runs',
+    subpaths(withDoor.layers.defs.find(n => String(n.attrs?.id).startsWith('fpsWallSurface-')).children[0].attrs.d).length === 2);
   const customLibrary = clone(library);
   customLibrary.types['furniture.stairs'].defaults.treadFinish = 'granite_black';
   ok('type default material is used', clips(draw({}, {}, customLibrary)).length === 1);

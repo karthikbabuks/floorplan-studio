@@ -52,10 +52,22 @@ module.exports = `
    will-change only while the view moves: kept on, the plan would stay the soft
    bitmap it was first painted as however far in it is zoomed. */
 .fps-plan { line-height: 0; overflow: hidden; touch-action: pan-y; }
-.fps-svg { width: 100%; height: auto; display: block; transform-origin: 0 0; }
-.fps-svg.fps-zooming { will-change: transform; }
-.fps-svg.fps-smooth { transition: transform 220ms ease; }
-@media (prefers-reduced-motion: reduce) { .fps-svg.fps-smooth { transition: none; } }
+/* The plan is a stack of slices (card-runtime.js, paintPlan) inside one
+   frame with the plan's own proportions (fitFrame): the SVG below the light,
+   the light canvases, and the SVG above, all filling that frame exactly. The
+   stack is what pans and zooms. Only the top slice takes the pointer. */
+.fps-stack { position: relative; width: 100%; height: auto; display: block; transform-origin: 0 0; }
+.fps-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.fps-frame > .fps-slice { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+.fps-frame > .fps-slice:last-child { pointer-events: auto; }
+.fps-frame > .fps-light { position: absolute; pointer-events: none; }
+.fps-stack.fps-zooming { will-change: transform; }
+/* Off screen or in a hidden tab: every animation in the plan holds still
+   (card-runtime.js, watchVisibility). Important, because each animated class
+   sets the animation shorthand, which would put play-state back to running. */
+.fps-stack.fps-still, .fps-stack.fps-still * { animation-play-state: paused !important; }
+.fps-stack.fps-smooth { transition: transform 220ms ease; }
+@media (prefers-reduced-motion: reduce) { .fps-stack.fps-smooth { transition: none; } }
 .fps-plan.fps-pannable { cursor: grab; }
 .fps-plan.fps-pannable:active { cursor: grabbing; }
 

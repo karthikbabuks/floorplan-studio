@@ -51,6 +51,20 @@ a change here needs a re-install to appear there.
 Help text is deliberately **not** baked in. A Lovelace card is not a place
 anybody reads documentation, and it would be dead weight on every load.
 
+## Drawing quality
+
+How finely the plan card draws its light and daylight. **Auto** (the default)
+starts from what each device says about itself — a phone or wall tablet with
+two GB of memory or four cores, or with Save-Data on, starts at **Low**; eight
+cores and eight GB start at **High**; everything else at **Balanced** — and
+steps down one level on a device where drawing the light runs over budget,
+judged over several renders you could see; the step holds there for a day, or
+until you generate the dashboard again, and then it tries one level up. **Low** draws the light coarser, holds the plan
+still (no spinning fans) and refreshes the sun every five minutes; **High**
+draws it at the screen's full resolution. A card can set its own with
+`quality: low` (or `balanced`, `high`, `auto`) in its YAML, which wins over
+this. The editor has its own, under **View → Drawing quality**.
+
 ## If a floor is missing
 
 Check it has rooms. A floor with none is skipped rather than shipped as an empty

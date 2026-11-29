@@ -48,7 +48,7 @@
 <p class="summary">What gets written to Home Assistant, what never does, and how to preview before you commit.</p>
 
 <div class="body"><h3>How to access</h3>
-<ul><li><strong>Find it:</strong> Top bar → Dashboard… → Configure the house card….</li><li><strong>Find it:</strong> Top bar → Dashboard… → Configure the floor cards….</li><li><strong>Find it:</strong> Top bar → Dashboard… → Appearance &amp; behaviour….</li><li><strong>Find it:</strong> Top bar → Editor theme.</li></ul>
+<ul><li><strong>Find it:</strong> Top bar → Dashboard… → Configure the house card….</li><li><strong>Find it:</strong> Top bar → Dashboard… → Configure the floor cards….</li><li><strong>Find it:</strong> Top bar → Dashboard… → Appearance &amp; behaviour….</li><li><strong>Find it:</strong> Top bar → View → Editor theme.</li></ul>
 <p>Installing builds a Lovelace dashboard from your project: <strong>one tab per floor</strong>, with the plan in the middle and summary cards either side.</p>
 <h2>What is written, and what is not</h2>
 <p>This app writes <strong>Lovelace configuration only</strong> — the dashboard's views and one resource file holding the generated card. It never touches your entities, your automations or anything else in Home Assistant.</p>
@@ -61,6 +61,8 @@
 <h2>The card is self-contained</h2>
 <p>Your project, the library, the themes and the finishes are baked into one file. That is why the dashboard keeps working when this editor is not running, and why a change here needs a re-install to appear there.</p>
 <p>Help text is deliberately <strong>not</strong> baked in. A Lovelace card is not a place anybody reads documentation, and it would be dead weight on every load.</p>
+<h2>Drawing quality</h2>
+<p>How finely the plan card draws its light and daylight. <strong>Auto</strong> (the default) starts from what each device says about itself — a phone or wall tablet with two GB of memory or four cores, or with Save-Data on, starts at <strong>Low</strong>; eight cores and eight GB start at <strong>High</strong>; everything else at <strong>Balanced</strong> — and steps down one level on a device where drawing the light runs over budget, judged over several renders you could see; the step holds there for a day, or until you generate the dashboard again, and then it tries one level up. <strong>Low</strong> draws the light coarser, holds the plan still (no spinning fans) and refreshes the sun every five minutes; <strong>High</strong> draws it at the screen's full resolution. A card can set its own with <code>quality: low</code> (or <code>balanced</code>, <code>high</code>, <code>auto</code>) in its YAML, which wins over this. The editor has its own, under <strong>View → Drawing quality</strong>.</p>
 <h2>If a floor is missing</h2>
 <p>Check it has rooms. A floor with none is skipped rather than shipped as an empty tab.</p>
 <h2>Opening and closing a room's popup</h2>
@@ -85,7 +87,7 @@
 <div class="wrap"><footer>
 Generated from help topics, library records and shared UI navigation by <code>tools/make-docs.js</code> — the same text the editor
 shows behind its <strong>?</strong> buttons and the MCP server returns from <code>get_help</code>.
-Every glyph is drawn by the app's own <code>shapes.js</code>. Version 0.0.1.
+Every glyph is drawn by the app's own <code>shapes.js</code>. Version 0.0.2.
 <br>Source, issues and releases: <a href="https://github.com/karthikbabuks/floorplan-studio">github.com/karthikbabuks/floorplan-studio</a>.
 </footer></div>
 <script src="help.js"></script>

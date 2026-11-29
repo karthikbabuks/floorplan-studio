@@ -90,7 +90,7 @@ Select the opening → **Opening mechanism**. Contact sensor is optional:
 when both bindings are filled. Motor / cover entity reads a `cover` entity's
 current position (0 closed, 100 open), or its open/closed state when no position
 is supplied. Opening and closing states remain visible in the dashboard tooltip.
-Enable **Live states** in the editor's top bar to preview those readings on the
+Enable **Live states** in the editor's **View** menu to preview those readings on the
 canvas. The dashboard follows Home Assistant live automatically.
 
 Without either binding, **State on the plan** sets the drawing: Shut, Part open,

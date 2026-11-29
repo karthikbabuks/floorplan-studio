@@ -1751,27 +1751,29 @@ ok('and the band is no stronger than the material lets through',
 const fillBands = (type) => {
   const p = glassProj();
   p.floors[0].boundaries = [{ room: 'r', wall: 'n', type }];
+  /* The bodies the scene lists for the north wall (`scene.walls`): the layer
+   * draws every body of one paint as one path, so a wall is found by what it
+   * IS rather than by picking its node out of the layer. */
   return scene.build(p, p.floors[0], lib, theme, { boundaries, flooring, states: {} })
-    .layers.boundaries.filter((n) => n.wall === 'n' && n.tag === 'path' && n.attrs.stroke === 'none');
+    .walls.filter((w) => w.outline && w.sides.some((x) => x.wall === 'n'));
 };
 const band = fillBands('wall_exterior');
 ok('a type with render.fill draws the wall to its own thickness', band.length === 1);
 /* 0.75 ft at 20 px/ft is a 15 px band. Measured from the path's own numbers
  * rather than matched as a string: thickness is the perpendicular extent, and
  * that is what this is about. */
-const bandExtent = (d) => {
-  const n = String(d).match(/-?\d+(?:\.\d+)?/g).map(Number);
-  const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+const bandExtent = (outline) => {
+  const xs = outline.map((q) => q[0] * 20), ys = outline.map((q) => q[1] * 20);
   return { across: Math.max(...ys) - Math.min(...ys), along: Math.max(...xs) - Math.min(...xs) };
 };
 ok('and the band is that thickness, not a hairline',
-  band.length === 1 && Math.abs(bandExtent(band[0].attrs.d).across - 15) < 0.01,
-  band.length && band[0].attrs.d);
+  band.length === 1 && Math.abs(bandExtent(band[0].outline).across - 15) < 0.01,
+  band.length && JSON.stringify(band[0].outline));
 ok('and an exterior band stops at the footprint while meeting the next wall', (() => {
   /* Exterior bands move wholly inward and meet inside the corner, so this wall
    * spans exactly the 400 px room edge rather than protruding past either end. */
   if (band.length !== 1) return false;
-  return Math.abs(bandExtent(band[0].attrs.d).along - 400) < 0.01;
+  return Math.abs(bandExtent(band[0].outline).along - 400) < 0.01;
 })());
 ok('a type without a fill still draws none', fillBands('metal_railing').length === 0);
 
@@ -1784,20 +1786,24 @@ const targetRoom = f2.rooms.find((r) => !(f2.openings || []).some((o) => o.room 
 ok('found a room with an unbroken west wall to test on', !!targetRoom, targetRoom && targetRoom.id);
 if (targetRoom) {
   const saved = f2.boundaries;
+  /* The walls along the target room's west edge, as the scene lists them, and
+   * the nodes that draw a given type. Walls of one paint or one line are ONE
+   * node across the whole floor, so a wall is found by what it is. */
+  const westOf = (sc) => sc.walls.filter((w) => w.sides.some((x) => x.room === targetRoom.id && x.wall === 'w'));
+  const drawing = (sc, type) => sc.layers.boundaries.filter((n) => (n.wallTypes || []).includes(type));
   f2.boundaries = [];
-  const baseline = build().layers.boundaries.filter((n) => n.roomId === targetRoom.id && n.wall === 'w');
+  const baseline = build();
   f2.boundaries = [{ room: targetRoom.id, wall: 'w', type: 'glass_railing' }];
-  const railing = build().layers.boundaries.filter((n) => n.roomId === targetRoom.id && n.wall === 'w');
-  ok('a wall can become a glass railing', railing.length > baseline.length && railing[0].attrs.stroke === theme.apertureGlass);
+  const railing = build();
+  ok('a wall can become a glass railing',
+    !westOf(baseline).some((w) => w.type === 'glass_railing') && westOf(railing).length > 0
+      && westOf(railing).every((w) => w.type === 'glass_railing')
+      && drawing(railing, 'glass_railing').some((n) => n.attrs.stroke === theme.apertureGlass));
   const edge = scene.roomEdges(targetRoom).find((e) => e.wall === 'w');
   f2.boundaries = [{ room: targetRoom.id, wall: 'w', type: 'glass_railing', from: edge.lo + (edge.hi - edge.lo) * 0.3, to: edge.lo + (edge.hi - edge.lo) * 0.6 }];
-  const partial = build().layers.boundaries.filter((n) => n.roomId === targetRoom.id && n.wall === 'w');
-  /* Strokes only: a type may also lay down a `render.fill` band for the wall's
-   * body, and those carry stroke:none. It is the drawn treatments that have to
-   * differ along the edge, not the node count. */
-  const strokes = (ns) => new Set(ns.map((n) => n.attrs.stroke).filter((s) => s && s !== 'none'));
-  ok('part of one edge can differ from the rest', strokes(partial).size === 2,
-    [...strokes(partial)].join(' '));
+  const partial = westOf(build());
+  const kinds = new Set(partial.map((w) => w.type));
+  ok('part of one edge can differ from the rest', kinds.size === 2 && kinds.has('glass_railing'), [...kinds].join(' '));
   /* Every declared type has to DRAW, and no two may draw the same thing.
    * A registry entry whose `render.style` the renderer has never heard of
    * falls through to a plain line, which looks like it worked — that is how a
@@ -1808,8 +1814,16 @@ if (targetRoom) {
   const twins = [];
   for (const type of Object.keys(boundaries.types)) {
     f2.boundaries = [{ room: targetRoom.id, wall: 'w', type }];
-    const nodes = build().layers.boundaries.filter((n) => n.roomId === targetRoom.id && n.wall === 'w');
-    const shape = JSON.stringify(nodes.map((n) => [n.tag, n.attrs.stroke, n.attrs.fill, n.attrs['stroke-width'], n.attrs['stroke-dasharray'], n.attrs.r]));
+    const sc = build();
+    /* What this type draws: every node it contributes to. A body it shares
+     * a paint with another type is the same node for both, so its own lines
+     * and marks are what tell it apart. */
+    const nodes = westOf(sc).some((w) => w.type === type) ? drawing(sc, type) : [];
+    const shape = JSON.stringify(nodes.map((n) => [n.tag, n.attrs.stroke, n.attrs.fill, n.attrs['stroke-width'],
+      n.attrs['stroke-dasharray'], n.attrs.opacity, n.attrs['fill-opacity'], /\ba\b/.test(n.attrs.d),
+      /* how many marks it sets along the wall: a cable rail and a metal one
+       * differ in their spacing, which used to show as a count of nodes */
+      (n.attrs.d.match(/M/g) || []).length]));
     if (!nodes.length && (boundaries.types[type].render || {}).style !== 'none') dead.push(type);
     if (drawnAs.has(shape)) twins.push(`${type} == ${drawnAs.get(shape)}`);
     else drawnAs.set(shape, type);
@@ -2731,6 +2745,100 @@ ok('a flight that is off, or on a card with motion disabled, does not chase',
 ok('stairs can be bound to the light on them',
   lib.types['furniture.stairs'].render.bindable === true
     && ['steps', 'variant', 'lighting', 'lightEvery', 'sequence'].every((k) => (lib.types['furniture.stairs'].props || []).some((p) => p.key === k)));
+
+/* ---- a bound stair under `reuse` ----
+ *
+ * The dashboard card hands each build the previous scene (`reuse`), and the
+ * floors, walls and inert furniture come back as the same frozen nodes. A
+ * stair bound to its riser light is furniture too, but it is NOT inert: its
+ * drawing reads its entity's state. Switching that light must repaint the
+ * stair on the card — and only the stair. Checked through the same
+ * `PlanScene.patchChildren` the card paints every layer with, over a
+ * minimal stand-in for the DOM. */
+{
+  const stairFloor = {
+    id: 'sf', name: 'S', extent: { w: 24, h: 16 },
+    rooms: [{ id: 'hall', name: 'Hall', shape: 'rect', rect: [0, 0, 12, 16], flooring: 'plain' },
+      { id: 'den', name: 'Den', shape: 'rect', rect: [12, 0, 12, 16], flooring: 'plain' }],
+    openings: [], boundaries: [],
+    items: [
+      { id: 'stair', kind: 'furniture', type: 'stairs', at: [2, 2], entity: 'light.stair_risers',
+        props: { lighting: 'edge', sequence: 'progressive' } },
+      { id: 'couch', kind: 'furniture', type: 'sofa', at: [14, 4], props: {} },
+    ],
+  };
+  const stairProject = { name: 'S', ppf: 20, floors: [stairFloor] };
+  const frosted = themes.themes.frosted.plan;
+  const stairBuild = (on, prev, extra) => scene.build(stairProject, stairFloor, lib, (extra && extra.theme) || frosted, Object.assign({
+    states: { 'light.stair_risers': { state: on ? 'on' : 'off', attributes: { brightness: 200 } } },
+    boundaries, flooring, when: new Date('2026-06-21T21:00:00Z'), motion: true, compositing: 'flat', reuse: prev,
+  }, extra || {}));
+  const ofItem = (s, id) => s.layers.furniture.filter((n) => n.itemId === id);
+  const markup = (nodes) => nodes.map(scene.nodeToSvg).join('');
+
+  const dark = stairBuild(false, null);
+  const lit = stairBuild(true, dark);
+  const litFresh = scene.build(stairProject, stairFloor, lib, frosted, {
+    states: { 'light.stair_risers': { state: 'on', attributes: { brightness: 200 } } },
+    boundaries, flooring, when: new Date('2026-06-21T21:00:00Z'), motion: true, compositing: 'flat',
+  });
+  ok('a bound stair is redrawn when its light changes, not handed back from the last build',
+    markup(ofItem(lit, 'stair')) !== markup(ofItem(dark, 'stair'))
+      && ofItem(lit, 'stair').every((n) => !ofItem(dark, 'stair').includes(n))
+      && markup(ofItem(lit, 'stair')) === markup(ofItem(litFresh, 'stair')));
+  ok('while the unbound furniture, the walls and the floors next to it are reused as they were',
+    ofItem(lit, 'couch').length > 0 && ofItem(lit, 'couch').every((n, i) => n === ofItem(dark, 'couch')[i])
+      && lit.layers.boundaries.length > 0 && lit.layers.boundaries.every((n, i) => n === dark.layers.boundaries[i])
+      && lit.layers.flooring.every((n, i) => n === dark.layers.flooring[i]));
+  ok('and the reused scene draws exactly what a fresh build draws', scene.toSvg(lit) === scene.toSvg(litFresh));
+  const still = stairBuild(true, lit, { motion: false });
+  ok('switching motion off redraws the bound stair (its chase is motion)',
+    ofItem(still, 'stair').every((n) => !ofItem(lit, 'stair').includes(n))
+      && markup(ofItem(still, 'stair')) !== markup(ofItem(lit, 'stair')));
+  const blue = stairBuild(true, lit, { theme: Object.assign({}, frosted) });
+  ok('another theme object reuses nothing, even with the same colours',
+    blue.layers.boundaries.every((n) => !lit.layers.boundaries.includes(n))
+      && ofItem(blue, 'couch').every((n) => !ofItem(lit, 'couch').includes(n)));
+
+  /* The card's repaint, layer by layer, over a DOM stand-in. */
+  class El {
+    constructor(s) { this.s = s; this.parentNode = null; }
+    get nextSibling() { const k = this.parentNode.kids; return k[k.indexOf(this) + 1] || null; }
+  }
+  class Group {
+    constructor() { this.kids = []; }
+    get firstChild() { return this.kids[0] || null; }
+    removeChild(e) { this.kids.splice(this.kids.indexOf(e), 1); e.parentNode = null; return e; }
+    insertBefore(e, ref) {
+      if (e.parentNode) e.parentNode.removeChild(e);
+      const at = ref ? this.kids.indexOf(ref) : this.kids.length;
+      this.kids.splice(at, 0, e); e.parentNode = this; return e;
+    }
+  }
+  let made = 0;
+  const make = (n) => { made++; return new El(scene.nodeToSvg(n)); };
+  const paint = (s, prev) => {
+    const out = {};
+    for (const key of ['boundaries', 'flooring', 'furniture']) {
+      const g = prev ? prev[key].g : new Group();
+      out[key] = { g, state: scene.patchChildren(g, s.layers[key], prev && prev[key].state, make) };
+    }
+    return out;
+  };
+  const shown = paint(dark, null);
+  const couchEls = shown.furniture.g.kids.slice(ofItem(dark, 'stair').length);
+  const wallEls = shown.boundaries.g.kids.slice();
+  made = 0;
+  const after = paint(lit, shown);
+  const changedStair = ofItem(lit, 'stair').filter((n, i) => scene.nodeToSvg(n) !== scene.nodeToSvg(ofItem(dark, 'stair')[i])).length;
+  ok('the card repaints the stair when its light is switched — the stair\'s changed elements and nothing else',
+    made > 0 && made === changedStair
+      && after.furniture.g.kids.map((e) => e.s).join('') === markup(lit.layers.furniture)
+      && couchEls.every((e) => after.furniture.g.kids.includes(e))
+      && after.boundaries.state === shown.boundaries.state
+      && wallEls.every((e, i) => after.boundaries.g.kids[i] === e),
+    `${made} element(s) made for ${changedStair} changed stair node(s)`);
+}
 
 const liftVariants = Shapes.furnitureVariantsOf('lift');
 ok('lifts come in the kinds people install at home',
@@ -4528,7 +4636,9 @@ ok('every plan token is read by a registry or the renderer', deadTokens.length =
 
 /* Both halves of the light model must be themeable, or a dark theme inherits a
  * daylight colour tuned for a light one and cannot do anything about it. */
-for (const k of ['daylightWash', 'sunBeam', 'glowTint', 'lampWarm', 'lampRim']) {
+/* (glowTint went with the one gradient that read it, fpsBeam, which nothing
+ * drew: the lamps' tint is their own colour, and a pool's is `glow`.) */
+for (const k of ['daylightWash', 'sunBeam', 'lampWarm', 'lampRim']) {
   ok(`the light model exposes ${k}`, planTokenNames.includes(k));
 }
 ok('and the dark theme actually differs on daylight, not just on lamps',
@@ -4851,7 +4961,9 @@ ok('every surface that assumes desktop space is overridden on a phone', (() => {
 ok('the panel is border-box, so its padding cannot push it off screen',
   /\.fps-panel \{[^}]*box-sizing: border-box/s.test(cardCss));
 ok('the plan itself scales rather than being sized',
-  /\.fps-svg \{[^}]*width: 100%;[^}]*height: auto/s.test(cardCss));
+  /\.fps-stack \{[^}]*width: 100%;[^}]*height: auto/s.test(cardCss)
+    && /\.fps-frame > \.fps-slice \{[^}]*width: 100%;[^}]*height: 100%/s.test(cardCss)
+    && /stack\.style\.aspectRatio = `\$\{scene\.width\} \/ \$\{scene\.height\}`/.test(fs.readFileSync(path.join(APP, 'lib', 'card-runtime.js'), 'utf8')));
 ok('reduced motion is honoured in the cards too', /prefers-reduced-motion/.test(cardCss));
 
 /* The app theme drives the controls round the plan, not only the plan: all
@@ -4887,8 +4999,8 @@ ok('reduced motion is honoured in the cards too', /prefers-reduced-motion/.test(
     (runtimeSrc.match(/setAttribute\('viewBox'/g) || []).length === 1
       && /translate3d\(/.test(runtimeSrc) && /scale\(\$\{v\.k\.toFixed\(4\)\}\)/.test(runtimeSrc));
   ok('and the plan is on the compositor only while its view moves, so it settles sharp',
-    /\.fps-svg\.fps-zooming \{ will-change: transform; \}/.test(cardCss)
-      && !/\.fps-svg \{[^}]*will-change/.test(cardCss)
+    /\.fps-stack\.fps-zooming \{ will-change: transform; \}/.test(cardCss)
+      && !/\.fps-stack \{[^}]*will-change/.test(cardCss)
       && /classList\.remove\('fps-zooming', 'fps-smooth'\)/.test(runtimeSrc));
   ok('a plain wheel scrolls the page past a fitted plan, and Ctrl or Cmd zooms it',
     /if \(ev\.ctrlKey \|\| ev\.metaKey\)/.test(runtimeSrc)
@@ -5180,28 +5292,40 @@ const poolScene = (p) => scene.build(p, p.floors[0], lib, theme,
   ok('and holds light to its zone with a clip path, with no mask outside the scrim',
     !/ mask="/.test(flatBody) && /clip-path="url\(#fpsZoneClip-yard\)"/.test(flatBody)
       && flatScene.layers.defs.some((d) => d.tag === 'clipPath' && (d.attrs || {}).id === 'fpsZoneClip-yard'));
-  ok('the night scrim comes back as its own SVG, cut exactly as before, for the card to draw once',
-    typeof flatScene.scrimDoc === 'string' && /^<svg /.test(flatScene.scrimDoc)
-      && /<mask id="fpsLit"/.test(flatScene.scrimDoc) && /mask="url\(#fpsLit\)"/.test(flatScene.scrimDoc)
-      && /id="fpsField-p/.test(flatScene.scrimDoc) && !/fpsGlow-/.test(flatScene.scrimDoc));
-  ok('while the default keeps full compositing for the editor and the export',
-    /mix-blend-mode/.test(svgText) && s.scrimDoc === undefined);
+  ok('the night scrim keeps its exact mask in a flat SVG, reaching only the light\'s own definitions',
+    flatScene.layers.scrim.length === 1 && flatScene.layers.scrim[0].attrs.mask === 'url(#fpsLit)'
+      && (() => {
+        const ids = scene.defsFor(flatScene.layers.defs, [flatScene.layers.scrim]).map((d) => (d.attrs || {}).id || d.tag);
+        return ids.includes('fpsLit') && ids.some((id) => /^fpsField-p/.test(id)) && !ids.some((id) => /^fpsGlow/.test(id));
+      })());
+  ok('while the default keeps full compositing for the export', /mix-blend-mode/.test(svgText));
 
   const cardRt = fs.readFileSync(path.join(APP, 'lib', 'card-runtime.js'), 'utf8');
   ok('the dashboard card asks for flat compositing unless a dashboard says otherwise',
     /compositing: this\._config\.compositing \|\| \(FPS_DATA\.project\.dashboard \|\| \{\}\)\.compositing \|\| 'flat'/.test(cardRt));
   const sceneSrc = fs.readFileSync(path.join(APP, 'lib', 'plan-scene.js'), 'utf8');
   const editorSrc = fs.readFileSync(path.join(APP, 'public', 'js', 'canvas.js'), 'utf8');
-  ok('and shows the scrim as a bitmap drawn off the page, keeping the last one up until the next is ready',
-    /PlanScene\.scrimBitmaps\(\)/.test(cardRt) && /canvas\.toBlob\(/.test(sceneSrc)
-      && /if \(doc === scene\.scrimDoc\) return url;/.test(sceneSrc));
-  ok('the scrim bitmap does nothing, and throws nothing, where there is no browser to draw it',
-    scene.scrimBitmaps().get(flatScene, () => { throw new Error('must not be called'); }) === null);
+  /* The night used to be drawn off the page as an SVG, encoded to a PNG and
+   * decoded again on every lighting change. It is drawn straight into a
+   * canvas from `scene.light` now, in the same task as the plan around it. */
+  ok('and draws the day and the night into light canvases, from the light as data, where it can',
+    /light: this\.canvasLight\(\) \? 'data' : 'svg'/.test(cardRt) && /LightCanvas\.host\(.*, \(\) => this\.paintLight\(\), slice\.key\)/.test(cardRt)
+      && /const got = hosts\.map\(\(h\) => h\.paint\(L, o\)\);/.test(cardRt)
+      && !/scrimBitmaps|scrimDoc|toBlob/.test(cardRt + sceneSrc));
+  ok('with no canvas, the plan is one SVG and keeps its masked night',
+    (() => { const one = scene.slicePlan(flatScene.order, false); return one.length === 1 && one[0].layers.includes('scrim'); })()
+      && (() => {
+        const five = scene.slicePlan(flatScene.order, true);
+        return five.map((x) => `${x.key}:${x.kind}`).join() === 'under:svg,day:canvas,mid:svg,night:canvas,over:svg'
+          && five[1].layers.join() === 'daylight' && five[2].layers.join() === 'boundaries,openings,furniture,overDaylight'
+          && five[3].layers.join() === 'scrim,lampWash' && five[4].layers.includes('markers');
+      })());
   /* The editor tore on the same desktop the card did, so it draws flat as well,
-   * from the same helper. */
-  ok('the editor draws flat too, with the same scrim bitmap',
-    /compositing: 'flat'/.test(editorSrc) && /PlanScene\.scrimBitmaps\(\)/.test(editorSrc)
-      && /PlanScene\.scrimLayer\(scene, scrimUrl\)/.test(editorSrc));
+   * and its night the same way. */
+  ok('the editor draws flat too, with the same light canvas',
+    /compositing: 'flat'/.test(editorSrc) && /light: canvasLight\(\) \? 'data' : 'svg'/.test(editorSrc)
+      && /LightCanvas\.host\(.*, 'day'\)/.test(editorSrc) && /LightCanvas\.host\(.*, 'night'\)/.test(editorSrc)
+      && /\.map\(\(h\) => h\.paint\(L, o\)\)/.test(editorSrc) && !/scrimBitmaps|scrimLayer/.test(editorSrc));
   /* A solar marker's dashboard tap area is the whole array, so in the editor
    * every click on the array selected the small marker and only its icon
    * turned. The editor hit-tests without tap areas; the card keeps them. */
@@ -5217,9 +5341,10 @@ const poolScene = (p) => scene.build(p, p.floors[0], lib, theme,
     return !!dash && dash.tag === 'rect' && !!edit && edit.tag !== 'rect';
   })());
   ok('the card updates its plan in place, replacing only the nodes that changed',
-    /const fresh = !this\._svg \|\| this\._svg\.parentNode !== viewport;/.test(cardRt)
-      && /if \(strs\[i\] !== had\.strs\[i\]\) g\.replaceChild\(toEl\(nodes\[i\]\), g\.childNodes\[i\]\);/.test(cardRt)
-      && !/viewport\.replaceChildren\(svg\);\s*\}\s*$/m.test(cardRt.replace(/if \(fresh\) viewport\.replaceChildren\(svg\);/, '')));
+    /const fresh = !this\._stack \|\| this\._stack\.parentNode !== viewport;/.test(cardRt)
+      && /PlanScene\.patchChildren\(g, nodes, was\[key\] && was\[key\]\.state, toEl\)/.test(cardRt)
+      && (cardRt.match(/viewport\.replaceChildren\(stack\)/g) || []).length === 1
+      && /if \(fresh\) viewport\.replaceChildren\(stack\);/.test(cardRt));
   ok('by day as well: daylight and the light through windows paint without blend modes or masks', (() => {
     const at = { boundaries, flooring, states: {}, when: atSolarHour(12) };
     const bodyOf = (sc) => sc.order.map((k) => (sc.layers[k] || []).map(scene.nodeToSvg).join('')).join('');
@@ -5228,15 +5353,15 @@ const poolScene = (p) => scene.build(p, p.floors[0], lib, theme,
     return day.layers.daylight.length > 0 && /mix-blend-mode/.test(bodyOf(full))
       && !/mix-blend-mode/.test(bodyOf(day)) && !/ mask="/.test(bodyOf(day));
   })());
-  /* The bitmap is redrawn whenever its SVG changes, so what matters is that
-   * everything a light does lands in one of the two: a dimmer lamp throws a
-   * smaller cut (the scrim doc), a recoloured one a different tint (the page). */
+  /* The light canvas is redrawn whenever the light data changes, so what
+   * matters is that everything a light does lands in it: a dimmer lamp throws
+   * a smaller cut, a recoloured one a different tint. */
   ok('a lamp dimmed redraws the night cut, and a lamp recoloured redraws its tint', (() => {
     const at = (attributes) => scene.build(flatP, flatP.floors[0], lib, theme,
-      { boundaries, flooring, states: { 'light.b1': { state: 'on', attributes } }, when: night, compositing: 'flat' });
+      { boundaries, flooring, states: { 'light.b1': { state: 'on', attributes } }, when: night, compositing: 'flat', light: 'data' }).light;
     const full = at({ brightness: 255 }), dim = at({ brightness: 40 }), red = at({ brightness: 255, rgb_color: [255, 0, 0] });
-    const wash = (sc) => sc.layers.lampWash.map(scene.nodeToSvg).join('');
-    return !!full.scrimDoc && full.scrimDoc !== dim.scrimDoc && wash(full) !== wash(red);
+    const j = (x) => JSON.stringify(x);
+    return !!full.night && full.cuts.length > 0 && j(full.cuts) !== j(dim.cuts) && j(full.tints) !== j(red.tints) && j(full.cuts) === j(red.cuts);
   })());
   /* The daytime flicker. The card and the editor redraw when a night bitmap
    * lands, and a scene drawn at "now, to the millisecond" was a slightly
@@ -5247,15 +5372,16 @@ const poolScene = (p) => scene.build(p, p.floors[0], lib, theme,
   ok('a scene with no time named is drawn at the whole minute, so a redraw seconds later is the same night', (() => {
     const base = Math.floor(atSolarHour(18.3).getTime() / 60000) * 60000;
     const at = (when) => scene.build(flatP, flatP.floors[0], lib, theme,
-      { boundaries, flooring, states: { 'light.b1': { state: 'on', attributes: {} } }, when, compositing: 'flat' });
+      { boundaries, flooring, states: { 'light.b1': { state: 'on', attributes: {} } }, when, compositing: 'flat', light: 'data' });
     const realNow = Date.now;
     let early = null; let late = null;
     try {
       Date.now = () => base + 5000; early = at(undefined);
       Date.now = () => base + 50000; late = at(undefined);
     } finally { Date.now = realNow; }
-    const namedDiffer = at(new Date(base + 5000)).scrimDoc !== at(new Date(base + 50000)).scrimDoc;
-    return namedDiffer && !!early.scrimDoc && early.scrimDoc === late.scrimDoc;
+    const night = (sc) => JSON.stringify(sc.light);
+    const namedDiffer = night(at(new Date(base + 5000))) !== night(at(new Date(base + 50000)));
+    return namedDiffer && !!early.light.night && night(early) === night(late);
   })());
   /* The night-time flicker. Replacing the scrim <image> outright showed no
    * night at all for the frames the browser took to paint the new picture (a
@@ -5264,12 +5390,28 @@ const poolScene = (p) => scene.build(p, p.floors[0], lib, theme,
    * flash). The swap waits for the decode and then happens in one step, and the
    * image asks to be painted with the page or not at all. Confirmed by turning
    * the night overlay off in the user's own browser: the flicker went with it. */
-  ok('the card names no millisecond for the scene, and swaps a new night in one step once it is decoded',
-    !/when: new Date\(\)/.test(cardRt) && /this\.swapScrim\(g, toEl\(nodes\[0\]\)\)/.test(cardRt)
-      && /next\.decode\(\)\.then\(put, put\)/.test(cardRt) && /g\.replaceChildren\(next\)/.test(cardRt)
-      && !/g\.appendChild\(next\)/.test(cardRt)
-      && /PlanScene\.scrimLayer\(scene, scrim\)/.test(cardRt) && /decoding: 'sync'/.test(sceneSrc));
-  ok('and a night bitmap is decoded before it is handed over', /probe\.decode\(\)\.then\(ready, ready\)/.test(sceneSrc));
+  /* The light canvases' life in the card: a held state update draws them
+   * once, not twice; a hidden first paint does not guess a size; a resize
+   * draws them again; a floor switched gives their pixels back; and a
+   * browser that will not give a 2D context falls back to the SVG night. */
+  ok('the card draws its light canvases once per settle, at a real size, and falls back when it cannot',
+    /if \(this\._renderHeld\) \{ this\._renderHeld = false; this\.render\(\); \}\s*this\.paintLight\(\);/.test(cardRt)
+      && /const cssW = this\._frame\.clientWidth;\s*if \(!cssW\) \{ this\._lightWaiting = true; return; \}/.test(cardRt)
+      && /this\.fitWide\(\);[\s\S]{0,240}this\.scheduleLight\(\);/.test(cardRt)
+      && /for \(const h of Object\.values\(this\._lightHosts \|\| \{\}\)\) h\.release\(\);/.test(cardRt)
+      && /if \(got\.includes\('failed'\)\) \{\s*this\._canvasLight = false;\s*this\._scene = null;\s*this\._sig = null;/.test(cardRt));
+  ok('and the editor hides its light with no floor, and falls back the same way',
+    /if \(light\) for \(const h of Object\.values\(light\)\) h\.clear\(\);/.test(editorSrc)
+      && /\.includes\('failed'\)\) \{\s*canvasOk = false;/.test(editorSrc));
+  /* The scene's sun and the card's signature move in the same ten-minute
+   * step: rounded to the minute, the sun had moved by the time a lamp was
+   * switched, so every lamp redrew the daylight too. */
+  ok('the card draws the sun at the start of its signature\'s ten-minute bucket',
+    /when: new Date\(this\.sunBucket\(\) \* 600000\),/.test(cardRt) && /parts\.push\('t=' \+ this\.sunBucket\(\)\);/.test(cardRt)
+      && /sunBucket\(\) \{ return Math\.floor\(Date\.now\(\) \/ 600000\); \}/.test(cardRt));
+  ok('the card names no millisecond for the scene, and draws a new night in the same task as the plan around it',
+    !/when: new Date\(\)/.test(cardRt) && /this\._light = scene\.light \|\| null;\s*this\.paintLight\(\);\s*\}/.test(cardRt)
+      && !/swapScrim|decode\(\)/.test(cardRt));
 }
 
 /* A light BUILT INTO a fan is bound on the fan as props.light — one marker,
@@ -5841,6 +5983,54 @@ await okAsync('reopen refuses a dashboard this app never stamped', async () => {
   s.close();
   return /was not deployed by this editor/.test(msg);
 });
+
+/* Dashboards an EARLIER version deployed must still reopen.
+ *
+ * The tests above stamp their dashboard with today's code, so they cannot
+ * notice today's code losing the ability to read yesterday's. `test/fixtures/`
+ * holds configs exactly as an earlier version installed them into Home
+ * Assistant, frozen — never regenerated to suit newer code. Each must be found,
+ * reopen through the shared upgrade (`project-upgrade.js`), draw every floor
+ * with the CURRENT renderer without a warning, and regenerate. An old
+ * dashboard reopens showing what this version draws; it is never refused. */
+const FIXTURES = path.join(ROOT, 'test', 'fixtures');
+const frozenDashboards = fs.readdirSync(FIXTURES).filter((f) => /^dashboard-.*\.json$/.test(f)).sort();
+ok('frozen dashboards from earlier versions are on hand to reopen', frozenDashboards.length >= 2);
+/* One upgrade for both roads in: a migration added for projects on disk must
+ * reach a reopened dashboard too, or the reopened one shows un-upgraded data
+ * until the editor happens to reload it. */
+ok('a reopened dashboard and a project on disk share one upgrade step',
+  /upgradeProject\(ownership\.project\)/.test(fs.readFileSync(path.join(APP, 'lib', 'ha-write.js'), 'utf8'))
+  && /key === 'project'\) return upgradeProject\(doc\)/.test(fs.readFileSync(path.join(APP, 'lib', 'store.js'), 'utf8')));
+for (const file of frozenDashboards) {
+  const fixture = JSON.parse(fs.readFileSync(path.join(FIXTURES, file), 'utf8'));
+  await okAsync(`a dashboard ${fixture.app_version} deployed still reopens, draws and regenerates (${file})`, async () => {
+    const urlPath = fixture.url_path;
+    const haStore = {
+      dashboards: [{ id: urlPath, url_path: urlPath, title: fixture.config.title || urlPath }],
+      resources: [],
+      configs: { [urlPath]: JSON.parse(JSON.stringify(fixture.config)) },
+    };
+    const s = await haWrite.connect({ WebSocket: FakeHA({ store: haStore }), url: 'http://ha.test', token: 'good' });
+    const found = await haWrite.discover(s);
+    const project = await haWrite.loadProject(s, urlPath);
+    s.close();
+    const listed = found.dashboards.find((d) => d.urlPath === urlPath);
+    if (!listed || !listed.editable || listed.version !== fixture.app_version) return false;
+    if (!project || !Array.isArray(project.floors) || !project.floors.length) return false;
+
+    const theme = (themes.themes[project.activeTheme] || themes.themes.frosted).plan;
+    for (const floor of project.floors) {
+      const built = scene.build(project, floor, lib, theme, { states: {}, boundaries, flooring, compositing: 'flat' });
+      if (built.warnings.length || !built.layers.boundaries.length || !scene.toSvg(built).startsWith('<svg')) return false;
+    }
+
+    const docs = { project, library: lib, themes, boundaries, flooring, controls: controlsDoc };
+    const card = cardBuild.build(docs, { version: store.VERSION, resourceKey: urlPath });
+    const config = dashboard.build(project, { urlPath, cardTypes: card.elementTypes });
+    return card.content.length > 0 && (config.views || []).length === project.floors.length;
+  });
+}
 
 /* ------------------------------------------------------------------- mcp */
 
@@ -7593,15 +7783,19 @@ ok('every room gets a hit shape, and rooms come before markers', (() => {
    *
    * Item targets are no longer built here: they come from the same
    * `PlanScene.hitTargets()` the dashboard card uses, so this asserts that the
-   * shared call still sits between the room loop and the opening loop. */
+   * shared call still sits between the room loop and the opening loop.
+   *
+   * The targets are scene nodes now (`hitNodes`), patched into #fps-hits like
+   * every other layer, so what they hit is a data attribute on the node. */
   const src = fs.readFileSync(path.join(APP, 'public', 'js', 'canvas.js'), 'utf8');
-  const hits = src.indexOf("const hits = el('g', { id: 'fps-hits' })");
+  const hits = src.indexOf('function hitNodes(floor)');
   const rooms = src.indexOf('for (const room of floor.rooms || [])', hits);
   const items = src.indexOf('PlanScene.hitTargets(floor,', hits);
   const openings = src.indexOf('for (const op of floor.openings || [])', hits);
   return hits > 0 && rooms > hits && items > rooms && openings > items
-    && /dataset\.room = room\.id/.test(src)
-    && /dataset\.item = t\.id/.test(src);
+    && /const hits = hitNodes\(floor\);/.test(src) && /patch\(painted\.hits, hits\)/.test(src)
+    && /'data-room': String\(room\.id\)/.test(src)
+    && /'data-item': String\(t\.id\)/.test(src);
 })());
 
 /* ---- what is under the pointer, and in which order ----
@@ -8019,9 +8213,9 @@ ok('a room hit shape follows the room outline, not its bounding box', (() => {
   /* An L-shaped room must not be selectable in the notch it does not occupy,
    * and a curved wall must be grabbable where it is drawn. */
   const src = fs.readFileSync(path.join(APP, 'public', 'js', 'canvas.js'), 'utf8');
-  const block = src.slice(src.indexOf("const hits = el('g', { id: 'fps-hits' })"));
-  return /PlanScene\.roomPoints\(room\)/.test(block.slice(0, 1600))
-    && /stroke: 'transparent'/.test(block.slice(0, 1600));
+  const block = src.slice(src.indexOf('for (const room of floor.rooms || [])', src.indexOf('function hitNodes(floor)')));
+  return /PlanScene\.roomPoints\(room\)/.test(block.slice(0, 600))
+    && /stroke: 'transparent'/.test(block.slice(0, 600));
 })());
 
 /* Curved walls: the model stores a RADIUS on the corner a wall arrives at, and
@@ -8095,6 +8289,8 @@ console.log('\n== walls and openings ==');
 
 const wallScene = (p) => scene.build(p, p.floors[0], lib, themes.themes.frosted.plan,
   { states: {}, boundaries, flooring });
+/* The walls drawn along the vertical line x = `x` ft, as the scene lists them. */
+const wallsAtX = (s, x) => s.walls.filter((w) => w.a && Math.abs(w.a[0] - x) < 0.01 && Math.abs(w.b[0] - x) < 0.01);
 
 ok('a door on an L-shaped room cuts one edge, not every edge sharing its letter', (() => {
   /* An L-shape has six edges and four letters — two come back `e`, two `s`.
@@ -8106,14 +8302,9 @@ ok('a door on an L-shaped room cuts one edge, not every edge sharing its letter'
     openings: [{ id: 'd1', type: 'door', room: 'L', wall: 'e', at: 2, w: 3, h: 4 }],
     items: [],
   }] };
-  const lines = wallScene(p).layers.boundaries.filter((n) => n.tag === 'line');
-  /* `inward` is how far a wall's outline sits inside its edge: an exterior
-   * wall's outline runs along the middle of its own band, which lies wholly
-   * inside the room, so the x = 20 edge draws at 20 ft less half its 0.75 ft. */
-  const onX = (x, inward = 0) => lines.filter((n) => Math.abs(+n.attrs.x1 - (x - inward)) < 0.5
-    && Math.abs(+n.attrs.x2 - (x - inward)) < 0.5).length;
+  const s = wallScene(p);
   /* The door's own edge is cut in two; the other east edge stays whole. */
-  return onX(200, 3.75) === 2 && onX(100) === 1;
+  return wallsAtX(s, 20).length === 2 && wallsAtX(s, 10).length === 1;
 })());
 
 ok('an opening can name the exact edge it sits on', (() => {
@@ -8126,8 +8317,7 @@ ok('an opening can name the exact edge it sits on', (() => {
   }] });
   const byLetter = wallScene(mk({ id: 'd1', type: 'door', room: 'L', wall: 'e', at: 2, w: 3, h: 4 }));
   const byIndex = wallScene(mk({ id: 'd1', type: 'door', room: 'L', wall: 'e', edge: 3, at: 10, w: 3, h: 4 }));
-  const seg = (s) => s.layers.boundaries.filter((n) => n.tag === 'line')
-    .filter((n) => Math.abs(+n.attrs.x1 - 100) < 0.5 && Math.abs(+n.attrs.x2 - 100) < 0.5).length;
+  const seg = (s) => wallsAtX(s, 10).length;
   /* Addressed by index, the door lands on the SECOND east edge (x=10) and cuts
    * that one in two instead. */
   return seg(byLetter) === 1 && seg(byIndex) === 2;
@@ -8145,13 +8335,11 @@ ok('the room on the other side of a shared window does not wall across it', (() 
   /* An opening belongs to one room; the hole is physical and belongs to both.
    * Room B used to emit a single unbroken run straight over room A's window. */
   const s = wallScene(sharedProj());
-  const seam = s.layers.boundaries.filter((n) => n.tag === 'line'
-    && Math.abs(+n.attrs.x1 - 100) < 0.5 && Math.abs(+n.attrs.x2 - 100) < 0.5);
-  const covers = seam.some((n) => {
-    const y1 = Math.min(+n.attrs.y1, +n.attrs.y2) / 10, y2 = Math.max(+n.attrs.y1, +n.attrs.y2) / 10;
-    return y1 < 6.9 && y2 > 3.1;          // overlaps the window at y 3..7
-  });
-  return seam.length === 4 && !covers;     // two runs each side, none over the glass
+  const seam = wallsAtX(s, 10);
+  const covers = seam.some((w) => Math.min(w.a[1], w.b[1]) < 6.9 && Math.max(w.a[1], w.b[1]) > 3.1);  // the window is y 3..7
+  /* One wall either side of the window, each drawn once for BOTH rooms —
+   * it used to be four, every run drawn again by the second room. */
+  return seam.length === 2 && seam.every((w) => w.rooms.length === 2) && !covers;
 })());
 
 ok('and light crosses a shared opening in both directions', (() => {
@@ -8164,6 +8352,21 @@ ok('and light crosses a shared opening in both directions', (() => {
   return zones.length === 2 && through.length === 2;
 })());
 
+ok('a curved room takes no light through a window on some straight wall at x = 0', (() => {
+  /* An angled or curved edge has no `fixed` coordinate, and compared like a
+   * straight one it "coincided" with every straight edge lying on x = 0 or
+   * y = 0 — so a window on the house's west wall lit a lobe in a curved
+   * terrace's zone across the plan. Edges are one wall only if they are one
+   * line. */
+  const p = { name: 'C', ppf: 10, origin: [0, 0], lighting: { zones: { enabled: true, spillFt: 4 } },
+    floors: [{ id: 'f', name: 'F', extent: { w: 24, h: 12 },
+      rooms: [{ id: 'w', name: 'W', shape: 'rect', rect: [0, 0, 10, 10] },
+        { id: 'c', name: 'C', shape: 'poly', points: [[12, 0], [20, 0], [20, 10, 6], [12, 10]] }],
+      openings: [{ id: 'g', type: 'window', room: 'w', wall: 'w', at: 3, w: 4, h: 4, sill: 2 }], items: [] }] };
+  const zone = (id) => wallScene(p).layers.defs.find((n) => n.tag === 'mask' && n.attrs.id === `fpsZone-${id}`);
+  return zone('c').children.length === 1 && zone('w').children.length === 2;
+})());
+
 ok('a boundary can cover part of a wall, and the rest stays a default wall', (() => {
   /* `from`/`to` have always been read by the renderer and never written by the
    * editor, so "the middle third of this balcony is glass" was a JSON edit. */
@@ -8173,11 +8376,10 @@ ok('a boundary can cover part of a wall, and the rest stays a default wall', (()
     openings: [],
     boundaries: [{ id: 'b1', room: 'A', wall: 'n', edge: 0, type: 'glass_railing', from: 6, to: 14 }],
     items: [] }] };
-  const north = wallScene(p).layers.boundaries.filter((n) => n.wall === 'n');
-  const xs = north.map((n) => [Math.min(+n.attrs.x1, +n.attrs.x2), Math.max(+n.attrs.x1, +n.attrs.x2)])
-    .filter((r) => isFinite(r[0]));
+  const north = wallScene(p).walls.filter((w) => w.sides.some((x) => x.wall === 'n'));
+  const xs = north.map((w) => [Math.min(w.a[0], w.b[0]), Math.max(w.a[0], w.b[0]), w.type]);
   /* Three runs: default wall, the glazed middle, default wall. */
-  return xs.some((r) => Math.abs(r[0] - 60) < 1 && Math.abs(r[1] - 140) < 1) && xs.length >= 3;
+  return xs.some((r) => Math.abs(r[0] - 6) < 0.01 && Math.abs(r[1] - 14) < 0.01 && r[2] === 'glass_railing') && xs.length === 3;
 })());
 
 ok('the wall picker offers one row per real edge and can set a range', (() => {
@@ -8207,11 +8409,15 @@ ok('a curved wall keeps its compass name and can carry a treatment', (() => {
     openings: [], boundaries: b, items: [] }] });
   const draw = (b) => {
     const p = mk(b);
-    return scene.build(p, p.floors[0], lib, themes.themes.frosted.plan, { states: {}, boundaries, flooring })
-      .layers.boundaries.filter((n) => n.wall === 'e').length;
+    const s = scene.build(p, p.floors[0], lib, themes.themes.frosted.plan, { states: {}, boundaries, flooring });
+    const east = s.walls.filter((w) => w.sides.some((x) => x.wall === 'e'));
+    return { segments: east.length, types: new Set(east.map((w) => w.type)),
+      louvres: s.layers.boundaries.filter((n) => n.wallTypes.includes('louvre')).length };
   };
   /* A treatment has to change what is drawn; before this it could not. */
-  return draw([]) > 0 && draw([{ room: 'c', wall: 'e', type: 'louvre' }]) > draw([]);
+  const plain = draw([]), louvre = draw([{ room: 'c', wall: 'e', type: 'louvre' }]);
+  return plain.segments >= curve.length && !plain.types.has('louvre') && plain.louvres === 0
+    && louvre.segments === plain.segments && louvre.types.size === 1 && louvre.types.has('louvre') && louvre.louvres > 0;
 })());
 
 ok('and the picker offers a curved wall once, not once per segment', (() => {
@@ -8234,13 +8440,13 @@ ok('a wide interior edge is not mistaken for an exterior wall', (() => {
     id: 'f', name: 'F', extent: { w: 20, h: 20 }, rooms: [room],
     openings: [], boundaries: [], items: [] }] };
   const out = scene.build(p, p.floors[0], lib, themes.themes.frosted.plan, { states: {}, boundaries, flooring });
-  const south = out.layers.boundaries.filter((n) => n.roomId === 'wide' && n.wall === 's' && n.tag === 'line');
-  const north = out.layers.boundaries.filter((n) => n.roomId === 'wide' && n.wall === 'n' && n.tag === 'line');
+  const side = (wall) => out.walls.filter((w) => w.sides.some((x) => x.room === 'wide' && x.wall === wall));
+  const south = side('s'), north = side('n');
   if (!south.length || !north.length) return false;
   /* The south edge (y=5, not on the extent) stays a thin partition; the north
    * edge (y=0, genuinely on the extent) is still a thick exterior wall. */
-  return south.every((n) => Number(n.attrs['stroke-width']) < 2)
-    && north.every((n) => Number(n.attrs['stroke-width']) > 2);
+  return south.every((w) => w.type === 'wall_partition' && w.thicknessFt < 0.5)
+    && north.every((w) => w.type === 'wall_exterior' && w.thicknessFt > 0.5);
 })());
 
 /* A compound wall plus a setback drawn around the house — a real, common
@@ -8257,11 +8463,13 @@ ok('an indoor wall facing an outdoor room is exterior even off the floor extent'
     id: 'f', name: 'F', extent: { w: 20, h: 20 }, rooms: [house, setback, plainNeighbour],
     openings: [], boundaries: [], items: [] }] };
   const out = scene.build(p, p.floors[0], lib, themes.themes.frosted.plan, { states: {}, boundaries, flooring });
-  const houseNorth = out.layers.boundaries.filter((n) => n.roomId === 'house' && n.wall === 'n' && n.tag === 'line');
-  const houseSouth = out.layers.boundaries.filter((n) => n.roomId === 'house' && n.wall === 's' && n.tag === 'line');
+  const side = (wall) => out.walls.filter((w) => w.sides.some((x) => x.room === 'house' && x.wall === wall));
+  const houseNorth = side('n'), houseSouth = side('s');
   if (!houseNorth.length || !houseSouth.length) return false;
-  return houseNorth.every((n) => Number(n.attrs['stroke-width']) > 2)
-    && houseSouth.every((n) => Number(n.attrs['stroke-width']) < 2);
+  /* Each shared with the room beyond and drawn once; the house's own reading
+   * of the edge decides it — exterior to the yard, partition to the plain room. */
+  return houseNorth.every((w) => w.type === 'wall_exterior' && w.owner === 'house')
+    && houseSouth.every((w) => w.type === 'wall_partition');
 })());
 
 
@@ -8840,9 +9048,35 @@ if (!myHouseFile) {
   }
 }
 
+await require('./bench')({ ok, okAsync, withServer });
 require('./coverings')(ok);
 require('./room-identity')(ok);
 require('./surfaces')(ok);
+require('./walls')(ok);
+require('./sun-patches')(ok);
+require('./light-data')(ok);
+require('./light-canvas')(ok);
+require('./strip-comments')(ok);
+require('./card-light')(ok);
+require('./time-zone')(ok);
+require('./quality')(ok);
+
+/* The editor's light: neutral by default, a browser preference (never the
+ * project's, so choosing it marks nothing unsaved), live on request, and a
+ * dragged hour previews that hour's real light either way. */
+{
+  const read = (f) => fs.readFileSync(path.join(APP, 'public', f), 'utf8');
+  const main = read('js/main.js'), canvasSrc = read('js/canvas.js'), html = read('index.html'), storeSrc = read('js/store.js');
+  ok('the editor works in neutral light by default, and the choice is this browser\'s, not the project\'s',
+    /lightPref: 'neutral'/.test(storeSrc)
+      && /localStorage\.getItem\('fps\.editor\.light'\) === 'live' \? 'live' : 'neutral'/.test(main)
+      && /localStorage\.setItem\('fps\.editor\.light', S\.lightPref\)/.test(main)
+      && !/Store\.mutate\([^)]*lightPref/.test(main) && !/project\.[a-zA-Z.]*lightPref/.test(main));
+  ok('a dragged hour previews that hour\'s light, and Now goes back to the chosen one',
+    /lightMode: S\.lightPref === 'neutral' && !S\.when \? 'neutral' : undefined/.test(canvasSrc)
+      && /'preview ' : ''/.test(main));
+  ok('the switch is beside the time slider and in the View menu', /id="lightMode"/.test(html) && /id="liveLight"/.test(html));
+}
 require('./annotations')(ok);
 require('./surgical')(ok);
 require('./entities')(ok);

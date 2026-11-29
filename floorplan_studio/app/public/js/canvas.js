@@ -86,7 +86,7 @@ window.Canvas = (function () {
   }
 
   function toFeet(pt) {
-    const P = scene.projector;
+    const P = projector();
     return { x: P.invX(pt.x), y: P.invY(pt.y) };
   }
 
@@ -97,22 +97,122 @@ window.Canvas = (function () {
 
   /* ---------- painting ---------- */
 
-  /* The night scrim as a bitmap, shared with the dashboard card
-   * (PlanScene.scrimBitmaps): one per canvas, so a redraw of the same light
-   * reuses the last one. Made on first paint, not at load: this file is also
-   * evaluated where PlanScene is not there yet. */
-  let scrims = null;
+  /* The plan as a stack, as the dashboard card draws it (PlanScene.slicePlan):
+   * the floors, the daylight canvas, the walls and furniture, the night
+   * canvas (light-canvas.js), and #canvas itself on top with the hit targets
+   * and the overlay, so every listener and every query stays where it was.
+   * Made on first paint, not at load: this file is also evaluated where
+   * PlanScene is not there yet. */
+  let stack = null, lower = null, light = null, lightScene = null, canvasOk;
 
-  function paint() {
+  /* The editor's drawing quality (quality.js): the View menu's choice, or
+   * auto from this device's signals. No watchdog: a drag repaints every
+   * frame on purpose, and would step any device down. */
+  function quality() {
+    const sig = Quality.signalsOf(typeof navigator !== 'undefined' ? navigator : {}, window);
+    if (!quality.q || quality.pref !== S.qualityPref) {
+      quality.q = Quality.resolve(sig, S.qualityPref);
+      quality.pref = S.qualityPref;
+      /* A new level draws afresh: low never redraws for a zoom, so the old
+       * canvas would otherwise be kept at the old resolution. */
+      if (light) for (const h of Object.values(light)) h.reset();
+    }
+    return quality.q;
+  }
+
+  function canvasLight() {
+    if (canvasOk === undefined) {
+      try { canvasOk = typeof LightCanvas !== 'undefined' && !!document.createElement('canvas').getContext('2d'); }
+      catch (e) { canvasOk = false; }
+    }
+    return canvasOk;
+  }
+
+  /* The wrapper, the lower SVGs and the light canvases, put round #canvas once. */
+  function ensureStack() {
+    if (stack && stack.contains(svg)) return;
+    stack = document.createElement('div');
+    stack.id = 'canvasStack';
+    const lowerSvg = (key) => {
+      const s = document.createElementNS(NS, 'svg');
+      s.setAttribute('class', `canvas-under canvas-${key}`);
+      s.setAttribute('aria-hidden', 'true');
+      return s;
+    };
+    lower = { under: lowerSvg('under'), mid: lowerSvg('mid') };
+    /* The light canvases, as the card has them (LightCanvas.host): each with
+     * a coarse whole-plan copy under the sharp one, so scrolling never shows
+     * a strip without its light, and, blended, the night's tints on their own. */
+    light = {
+      day: LightCanvas.host(() => document.createElement('canvas'), () => paintLight(), 'day'),
+      night: LightCanvas.host(() => document.createElement('canvas'), () => paintLight(), 'night'),
+    };
+    for (const h of Object.values(light)) for (const c of h.elements) c.classList.add('canvas-light');
+    svg.parentNode.insertBefore(stack, svg);
+    stack.append(lower.under, ...light.day.elements, lower.mid, ...light.night.elements, svg);
+  }
+
+  /* The light canvases, drawn when the light changed or when what is on
+   * screen has left what they were drawn for: half the shown resolution, over
+   * the whole plan while that fits, else over the visible part and a margin.
+   * Zooming stretches them (they are placed in percent) until the next paint.
+   * If the browser gives no canvas, the plan goes back to its SVG night. */
+  function paintLight() {
+    if (!light) return;
+    const L = lightScene && lightScene.light;
+    if (!L) { for (const h of Object.values(light)) h.clear(); return; }
+    const z = S.view.zoom || 1;
+    const dpr = Math.min(3, window.devicePixelRatio || 1);
+    const r = svg.getBoundingClientRect(), w = wrap.getBoundingClientRect();
+    const visible = r.width ? [
+      Math.max(0, (w.left - r.left) / z), Math.max(0, (w.top - r.top) / z),
+      Math.min(L.width, (w.right - r.left) / z), Math.min(L.height, (w.bottom - r.top) / z)] : null;
+    const q = quality();
+    const o = { unitPx: z * dpr, fraction: q.fraction, maxPx: q.maxPx, rezoom: q.rezoom, soft: q.soft, fade: q.fade, visible };
+    if (Object.values(light).map((h) => h.paint(L, o)).includes('failed')) {
+      canvasOk = false;
+      requestPaint();
+    }
+  }
+
+  /* One paint per frame while something is being dragged.
+   *
+   * A drag used to rebuild the scene on every pointermove, and a pen or a
+   * fast mouse can deliver several of those inside one frame; all but the
+   * last were drawn and thrown away before the screen ever showed them.
+   * `requestPaint()` asks for the next frame instead, and `paint()` itself
+   * stays synchronous for everything that needs the scene current right now
+   * (and cancels a frame already asked for). A press or release flushes a
+   * paint still pending, so what it hits is what is on screen. */
+  let paintFrame = 0;
+  let nextFrame = null;
+
+  function requestPaint() {
+    nextFrame = null;
+    if (!paintFrame) paintFrame = requestAnimationFrame(() => { paintFrame = 0; paint(); });
+  }
+
+  function flushPaint() { if (paintFrame) paint(); }
+
+  /* The projection the NEXT paint will use. A drag reads it on every move,
+   * and with the paint still pending the last scene's can be a step behind:
+   * moving a room with a gate, or a note, near the edge of the site grows the
+   * page and shifts the origin. This answers what the paint would, without
+   * building the scene, so a drag measures exactly as it did when every move
+   * painted at once. */
+  function projector() {
+    if (!paintFrame || !scene) return scene.projector;
     const floor = Store.floor();
-    if (!floor) { svg.replaceChildren(); return; }
-    const theme = Store.theme();
-    scrims = scrims || PlanScene.scrimBitmaps();
+    if (!floor) return scene.projector;
+    if (!nextFrame) nextFrame = PlanScene.planFrame(S.project, floor, Store.theme(), sceneOpts()).projector;
+    return nextFrame;
+  }
 
-    scene = PlanScene.build(S.project, floor, S.library, theme, {
+  function sceneOpts() {
+    return {
       annotations: true, annotationScale: 1 / S.view.zoom,
       grid: { show: S.view.showGrid, size: S.view.gridSize < 1 ? 1 : S.view.gridSize },
-      states: S.view.live ? S.states : {},
+      states: Store.previewStates(S.view.live ? S.states : {}),
       boundaries: S.boundaries,
       flooring: S.flooring,
       when: S.when,
@@ -121,32 +221,94 @@ window.Canvas = (function () {
        * and zoomed, and its masks made it crawl. The export builds its own
        * scene and keeps full compositing. */
       compositing: 'flat',
-    });
-    const scrimUrl = scrims.get(scene, () => requestAnimationFrame(paint));
+      /* The light as data for the light canvas, where there is one. */
+      light: canvasLight() ? 'data' : 'svg',
+      /* Neutral light to work by (main.js), unless an hour is being
+       * previewed on the time slider, which shows that hour's real light. */
+      lightMode: S.lightPref === 'neutral' && !S.when ? 'neutral' : undefined,
+      lampStops: quality().stops,
+      /* An hour other than now is being shown: sun.sun cannot say where the
+       * sun is then, so the house's location answers (sun.js `scene`). */
+      sunPreview: !!S.when,
+    };
+  }
 
-    svg.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
+  /* What is on screen, layer by layer, so a repaint can change only what
+   * changed. The SVG keeps one group per layer for the life of the canvas and
+   * each is brought in line with the new scene by PlanScene.patchChildren —
+   * the same matching the dashboard card uses — instead of every element in
+   * the plan being thrown away and made again on every drag step. */
+  let painted = null;
+
+  function paint() {
+    if (paintFrame) { cancelAnimationFrame(paintFrame); paintFrame = 0; }
+    nextFrame = null;
+    const floor = Store.floor();
+    if (!floor) {
+      svg.replaceChildren();
+      if (lower) for (const s of Object.values(lower)) s.replaceChildren();
+      if (light) for (const h of Object.values(light)) h.clear();
+      painted = null; lightScene = null;
+      return;
+    }
+    const theme = Store.theme();
+
+    scene = PlanScene.build(S.project, floor, S.library, theme, sceneOpts());
+    ensureStack();
+    const sliced = PlanScene.slicePlan(scene.order, !!scene.light);
+    const svgSlices = sliced.filter((x) => x.kind === 'svg');
+    const above = svgSlices[svgSlices.length - 1].layers;
+    /* The SVGs under #canvas, by key; with no canvas the plan is all one. */
+    const below = Object.fromEntries(Object.keys(lower).map((k) => [k, ((svgSlices.length > 1 && sliced.find((x) => x.key === k)) || { layers: [] }).layers]));
+
+    for (const s of [svg, ...Object.values(lower)]) s.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
     svg.setAttribute('width', scene.width * S.view.zoom);
     svg.setAttribute('height', scene.height * S.view.zoom);
-    svg.style.background = theme.sheet || '#fff';
+    stack.style.background = theme.sheet || '#fff';
 
-    const frag = document.createDocumentFragment();
-    const defs = el('defs');
-    for (const n of scene.layers.defs) defs.appendChild(nodeToEl(n));
-    frag.appendChild(defs);
-
-    for (const key of scene.order) {
-      /* Every rendered layer is inert; all hit-testing happens in #fps-hits
-       * below, which is the one place that decides what a click means. */
-      const g = el('g', { id: 'fps-' + key, 'pointer-events': 'none' });
-      const nodes = key === 'scrim' ? PlanScene.scrimLayer(scene, scrimUrl) : (scene.layers[key] || []);
-      for (const n of nodes) g.appendChild(nodeToEl(n));
-      frag.appendChild(g);
+    /* Every rendered layer is inert; all hit-testing happens in #fps-hits
+     * below, which is the one place that decides what a click means. */
+    const order = scene.order.join(',') + '|' + sliced.length;
+    if (!painted || painted.order !== order || painted.defs.g.parentNode !== svg) {
+      const group = (id, attrs) => ({ g: el('g', Object.assign({ id }, attrs)), state: null });
+      const layer = (key) => Object.assign(group('fps-' + key, { 'pointer-events': 'none' }), { key });
+      painted = {
+        order,
+        defs: { g: el('defs'), state: null },
+        layers: above.map(layer),
+        lower: Object.fromEntries(Object.entries(below).map(([k, ls]) => [k, { defs: { g: el('defs'), state: null }, layers: ls.map(layer) }])),
+        hits: group('fps-hits'),
+        overlay: el('g', { id: 'fps-overlay', 'pointer-events': 'none' }),
+      };
+      svg.replaceChildren(painted.defs.g, ...painted.layers.map((l) => l.g), painted.hits.g, painted.overlay);
+      for (const [k, p] of Object.entries(painted.lower)) lower[k].replaceChildren(p.defs.g, ...p.layers.map((l) => l.g));
+      for (const h of Object.values(light)) h.reset();
     }
+    const patch = (slot, nodes) => { slot.state = PlanScene.patchChildren(slot.g, nodes, slot.state, nodeToEl); };
+    const hits = hitNodes(floor);
+    const listOf = (layers) => layers.map((l) => scene.layers[l.key] || []);
+    /* Each SVG carries only the definitions its own layers reach. */
+    patch(painted.defs, sliced.length > 1 ? PlanScene.defsFor(scene.layers.defs, listOf(painted.layers).concat([hits])) : scene.layers.defs);
+    for (const layer of painted.layers) patch(layer, scene.layers[layer.key] || []);
+    for (const p of Object.values(painted.lower)) {
+      patch(p.defs, PlanScene.defsFor(scene.layers.defs, listOf(p.layers)));
+      for (const layer of p.layers) patch(layer, scene.layers[layer.key] || []);
+    }
+    patch(painted.hits, hits);
+    lightScene = scene;
+    paintLight();
 
-    /* Invisible hit targets for items, sized from each type's own tap radius —
-     * the same number the finished dashboard card uses, so what is easy to grab
-     * here is what will be easy to tap there. */
-    const hits = el('g', { id: 'fps-hits' });
+    /* The overlay starts empty on every paint, as it always has: selection,
+     * guides and the measure group are drawn into it fresh. */
+    painted.overlay.replaceChildren();
+    drawSelection();
+  }
+
+  /* Invisible hit targets, as scene nodes so they are patched like the rest.
+   * Each carries what it hits as a data attribute, exactly as before. */
+  function hitNodes(floor) {
+    const out = [];
+    const P = scene.projector;
 
     /* Rooms first, so every marker and opening added below sits ON TOP of them.
      * SVG resolves a click to the topmost sibling, so this order is what makes
@@ -165,16 +327,13 @@ window.Canvas = (function () {
      * transparent STROKE is what makes clicking the wall itself select the
      * room: a wall is not a separate object, it is this polygon's edge. */
     for (const room of floor.rooms || []) {
-      const P = scene.projector;
       const pts = PlanScene.roomPoints(room);
       if (!pts.length) continue;
       const d = pts.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
-      const e = el('path', {
+      out.push({ tag: 'path', attrs: {
         d, fill: 'transparent', stroke: 'transparent', 'stroke-width': 12,
-        class: 'hit room-hit',
-      });
-      e.dataset.room = room.id;
-      hits.appendChild(e);
+        class: 'hit room-hit', 'data-room': String(room.id),
+      } });
     }
 
     /* Item targets come from `PlanScene.hitTargets()` — the SAME function the
@@ -199,11 +358,10 @@ window.Canvas = (function () {
     /* Without dashboard tap areas: a solar marker's tap area is its whole
      * array, and here it hid the array — every click on it selected the small
      * marker, so turning "the array" only ever turned the marker's icon. */
-    for (const t of PlanScene.hitTargets(floor, S.library, scene.projector, S.states, null, { tapAreas: false })) {
+    for (const t of PlanScene.hitTargets(floor, S.library, P, S.states, null, { tapAreas: false })) {
       if (t.target !== 'item') continue;
-      const e = el(t.tag, Object.assign({ class: 'hit item-hit' + (t.outline ? ' hit-outline' : '') }, t.attrs));
-      e.dataset.item = t.id;
-      hits.appendChild(e);
+      out.push({ tag: t.tag, attrs: Object.assign({ class: 'hit item-hit' + (t.outline ? ' hit-outline' : '') }, t.attrs,
+        { 'data-item': String(t.id) }) });
     }
     /* Openings are objects too — a door with a sensor animates, so it has to be
      * selectable to be bound. Its hit target is the opening's own span. */
@@ -212,34 +370,24 @@ window.Canvas = (function () {
       if (!room) continue;
       const edge = PlanScene.openingEdgeOf(room, op);
       if (!edge) continue;
-      const P = scene.projector;
       const at = op.at || 0, w = op.w || 2.5;
       const a = PlanScene.pointOn(edge, at);
       const b = PlanScene.pointOn(edge, at + w);
-      const e = el('line', {
+      out.push({ tag: 'line', attrs: {
         x1: P.X(a[0]), y1: P.Y(a[1]), x2: P.X(b[0]), y2: P.Y(b[1]),
-        stroke: 'transparent', 'stroke-width': 14, class: 'hit item-hit',
-      });
-      e.dataset.opening = op.id;
-      hits.appendChild(e);
+        stroke: 'transparent', 'stroke-width': 14, class: 'hit item-hit', 'data-opening': String(op.id),
+      } });
     }
     for (const chip of scene.chips || []) {
-      const e = el('rect', { x: chip.x, y: chip.y, width: chip.width, height: chip.height,
-        transform: chip.rot, fill: 'transparent', class: 'hit room-label-hit', style: 'cursor:move' });
-      e.dataset.roomLabel = chip.roomId;
-      hits.appendChild(e);
+      out.push({ tag: 'rect', attrs: { x: chip.x, y: chip.y, width: chip.width, height: chip.height,
+        transform: chip.rot, fill: 'transparent', class: 'hit room-label-hit', style: 'cursor:move',
+        'data-room-label': String(chip.roomId) } });
     }
     for (const note of floor.annotations || []) {
-      const e = el('circle', { cx: scene.projector.X(note.at[0]), cy: scene.projector.Y(note.at[1]), r: (touching() ? 22 : 15) / S.view.zoom, fill: 'transparent', class: 'hit annotation-hit', tabindex: 0, role: 'button', 'aria-label': `Note ${(floor.annotations || []).indexOf(note) + 1}: ${note.text}` });
-      e.dataset.annotation = note.id;
-      hits.appendChild(e);
+      out.push({ tag: 'circle', attrs: { cx: P.X(note.at[0]), cy: P.Y(note.at[1]), r: (touching() ? 22 : 15) / S.view.zoom, fill: 'transparent', class: 'hit annotation-hit', tabindex: 0, role: 'button', 'aria-label': `Note ${(floor.annotations || []).indexOf(note) + 1}: ${note.text}`,
+        'data-annotation': String(note.id) } });
     }
-    frag.appendChild(hits);
-
-    frag.appendChild(el('g', { id: 'fps-overlay', 'pointer-events': 'none' }));
-    svg.replaceChildren(frag);
-
-    drawSelection();
+    return out;
   }
 
   function overlay() { return svg.querySelector('#fps-overlay'); }
@@ -1069,6 +1217,42 @@ window.Canvas = (function () {
     };
   }
 
+  /* Snaps a dragged room CORNER onto another room's corner, or failing that
+   * onto another room's wall, within the same few pixels as `snapAlign`.
+   *
+   * Two rooms meet in one wall only if their edges actually meet, and a hand
+   * dropping a corner lands a hair off often enough that the plan grew a
+   * second wall beside the first with a sliver of floor between them. A
+   * corner on a corner is nearly always what was meant, so corners win over
+   * walls at any distance inside the threshold. Answers null when nothing is
+   * close, otherwise the point and a guide through it. */
+  function snapVertex(x, y, rooms, skipRoomId, P) {
+    let corner = null, wall = null;
+    for (const room of rooms || []) {
+      if (room.id === skipRoomId) continue;
+      const pts = PlanScene.roomPoints(room);
+      for (let i = 0; i < pts.length; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        const dc = P.S(Math.hypot(a[0] - x, a[1] - y));
+        if (dc <= ALIGN_PX && (!corner || dc < corner.d)) corner = { d: dc, x: a[0], y: a[1] };
+        const ex = b[0] - a[0], ey = b[1] - a[1], ll = ex * ex + ey * ey;
+        if (!ll) continue;
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (y - a[1]) * ey) / ll));
+        const px = a[0] + ex * t, py = a[1] + ey * t;
+        const dw = P.S(Math.hypot(px - x, py - y));
+        if (dw <= ALIGN_PX && (!wall || dw < wall.d)) {
+          wall = { d: dw, x: px, y: py, vertical: Math.abs(ex) < 1e-9, horizontal: Math.abs(ey) < 1e-9 };
+        }
+      }
+    }
+    if (corner) return { x: corner.x, y: corner.y, kind: 'corner', guideX: corner.x, guideY: corner.y };
+    if (wall) {
+      return { x: wall.x, y: wall.y, kind: 'wall',
+        guideX: wall.vertical ? wall.x : null, guideY: wall.horizontal ? wall.y : null };
+    }
+    return null;
+  }
+
   /* Nothing of the plan's own is under this point — sheet, grid, the margin
    * outside the floor. Everything the hit layer draws carries a data attribute
    * naming what it is, so "none of them" is the whole test. */
@@ -1398,7 +1582,7 @@ window.Canvas = (function () {
     if (drag?.mode === 'annotation' && pointers.size === 1) {
       if (Math.hypot(ev.clientX - press.x, ev.clientY - press.y) <= SLOP_PX() && !drag.moved) return;
       const at = feetAt(ev, false), note = (Store.floor().annotations || []).find(n => n.id === drag.id);
-      if (note) { drag.moved = true; note.at = [Store.snap(drag.before[0] + at.x - drag.start.x), Store.snap(drag.before[1] + at.y - drag.start.y)]; paint(); drawSelection(); }
+      if (note) { drag.moved = true; note.at = [Store.snap(drag.before[0] + at.x - drag.start.x), Store.snap(drag.before[1] + at.y - drag.start.y)]; requestPaint(); }
       return;
     }
     const held = pointers.get(ev.pointerId);
@@ -1434,7 +1618,7 @@ window.Canvas = (function () {
       else if (S.tool === 'aperture') {
         const hit = nearestEdge(raw, 1.5);
         if (hit) {
-          const P = scene.projector;
+          const P = projector();
           ghost(el('line', {
             x1: P.X(hit.edge.a[0]), y1: P.Y(hit.edge.a[1]),
             x2: P.X(hit.edge.b[0]), y2: P.Y(hit.edge.b[1]), class: 'edge-hi',
@@ -1462,9 +1646,13 @@ window.Canvas = (function () {
     }
 
     const ft = feetAt(ev);
-    const P = scene.projector;
+    const P = projector();
 
     if (drag.mode === 'label' || drag.mode === 'label-resize') {
+      /* Resizing measures against the chip as last DRAWN (keepLabelOnFloor
+       * reads its box), and the previous step's size may still be waiting
+       * for its frame — so this one drag paints every step, as before. */
+      if (drag.mode === 'label-resize') flushPaint();
       const label = Store.floor().rooms.find(r => r.id === drag.id);
       const oldScale = drag.before.chip_scale || 1;
       const pt = toScene(ev);
@@ -1475,7 +1663,7 @@ window.Canvas = (function () {
       label.chip_at = keepLabelOnFloor(label, at, scale);
       if (drag.mode === 'label-resize') label.chip_scale = scale;
       drag.moved = true;
-      paint();
+      requestPaint();
       return;
     }
 
@@ -1503,7 +1691,7 @@ window.Canvas = (function () {
       } else alignGuides = null;
       item.at = [round4(nx), round4(ny)];
       drag.moved = true;
-      paint();
+      requestPaint();
       return;
     }
 
@@ -1516,7 +1704,7 @@ window.Canvas = (function () {
       drag.moved = true;
       const pt = toScene(ev), guides = guidesCfg();
       dimLabel = guides.enabled ? { x: pt.x + 14, y: pt.y - 14, text: `${fmtDist(next.w, guides.units)} × ${fmtDist(next.h, guides.units)}` } : null;
-      paint();
+      requestPaint();
       return;
     }
     if (drag.mode === 'resize') {
@@ -1524,7 +1712,7 @@ window.Canvas = (function () {
       const type = PlanScene.resolveType(S.library, item) || {};
       const rz = resizeSpec(type);
       if (!item || !rz) return;
-      const P = scene.projector;
+      const P = projector();
       const pt = toScene(ev);
       const mcx = P.X(item.at[0]), mcy = P.Y(item.at[1]);
       item.props = item.props || {};
@@ -1555,7 +1743,7 @@ window.Canvas = (function () {
         const guides = guidesCfg();
         const text = `${fmtOne(item.props[rz.prop], rz)} × ${fmtOne(item.props[rz.prop2], rz.spec2)}`;
         dimLabel = guides.enabled ? { x: pt.x + 14, y: pt.y - 14, text } : null;
-        paint();
+        requestPaint();
         onStatus({ x: raw.x, y: raw.y, room: text });
         return;
       }
@@ -1569,7 +1757,7 @@ window.Canvas = (function () {
       dimLabel = guides.enabled
         ? { x: pt.x + 14, y: pt.y - 14, text: rz.unit === 'ft' ? fmtDist(item.props[rz.prop], guides.units) : `${item.props[rz.prop]} px` }
         : null;
-      paint();
+      requestPaint();
       onStatus({ x: raw.x, y: raw.y, room: `${item.props[rz.prop]}${rz.unit === 'ft' ? ' ft' : ' px'}` });
       return;
     }
@@ -1586,7 +1774,7 @@ window.Canvas = (function () {
       item.props = item.props || {};
       item.props.rot = deg;
       drag.moved = true;
-      paint();
+      requestPaint();
       onStatus({ x: raw.x, y: raw.y, room: `${deg}°` });
       return;
     }
@@ -1599,7 +1787,7 @@ window.Canvas = (function () {
       if (b.shape === 'poly' && b.points) room.points = b.points.map((p) => [round4(p[0] + dx), round4(p[1] + dy)]);
       else room.rect = [round4(b.rect[0] + dx), round4(b.rect[1] + dy), b.rect[2], b.rect[3]];
       drag.moved = true;
-      paint();
+      requestPaint();
       return;
     }
 
@@ -1613,6 +1801,12 @@ window.Canvas = (function () {
       const start = PlanScene.roomPoints(drag.before)[drag.index];
       const locked = applyLock(drag, ft.x - start[0], ft.y - start[1], ev, start);
       pts[drag.index] = [start[0] + locked.dx, start[1] + locked.dy];
+      /* Onto a neighbour's corner or wall, unless Alt says "not quite" — or
+       * the drag is locked to an axis, which a snap would pull it off. */
+      const snapped = !ev.altKey && !locked.axis
+        ? snapVertex(pts[drag.index][0], pts[drag.index][1], Store.floor().rooms, drag.room, P) : null;
+      if (snapped) pts[drag.index] = [round4(snapped.x), round4(snapped.y)];
+      alignGuides = snapped;
       const ftx = pts[drag.index][0], fty = pts[drag.index][1];
       if (room.shape === 'poly') {
         room.points = pts;
@@ -1632,7 +1826,7 @@ window.Canvas = (function () {
         const pt = toScene(ev);
         dimLabel = { x: pt.x + 14, y: pt.y - 14, text: `${fmtDist(w, guides.units)} × ${fmtDist(h, guides.units)}` };
       } else dimLabel = null;
-      paint();
+      requestPaint();
       return;
     }
 
@@ -1678,7 +1872,7 @@ window.Canvas = (function () {
         }
       }
       drag.moved = true;
-      paint();
+      requestPaint();
       return;
     }
 
@@ -2083,6 +2277,7 @@ window.Canvas = (function () {
    * survives the plan being centred when it is small, clamped when it is
    * large, and every rounding in between. */
   function zoomTo(z, anchor, light) {
+    fitted = false;
     const next = Math.max(0.2, Math.min(6, z));
     if (!scene) { S.view.zoom = next; return; }
     const box = anchor ? svg.getBoundingClientRect() : null;
@@ -2112,19 +2307,61 @@ window.Canvas = (function () {
     zoomTo(S.view.zoom * mul, { x: r.left + r.width / 2, y: r.top + r.height / 2 });
   }
 
+  /* Fit is a MODE, not a one-off. It used to run once at boot, so anything
+   * that changed the room the plan has afterwards — the window resized, the
+   * shortcut bar shown, the top bar or status bar wrapping to another row,
+   * a tablet turned — left the plan at a zoom chosen for a pane that no longer
+   * existed, and on a narrow window it opened at a third of what fits. Until
+   * somebody zooms by hand (every other route into zoomTo clears `fitted`),
+   * the plan keeps fitting whatever space it is given.
+   *
+   * The margin is the scroller's own padding, read rather than assumed — a
+   * hard-coded 44 px on top of 18 px of padding each side was most of why a
+   * fitted plan looked small — plus 2 px, so that rounding can never summon
+   * the scrollbars whose arrival would shrink the pane and fit again. */
+  let fitted = false, fitWatch = null, fitSettle = 0;
+  function fitZoom() {
+    const cs = getComputedStyle(wrap);
+    const w = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
+    const h = wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+    return Math.min(w / scene.width, h / scene.height);
+  }
   function fit() {
     if (!scene) return;
-    const pad = 44;
-    const zx = (wrap.clientWidth - pad) / scene.width;
-    const zy = (wrap.clientHeight - pad) / scene.height;
-    zoomTo(Math.min(zx, zy));
+    zoomTo(fitZoom());
+    fitted = true;
+    if (!fitWatch && window.ResizeObserver) {
+      /* While the pane is being dragged to a new size only the SVG's box
+       * changes (the same cheap path a pinch takes), and the full repaint —
+       * handles are sized in screen pixels, so they do depend on zoom — waits
+       * until the resizing stops. A cheap wall tablet should not rebuild the
+       * whole plan sixty times for one rotation. */
+      fitWatch = new ResizeObserver(() => {
+        if (!fitted || !scene) return;
+        zoomTo(fitZoom(), null, true);
+        fitted = true;
+        clearTimeout(fitSettle);
+        fitSettle = setTimeout(() => { if (fitted) paint(); }, 150);
+      });
+      fitWatch.observe(wrap);
+    }
   }
+  /* A different floor is a different drawing: if the plan was fitted, fit the
+   * new one too. A zoom somebody chose is left alone. */
+  function refit() { if (fitted) fit(); }
 
   function toast(msg, isErr) { if (window.Panels) Panels.toast(msg, isErr); }
 
   function init(opts) {
     svg = document.getElementById('canvas');
     wrap = document.getElementById('canvasScroll');
+    /* Scrolled far enough that the light canvas no longer covers what is on
+     * screen: drawn again once the scrolling stops. */
+    let scrollTimer = 0;
+    wrap.addEventListener('scroll', () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => paintLight(), 150);
+    }, { passive: true });
     onStatus = opts.onStatus || onStatus;
     onInspect = opts.onInspect || onInspect;
 
@@ -2134,13 +2371,16 @@ window.Canvas = (function () {
       if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) pointerKind = 'touch';
     } catch (e) { /* an engine without matchMedia keeps the mouse defaults */ }
 
-    svg.addEventListener('pointerdown', begin);
+    /* A press or a release acts on what is on screen: draw a frame still
+     * pending first (see requestPaint). */
+    const current = (fn) => (ev) => { flushPaint(); return fn(ev); };
+    svg.addEventListener('pointerdown', current(begin));
     svg.addEventListener('pointermove', move);
-    svg.addEventListener('pointerup', end);
-    svg.addEventListener('pointercancel', end);
+    svg.addEventListener('pointerup', current(end));
+    svg.addEventListener('pointercancel', current(end));
     svg.addEventListener('pointerleave', () => { const g = svg.querySelector('#fps-measure'); if (g) g.replaceChildren(); });
-    svg.addEventListener('dblclick', (ev) => { if (S.tool === 'poly') { ev.preventDefault(); finishPoly(); } });
-    svg.addEventListener('contextmenu', (ev) => { ev.preventDefault(); cancelHold(); if (S.tool === 'poly') finishPoly(); else if (!contextHeld) contextAt(ev); });
+    svg.addEventListener('dblclick', current((ev) => { if (S.tool === 'poly') { ev.preventDefault(); finishPoly(); } }));
+    svg.addEventListener('contextmenu', current((ev) => { ev.preventDefault(); cancelHold(); if (S.tool === 'poly') finishPoly(); else if (!contextHeld) contextAt(ev); }));
     svg.addEventListener('lostpointercapture', cancelHold);
     window.addEventListener('blur', cancelHold);
     svg.addEventListener('keydown', ev => { if (ev.target.dataset.annotation && ['Enter',' '].includes(ev.key)) { ev.preventDefault(); ev.stopPropagation(); NotesUI.edit(ev.target.dataset.annotation); } });
@@ -2177,6 +2417,7 @@ window.Canvas = (function () {
      * a time, and one wheel notch still lands near the 1.12 it always was. */
     wrap.addEventListener('wheel', (ev) => {
       if (!ev.ctrlKey && !ev.metaKey) return;   // plain wheel keeps scrolling the pane
+      flushPaint();
       ev.preventDefault();
       const px = ev.deltaMode === 1 ? ev.deltaY * 16
         : ev.deltaMode === 2 ? ev.deltaY * wrap.clientHeight : ev.deltaY;
@@ -2199,6 +2440,7 @@ window.Canvas = (function () {
     });
     svg.addEventListener('dragleave', () => wrap.classList.remove('drop-target'));
     svg.addEventListener('drop', (ev) => {
+      flushPaint();
       wrap.classList.remove('drop-target');
       const typeKey = ev.dataTransfer.getData(FPS_DND_TYPE);
       if (!typeKey || !Store.floor()) return;
@@ -2207,17 +2449,24 @@ window.Canvas = (function () {
       if (id) Store.setTool('select');
     });
 
-    return { paint, fit, zoomTo, zoomStep, deleteSelected, finishPoly, cancelPoly, drawSelection, placeType };
+    return { paint, fit: onScreen(fit), zoomTo: onScreen(zoomTo), zoomStep: onScreen(zoomStep), deleteSelected: onScreen(deleteSelected),
+      finishPoly, cancelPoly, drawSelection: onScreen(drawSelection), placeType };
   }
+
+  /* The API other panels call acts on the plan as it is drawn: a paint still
+   * waiting for its frame is drawn first. */
+  function onScreen(fn) { return function () { flushPaint(); return fn.apply(this, arguments); }; }
 
   /* Exported so the properties panel can draw the SAME nodes the plan draws for
    * its variant previews. A picker that renders its options by any other route
    * is a picker that can lie about what you are choosing. */
   return {
-    locate, inspect: () => onInspect(),
-    init, paint, fit, zoomTo, zoomStep, deleteSelected, finishPoly, cancelPoly, drawSelection, roomEdges,
+    locate: onScreen(locate), inspect: () => onInspect(),
+    init, paint, fit: onScreen(fit), refit: onScreen(refit), zoomTo: onScreen(zoomTo), zoomStep: onScreen(zoomStep), deleteSelected: onScreen(deleteSelected),
+    finishPoly, cancelPoly, drawSelection: onScreen(drawSelection), roomEdges,
     usingTouch: () => touching(),
-    nudgeRotation, nudgeSize, nudgePosition, duplicateSelected, alignMulti, nodeToEl,
-    furnitureBox, resizedBox, frontAngle, knobAt,
+    nudgeRotation: onScreen(nudgeRotation), nudgeSize: onScreen(nudgeSize), nudgePosition: onScreen(nudgePosition),
+    duplicateSelected: onScreen(duplicateSelected), alignMulti: onScreen(alignMulti), nodeToEl,
+    furnitureBox, resizedBox, frontAngle, knobAt, snapVertex,
   };
 }());

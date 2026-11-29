@@ -28,4 +28,4 @@ body:
     attributes:
       label: Floorplan Studio version
       description: "Settings → Apps → Floorplan Studio — the version is shown under its name."
-      placeholder: "0.0.1"
+      placeholder: "0.0.2"

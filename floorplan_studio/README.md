@@ -4,7 +4,7 @@ Draw your home's floor plan in the browser, bind rooms and devices to Home
 Assistant entities, and generate a live Lovelace dashboard from the same
 renderer that drew the plan.
 
-> **Alpha, version 0.0.1 — tested on a real home, and ready to try.** The
+> **Alpha, version 0.0.2 — tested on a real home, and ready to try.** The
 > editor, the MCP endpoint, the dashboard installer and the cards it generates
 > have run end to end on a real Home Assistant OS installation. Its stage is
 > `experimental` on purpose: one home is one home, and release packaging is

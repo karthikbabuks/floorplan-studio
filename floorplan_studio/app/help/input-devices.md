@@ -76,12 +76,12 @@ columns and become drawers, so the plan gets the whole window:
 - **☰** opens the tools and the device library. Choosing either closes it.
 - **▤** opens the inspector for what is selected. Double-tapping something on
   the plan opens it too.
-- **⋯** holds the rest of the top bar — Sun, Light, Logic, Dashboard, Import,
-  Export, the shortcut list, the theme, Live states and Advanced. They are the
-  same controls, moved rather than duplicated.
+- **⋯** holds the rest of the top bar — the **File** and **View** menus laid
+  open under their headings, the Notes, Sun, Light and Logic buttons, and
+  Dashboard. They are the same controls, moved rather than duplicated.
 
 Those three buttons only exist at that width, and between them they stand in for
-two whole columns and nine buttons: a narrow screen ends up with *less* chrome
+two whole columns and most of the top bar: a narrow screen ends up with *less* chrome
 around the plan than a wide one, not more.
 
 **Esc** closes whichever of those is open before it starts dropping selections.

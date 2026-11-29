@@ -139,6 +139,49 @@ async function people(ttlMs, force) {
   return (await refresh(ttlMs, force)).people;
 }
 
+/* The house's time zone, from Home Assistant's own configuration, and
+ * NOTHING else from it: that document also holds the house's latitude,
+ * longitude and elevation, which stay on the server like every other
+ * location. Asked once and kept; a failure answers null and is asked again
+ * after a minute. */
+let configCache = { at: 0, value: undefined };
+/* One request to /config at a time, shared by every caller: with Home
+ * Assistant unreachable, each pause of the editor's time slider would
+ * otherwise start a request of its own and wait out the 15 s timeout. */
+let configPending = null;
+function fetchConfig() {
+  if (!configPending) configPending = get('/config').finally(() => { configPending = null; });
+  return configPending;
+}
+async function config(ttlMs) {
+  const now = Date.now();
+  const ttl = ttlMs === undefined ? 6 * 3600000 : ttlMs;
+  if (configCache.value !== undefined && now - configCache.at < (configCache.value ? ttl : 60000)) return configCache.value;
+  let value = null;
+  try {
+    const raw = await fetchConfig();
+    if (raw && typeof raw.time_zone === 'string' && raw.time_zone) value = { time_zone: raw.time_zone };
+  } catch (e) { value = null; }
+  configCache = { at: Date.now(), value };
+  return value;
+}
+
+/* Home Assistant's latitude and longitude, for the server's own use: the sun
+ * at an hour sun.sun cannot answer for. Never sent to a browser — /api/sun
+ * answers with where the sun is, not where the house is. */
+let locationCache = { at: 0, value: undefined };
+async function location() {
+  const now = Date.now();
+  if (locationCache.value !== undefined && now - locationCache.at < (locationCache.value ? 6 * 3600000 : 60000)) return locationCache.value;
+  let value = null;
+  try {
+    const raw = await fetchConfig();
+    if (raw && Number.isFinite(raw.latitude) && Number.isFinite(raw.longitude)) value = { lat: raw.latitude, lon: raw.longitude };
+  } catch (e) { value = null; }
+  locationCache = { at: Date.now(), value };
+  return value;
+}
+
 async function stateMap(ttlMs) {
   const list = await entities(ttlMs, false);
   const map = {};
@@ -152,6 +195,8 @@ module.exports = {
   entities,
   people,
   stateMap,
+  config,
+  location,
   SAFE_ATTRS,
   /* Credentials for `ha-write.js`, which needs a WebSocket rather than the
    * `fetch` above and so cannot reuse `request()`. Exposing them does NOT make

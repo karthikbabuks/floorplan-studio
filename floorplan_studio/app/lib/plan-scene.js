@@ -147,7 +147,45 @@
     return out;
   }
 
+  /* ------------------------------------------------ per-build geometry ----
+   *
+   * One build asks the same few questions of every room hundreds of times:
+   * its corners, its edges, its box, whether a point is inside it, which of
+   * its neighbours' edges lie along each of its own. Every one of those was
+   * recomputed from scratch each time it was asked — a room's edges were
+   * rebuilt for every opening on the floor, for every edge of every other
+   * room, for every light zone — and `edgeRuns` walking every other room's
+   * edges for each edge made the work grow with the square of the rooms.
+   *
+   * So while a build (or a hit-test) is running, the answers are kept on the
+   * room object itself, by identity, in a cache that exists only for that
+   * call. It cannot outlive it: the editor mutates rooms in place while they
+   * are dragged, and the next build starts with nothing. Outside a build the
+   * functions behave exactly as before and hand back fresh arrays. */
+  let GEO = null;
+  /* Where a scene keeps what a later build may reuse (see `reuse` in build). */
+  const REUSE = typeof Symbol === 'function' ? Symbol('fpsReuse') : '__fpsReuse';
+  const canWeak = typeof WeakMap === 'function';
+
+  function withGeometry(fn) {
+    if (GEO || !canWeak) return fn();
+    GEO = {
+      points: new WeakMap(), bbox: new WeakMap(), edges: new WeakMap(), centroid: new WeakMap(),
+      along: new WeakMap(), openings: new WeakMap(), spans: new WeakMap(), exterior: new WeakMap(),
+    };
+    try { return fn(); } finally { GEO = null; }
+  }
+
   function roomPoints(room) {
+    if (GEO) {
+      let pts = GEO.points.get(room);
+      if (!pts) { pts = roomPointsOf(room); GEO.points.set(room, pts); }
+      return pts;
+    }
+    return roomPointsOf(room);
+  }
+
+  function roomPointsOf(room) {
     if (room.shape === 'poly' && Array.isArray(room.points) && room.points.length > 2) {
       return flattenOutline(room.points);
     }
@@ -195,6 +233,15 @@
   }
 
   function roomBBox(room) {
+    if (GEO) {
+      let box = GEO.bbox.get(room);
+      if (!box) { box = roomBBoxOf(room); GEO.bbox.set(room, box); }
+      return box;
+    }
+    return roomBBoxOf(room);
+  }
+
+  function roomBBoxOf(room) {
     const pts = roomPoints(room);
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (const [x, y] of pts) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
@@ -202,6 +249,15 @@
   }
 
   function roomCentroid(room) {
+    if (GEO) {
+      let c = GEO.centroid.get(room);
+      if (!c) { c = roomCentroidOf(room); GEO.centroid.set(room, c); }
+      return c.slice();
+    }
+    return roomCentroidOf(room);
+  }
+
+  function roomCentroidOf(room) {
     const pts = roomPoints(room);
     let a = 0, cx = 0, cy = 0;
     for (let i = 0; i < pts.length; i++) {
@@ -216,9 +272,25 @@
 
   function pointInRoom(room, x, y) {
     const pts = roomPoints(room);
+    /* Inside a build the box is already known, and a point outside it cannot
+     * be inside the outline: above or below it no edge straddles the point's
+     * y at all, and beyond either side every crossing lies on the same side
+     * of it, which is an even count. The margin on x only keeps a crossing
+     * computed a rounding error past the box from being skipped. */
+    if (GEO) {
+      const b = roomBBox(room);
+      if (y < b[1] || y > b[1] + b[3]) return false;
+      const m = 1e-9 * (1 + Math.abs(x));
+      if (x < b[0] - m || x > b[0] + b[2] + m) return false;
+    }
+    /* Read by index, not destructured: destructuring is compiled for the one
+     * or two kinds of point array it has seen, and a plan's corners are a mix
+     * of whole and fractional feet — every build asks this some eight
+     * thousand times, and the specialised version kept being thrown away. */
     let inside = false;
     for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-      const [xi, yi] = pts[i], [xj, yj] = pts[j];
+      const pi = pts[i], pj = pts[j];
+      const xi = pi[0], yi = pi[1], xj = pj[0], yj = pj[1];
       if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
     }
     return inside;
@@ -322,6 +394,15 @@
   /* Each room edge as a 1-D interval so overrides and openings can be applied
    * by interval arithmetic rather than by special-casing each shape. */
   function roomEdges(room) {
+    if (GEO) {
+      let edges = GEO.edges.get(room);
+      if (!edges) { edges = roomEdgesOf(room); GEO.edges.set(room, edges); }
+      return edges;
+    }
+    return roomEdgesOf(room);
+  }
+
+  function roomEdgesOf(room) {
     const pts = roomPoints(room);
     const box = roomBBox(room);
     const winding = polygonArea(pts) < 0 ? -1 : 1;
@@ -374,6 +455,21 @@
   /* Outward normal of an edge, in SCREEN degrees clockwise from up. */
   const WALL_NORMAL = { n: 0, e: 90, s: 180, w: 270 };
 
+  /* Which way an edge faces, outward, in the same degrees.
+   *
+   * A straight wall faces its compass letter, as it always has. An angled or
+   * curved one does not have a letter of its own — a 45° wall is filed under
+   * one of its neighbours', and a bowed wall's segments under the chord's —
+   * so a window there threw its sun patch, and a door swung its leaf, as if
+   * the wall were square to the compass. Those use the edge's own normal,
+   * which follows the outline's winding. */
+  function outwardDeg(edge, letter) {
+    if (edge && edge.diagonal && edge.inward) {
+      return (Math.atan2(-edge.inward[0], edge.inward[1]) / RAD + 360) % 360;
+    }
+    return WALL_NORMAL[letter] ?? 0;
+  }
+
   /* A position along an edge. Axis-aligned edges measure in plan coordinates —
    * `t` IS the x or the y — which is what makes an opening's `at` an absolute
    * number. A curve segment has no single axis, so it measures from its own
@@ -423,13 +519,61 @@
     return edges.find((e) => e.wall === op.wall) || null;
   }
 
-  /* Do two rooms' edges describe the same physical wall? Same orientation, same
-   * position, and an overlapping span. */
+  /* How far apart two rooms' edges may be and still be ONE wall, in feet.
+   *
+   * Rooms are drawn by hand, and a corner dragged to 10.01 instead of 10 is a
+   * room a quarter of an inch off its neighbour, not a second wall. Matching to
+   * a millionth of a foot grew a second wall beside the first with a sliver of
+   * floor between them. Two hundredths of a foot is well under anything a plan
+   * means on purpose and well over a slip of the mouse at any useful zoom. */
+  const WALL_TOL = 0.02;
+  /* Two directions this close to parallel (sine of the angle) are one line,
+   * provided their ends also sit within WALL_TOL of it. */
+  const PARALLEL_SIN = 0.01;
+
+  const vsub = (p, q) => [p[0] - q[0], p[1] - q[1]];
+  const vadd = (p, q) => [p[0] + q[0], p[1] + q[1]];
+  const vmul = (p, k) => [p[0] * k, p[1] * k];
+  const vdot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const vcross = (a, b) => a[0] * b[1] - a[1] * b[0];
+  const vlen = (a) => Math.hypot(a[0], a[1]);
+  const vunit = (a) => { const l = Math.hypot(a[0], a[1]) || 1; return [a[0] / l, a[1] / l]; };
+
+  /* Where a point falls along an edge, in that edge's own measure — the
+   * inverse of `pointOn`. */
+  function paramOn(edge, pt) {
+    if (edge.diagonal) return vdot(vsub(pt, edge.a), vunit(vsub(edge.b, edge.a)));
+    return edge.horizontal ? pt[0] : pt[1];
+  }
+
+  /* Do two straight segments lie along one line (within WALL_TOL) and share
+   * more than WALL_TOL of it? Touching end to end is not sharing. */
+  function segmentsCoincide(a0, a1, b0, b1) {
+    const da = vsub(a1, a0), db = vsub(b1, b0);
+    const la = vlen(da), lb = vlen(db);
+    if (la < 1e-9 || lb < 1e-9) return false;
+    const ua = [da[0] / la, da[1] / la], ub = [db[0] / lb, db[1] / lb];
+    if (Math.abs(vcross(ua, ub)) > PARALLEL_SIN) return false;
+    if (Math.abs(vcross(ua, vsub(b0, a0))) > WALL_TOL || Math.abs(vcross(ua, vsub(b1, a0))) > WALL_TOL) return false;
+    if (Math.abs(vcross(ub, vsub(a0, b0))) > WALL_TOL || Math.abs(vcross(ub, vsub(a1, b0))) > WALL_TOL) return false;
+    const s0 = vdot(vsub(b0, a0), ua), s1 = vdot(vsub(b1, a0), ua);
+    return Math.min(la, Math.max(s0, s1)) - Math.max(0, Math.min(s0, s1)) > WALL_TOL;
+  }
+
+  /* Do two rooms' edges describe the same physical wall? Same line, within
+   * WALL_TOL, and a real overlap.
+   *
+   * An angled or curved edge is measured from its own start, so its `lo`/`hi`
+   * say nothing about where it is; those are compared as segments. (Compared
+   * by `lo`/`hi` like the straight ones, every angled edge on the floor used to
+   * "coincide" with every other, and one room's window cut a hole in another
+   * room's unrelated angled wall.) */
   function edgesCoincide(a, b) {
     if (!a || !b) return false;
+    if (a.diagonal || b.diagonal) return segmentsCoincide(a.a, a.b, b.a, b.b);
     if (!!a.horizontal !== !!b.horizontal) return false;
-    if (Math.abs(a.fixed - b.fixed) > 1e-6) return false;
-    return Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > 1e-6;
+    if (Math.abs(a.fixed - b.fixed) > WALL_TOL) return false;
+    return Math.min(a.hi, b.hi) - Math.max(a.lo, b.lo) > WALL_TOL;
   }
 
   /* Every opening that interrupts this edge — the room's own, and the
@@ -443,21 +587,87 @@
    * is physical and belongs to both. */
   function openingsOnEdge(floor, room, edge) {
     const out = [];
+    for (const { op, owner, oe } of placedOpenings(floor)) {
+      if (owner.id === room.id) { if (oe.index === edge.index) out.push(op); }
+      else if (edgesCoincide(oe, edge)) {
+        /* A straight edge measures in plan coordinates, so the neighbour's `at`
+         * already means the same place on this edge. An angled one measures
+         * from its own start, which is the neighbour's END when the two rooms
+         * wind opposite ways round their shared wall — so carry the opening
+         * across as the stretch of THIS edge it covers. */
+        if (!oe.diagonal && !edge.diagonal) out.push(op);
+        else {
+          const at = num(op.at, oe.lo), w = num(op.w, 2.5);
+          const t0 = paramOn(edge, pointOn(oe, at)), t1 = paramOn(edge, pointOn(oe, at + w));
+          out.push(Object.assign({}, op, { at: Math.min(t0, t1), w: Math.abs(t1 - t0) }));
+        }
+      }
+    }
+    return out;
+  }
+
+  /* Every wall opening on the floor with the room it is filed under and the
+   * edge it sits on — once per build, rather than once per edge asked about. */
+  function placedOpenings(floor) {
+    let list = GEO ? GEO.openings.get(floor) : null;
+    if (list) return list;
+    list = [];
     for (const op of floor.openings || []) {
       if (op.overhead) continue;
       const owner = (floor.rooms || []).find((r) => r.id === op.room);
       if (!owner) continue;
       const oe = openingEdgeOf(owner, op);
       if (!oe) continue;
-      if (owner.id === room.id) { if (oe.index === edge.index) out.push(op); }
-      else if (edgesCoincide(oe, edge)) out.push(op);
+      list.push({ op, owner, oe });
     }
-    return out;
+    if (GEO) GEO.openings.set(floor, list);
+    return list;
+  }
+
+  /* The axis-aligned edges of OTHER rooms lying along this one, in floor
+   * order. Depends only on geometry, so a build works it out once per edge. */
+  function coincidentEdges(edge, room, floor) {
+    const memo = GEO ? GEO.along.get(edge) : null;
+    if (memo && memo.room === room && memo.floor === floor) return memo.list;
+    const list = [];
+    for (const other of floor.rooms || []) {
+      if (other === room) continue;
+      for (const candidate of roomEdges(other)) {
+        if (candidate.diagonal || !edgesCoincide(edge, candidate)) continue;
+        list.push(candidate);
+      }
+    }
+    if (GEO) GEO.along.set(edge, { room, floor, list });
+    return list;
   }
 
   /* Cut an edge into runs. Overrides set a boundary type over a sub-range;
    * openings remove a range entirely (they are drawn by the opening layer). */
   function edgeRuns(edge, room, floor, defaults, exteriorAt) {
+    const runs = [];
+    for (const { from, to, ov } of edgeSpans(edge, room, floor)) {
+      const probe = { from, to };
+      const exterior = typeof exteriorAt === 'function' ? !!exteriorAt(probe) : !!exteriorAt;
+      runs.push({ from, to, exterior, explicit: !!ov,
+        type: (ov && ov.type) || (exterior ? defaults.exterior : defaults.interior),
+        props: (ov && ov.props) || null });
+    }
+    return runs;
+  }
+
+  /* The geometric half of `edgeRuns`: where the edge is cut, which stretches
+   * are holes, and which override covers each of the rest. None of it depends
+   * on the caller's idea of "exterior", so a build works it out once per edge
+   * however many of its passes ask. */
+  function edgeSpans(edge, room, floor) {
+    const memo = GEO ? GEO.spans.get(edge) : null;
+    if (memo && memo.room === room && memo.floor === floor) return memo.spans;
+    const spans = edgeSpansOf(edge, room, floor);
+    if (GEO) GEO.spans.set(edge, { room, floor, spans });
+    return spans;
+  }
+
+  function edgeSpansOf(edge, room, floor) {
     const marks = [{ at: edge.lo }, { at: edge.hi }];
     const overrides = (floor.boundaries || []).filter((b) =>
       b.room === room.id && (b.wall === edge.wall || b.edge === edge.index || b.edge === edge.src));
@@ -474,30 +684,22 @@
      * geometry cuts: the shared stretch stays centred, while the exposed
      * stretches on either side fill inward. Without these marks one probe at
      * the whole edge's midpoint decided all three stretches together. */
-    if (!edge.diagonal) for (const other of floor.rooms || []) {
-      if (other === room) continue;
-      for (const candidate of roomEdges(other)) {
-        if (candidate.diagonal || !edgesCoincide(edge, candidate)) continue;
-        marks.push({ at: Math.max(edge.lo, candidate.lo) });
-        marks.push({ at: Math.min(edge.hi, candidate.hi) });
-      }
+    if (!edge.diagonal) for (const candidate of coincidentEdges(edge, room, floor)) {
+      marks.push({ at: Math.max(edge.lo, candidate.lo) });
+      marks.push({ at: Math.min(edge.hi, candidate.hi) });
     }
     const cuts = [...new Set(marks.map((m) => Math.round(m.at * 10000) / 10000))].sort((a, b) => a - b);
 
-    const runs = [];
+    const spans = [];
     for (let i = 0; i < cuts.length - 1; i++) {
       const from = cuts[i], to = cuts[i + 1];
       if (to - from < 1e-4) continue;
       const mid = (from + to) / 2;
       if (holes.some((o) => mid > num(o.at, 0) && mid < num(o.at, 0) + num(o.w, 2.5))) continue;
       const ov = overrides.find((o) => mid >= num(o.from, edge.lo) && mid <= num(o.to, edge.hi));
-      const probe = { from, to };
-      const exterior = typeof exteriorAt === 'function' ? !!exteriorAt(probe) : !!exteriorAt;
-      runs.push({ from, to, exterior, explicit: !!ov,
-        type: (ov && ov.type) || (exterior ? defaults.exterior : defaults.interior),
-        props: (ov && ov.props) || null });
+      spans.push({ from, to, ov });
     }
-    return runs;
+    return spans;
   }
 
   /* Light times material: what a lamp's colour becomes after crossing a tinted
@@ -520,6 +722,36 @@
     if (!a) return light;
     if (!b) return light;
     return `rgb(${a.map((v, i) => Math.round((v * b[i]) / 255)).join(',')})`;
+  }
+
+  /* Any colour the scene writes — '#rgb', '#rrggbb', 'rgb()', 'rgba()',
+   * 'hsl()' — as '#rrggbb', for `scene.light`, whose canvas reads hex. A
+   * colour it cannot read is left as it is. */
+  function hexColour(c) {
+    if (typeof c !== 'string') return c;
+    /* Always opaque: a colour's own alpha is folded into its strength or
+     * opacity by the caller (alphaOf), never left in the colour. */
+    const t = c.trim();
+    let m = /^#([0-9a-f]{6})(?:[0-9a-f]{2})?$/i.exec(t);
+    if (m) return '#' + m[1].toLowerCase();
+    m = /^#([0-9a-f]{3})[0-9a-f]?$/i.exec(t);
+    if (m) return '#' + m[1].split('').map((x) => x + x).join('').toLowerCase();
+    m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/i.exec(t);
+    const rgb = m ? [+m[1], +m[2], +m[3]] : Light().parseColour(t.replace(/^hsla\(/i, 'hsl('));
+    if (!rgb) return c;
+    return '#' + rgb.map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
+  }
+
+  /* A colour's own alpha: rgba()/hsla()'s fourth number, '#rrggbbaa', else 1. */
+  function alphaOf(c) {
+    if (typeof c !== 'string') return 1;
+    const t = c.trim();
+    let m = /^(?:rgba|hsla)\([^,]+,[^,]+,[^,]+,\s*([\d.]+)(%?)\s*\)$/i.exec(t);
+    if (m) return clamp(m[2] ? +m[1] / 100 : +m[1], 0, 1);
+    m = /^#[0-9a-f]{6}([0-9a-f]{2})$/i.exec(t);
+    if (m) return parseInt(m[1], 16) / 255;
+    m = /^#[0-9a-f]{3}([0-9a-f])$/i.exec(t);
+    return m ? parseInt(m[1] + m[1], 16) / 255 : 1;
   }
 
   /* How a pool of lamp light falls off from its centre.
@@ -609,205 +841,862 @@
     return out;
   }
 
-  /* Which boundary nodes are a plain wall's own outline. A WeakSet rather than
-   * a flag on the node, because a node is serialised as it stands and an extra
-   * key would change the bytes of every wall on every plan — including the
-   * ones with no finish anywhere, which are pinned not to change. */
-  const UNDER_FINISH = new WeakSet();
+  /* ------------------------------------------------------------- the walls ---
+   *
+   * A wall is not an object in a plan; it is where rooms' edges are. Each room
+   * says what its own edges are made of (`edgeRuns`), and two rooms that share
+   * a wall each say it. Drawn as each room said it, a shared wall was drawn
+   * twice — heavier than an outside wall, doubled where it was glass, and both
+   * at once where the two rooms disagreed — and each run was its own
+   * rectangle, so outside corners were notched, T-junctions seamed and a curve
+   * was a row of wedges with gaps between them.
+   *
+   * So a build works the walls out once, as walls:
+   *
+   *   1. every room's runs, exactly as before, with what each one wants to be;
+   *   2. edges along one line (within WALL_TOL) are one wall, and each stretch
+   *      of it is drawn by ONE run: an explicitly set type over a default, a
+   *      default exterior wall over a default partition, otherwise the room
+   *      listed first. Two explicit settings that disagree are reported as a
+   *      `wall-conflict` warning, because one of them is no longer drawn;
+   *   3. a wall is split where another wall's end meets its side, and straight
+   *      continuations of one wall are joined back into one piece;
+   *   4. at every node the ends are fitted together: a mitre at a corner, a
+   *      flat butt where a wall runs straight through, a stem trimmed to the
+   *      face of the wall it meets, and the middle of a Y filled;
+   *   5. each paint is ONE path and each kind of line ONE path, however many
+   *      walls use it — a house's walls are a handful of nodes, not hundreds.
+   *
+   * Only DRAWING changes here. The runs the light models, the openings and the
+   * taps read (`edgeRuns`, `transmissiveRuns`) are computed exactly as before.
+   */
 
-  function boundaryNodes(run, edge, bDoc, theme, P, surface, isExterior, onPerimeter) {
-    const def = (bDoc.types || {})[run.type] || (bDoc.types || {}).wall_partition || {};
-    const r = Object.assign({}, def.render || {}, run.props || {});
-    if (r.style === 'none') return [];
-    const a = pointOn(edge, run.from), b = pointOn(edge, run.to);
-    let x1 = P.X(a[0]), y1 = P.Y(a[1]), x2 = P.X(b[0]), y2 = P.Y(b[1]);
-    const col = colour(r.color, theme, theme.wallThin);
-    const w = num(r.widthPx, 2);
-    const nodes = [];
-    let banded = false, inwardBand = false, finished = false;
+  /* Two ends this close to opposite (cosine of 0.5°) are one wall running
+   * straight through a node rather than a corner. */
+  const THROUGH_COS = Math.cos(0.5 * RAD);
 
-    /* The wall's own body.
-     *
-     * A wall on a plan is a band with a thickness, not a hairline, and every
-     * type already declares `thicknessFt`. `render.fill` paints that band —
-     * a token, a hex, or a hex with alpha for anything translucent. It goes
-     * down FIRST so the style's own strokes still read on top, and a type that
-     * sets no fill draws exactly as it always did. */
-    if (r.fill || (r.topFinish && def.encloses !== false)) {
-      banded = true;
-      const half = P.S(Math.max(0, num(r.thicknessFt, num(def.thicknessFt, 0.3)))) / 2;
-      const len = Math.hypot(x2 - x1, y2 - y1) || 1;
-      const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
-      const nx = -uy * half, ny = ux * half;
+  /* A stable text for a value, so that two rooms writing the same props in a
+   * different key order are not reported as disagreeing. */
+  function stableJson(v) {
+    if (v === null || v === undefined || typeof v !== 'object') return JSON.stringify(v === undefined ? null : v);
+    if (Array.isArray(v)) return `[${v.map(stableJson).join(',')}]`;
+    return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stableJson(v[k])}`).join(',')}}`;
+  }
+  const runKey = (run) => `${run.type}|${stableJson(run.props || null)}`;
 
-      /* A room edge is the OUTER face of an exterior wall. Centering a wide
-       * band on that line puts half the wall outside the building/site and is
-       * especially obvious at a perimeter corner. Interior/shared walls keep
-       * their centre-line convention; only a geometrically exterior run moves
-       * its whole thickness into the room. `edge.inward` follows polygon
-       * winding, so clockwise and reversed outlines agree. */
-      const insetX = isExterior && edge.inward ? edge.inward[0] * half : 0;
-      const insetY = isExterior && edge.inward ? edge.inward[1] * half : 0;
+  /* Which of two runs claiming the same stretch of wall draws it. */
+  function wallPrecedence(a, b) {
+    return (b.run.explicit - a.run.explicit) || (b.run.exterior - a.run.exterior) || (a.rec.ri - b.rec.ri);
+  }
 
-      /* Mitre the corners.
-       *
-       * The band is half a thickness wide either side of the wall line, but it
-       * used to stop dead ON the corner point — so where two thick walls meet,
-       * neither covered the little square outside their intersection and every
-       * corner of the plan had a notch bitten out of it. At 0.75 ft and a
-       * normal zoom that is a visibly ragged outline.
-       *
-       * Running each band half a thickness PAST a corner makes the two overlap
-       * and fills it, which is what a square linecap does for the hairline
-       * stroke below and why that one never looked wrong.
-       *
-       * Only at real corners. A run also ends wherever a door interrupts it or
-       * a sub-range boundary starts, and extending there would push wall into
-       * the doorway it is supposed to stop at. `edge.lo`/`edge.hi` are the
-       * edge's own ends, so a run touching them is at a corner and anything
-       * else is a join with something on the same wall. */
-      /* Two inward exterior bands already overlap inside their corner. The old
-       * tangent extension is still needed for centred interior walls, but on a
-       * perimeter it is the second way the band can escape the footprint. */
-      /* ...and never past the floor's own outline. A partition that runs out
-       * to the building's edge meets the exterior wall there, whose band fills
-       * INWARD from that edge — so half a thickness past the corner is a stub
-       * of partition standing proud of the building's face. */
-      const lastLo = !!(onPerimeter && onPerimeter(a)), lastHi = !!(onPerimeter && onPerimeter(b));
-      const atLo = !isExterior && !lastLo && Math.abs(run.from - edge.lo) < 1e-6 ? half : 0;
-      const atHi = !isExterior && !lastHi && Math.abs(run.to - edge.hi) < 1e-6 ? half : 0;
-      const ax = x1 + insetX - ux * atLo, ay = y1 + insetY - uy * atLo;
-      const bx = x2 + insetX + ux * atHi, by = y2 + insetY + uy * atHi;
-      nodes.push({
-        tag: 'path',
-        attrs: {
-          d: `M ${ax - nx} ${ay - ny} L ${bx - nx} ${by - ny} L ${bx + nx} ${by + ny} L ${ax + nx} ${ay + ny} Z`,
-          fill: colour(r.fill, theme, theme.wallThin),
-          'fill-opacity': r.fillOpacity === undefined ? null : num(r.fillOpacity, 1),
-          stroke: 'none',
-        },
+  /* 1. What every room says about each of its edges: the runs it would draw,
+   * and the stretches its openings (and its neighbours' openings on the wall
+   * they share) cut out. The decisions are the ones each room always made —
+   * which runs are seams inside one logical room, which fill inward. */
+  function wallRecords(floor, defaults, exteriorAt) {
+    const out = [];
+    (floor.rooms || []).forEach((room, ri) => {
+      for (const edge of roomEdges(room)) {
+        if (vlen(vsub(edge.b, edge.a)) < 1e-6) continue;
+        const rec = { room, ri, edge, holes: [], cands: [] };
+        for (const o of openingsOnEdge(floor, room, edge)) {
+          const from = clamp(num(o.at, edge.lo), edge.lo, edge.hi);
+          const to = clamp(num(o.at, edge.lo) + num(o.w, 2.5), edge.lo, edge.hi);
+          if (to - from > 1e-4) rec.holes.push([from, to]);
+        }
+        for (const run of edgeRuns(edge, room, floor, defaults, (c) => exteriorAt(edge, c))) {
+          const beyond = roomBeyondEdge(floor, edge, run);
+          /* A seam between two rects of the SAME logical room is not a wall.
+           * Decided per run: another part may meet only the middle of a longer
+           * edge, leaving real exterior wall on either side. Skipped for a
+           * curve segment, whose flattened normal is not the bowed wall's. */
+          if (!edge.diagonal && beyond && beyond !== room
+            && primaryRoom(floor, beyond) === primaryRoom(floor, room)) continue;
+          /* `run.exterior` classifies GEOMETRY so an unset edge can choose its
+           * default type. It cannot overrule an explicit choice: a wall
+           * somebody set on an edge with nothing beyond it is that room's own,
+           * and the edge is its outer face whatever it is made of. A wall
+           * genuinely shared with another indoor room keeps the centre line. */
+          const fillInward = run.exterior
+            || (run.explicit && !beyond)
+            || (run.type === defaults.exterior && !(beyond && !beyond.outdoor));
+          rec.cands.push({ rec, run, fillInward });
+        }
+        out.push(rec);
+      }
+    });
+    return out;
+  }
+
+  /* 2a. Which edges are one wall: different rooms, one line, a real overlap. */
+  function collinearGroups(recs) {
+    const parent = recs.map((_, i) => i);
+    const find = (i) => { while (parent[i] !== i) { parent[i] = parent[parent[i]]; i = parent[i]; } return i; };
+    const box = recs.map(({ edge: e }) => [Math.min(e.a[0], e.b[0]) - WALL_TOL, Math.min(e.a[1], e.b[1]) - WALL_TOL,
+      Math.max(e.a[0], e.b[0]) + WALL_TOL, Math.max(e.a[1], e.b[1]) + WALL_TOL]);
+    for (let i = 0; i < recs.length; i++) {
+      const A = box[i];
+      for (let j = i + 1; j < recs.length; j++) {
+        const B = box[j];
+        if (A[0] > B[2] || B[0] > A[2] || A[1] > B[3] || B[1] > A[3]) continue;
+        if (recs[i].room === recs[j].room || !edgesCoincide(recs[i].edge, recs[j].edge)) continue;
+        parent[find(j)] = find(i);
+      }
+    }
+    const groups = new Map();
+    recs.forEach((r, i) => {
+      const k = find(i);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(r);
+    });
+    return [...groups.values()];
+  }
+
+  /* 2b. One wall's stretches and who draws each. Every boundary any of its
+   * edges has — an end, a hole, a change of run — is a cut; cuts closer than
+   * WALL_TOL are one cut, so a room a hair off its neighbour does not leave a
+   * hair of wall. A stretch inside ANY of the edges' holes is a hole: the
+   * doorway is physical and belongs to both sides. */
+  function resolveWallGroup(group, stretches, conflicts) {
+    if (group.length === 1) {
+      for (const cand of group[0].cands) {
+        stretches.push({ cand, t0: cand.run.from, t1: cand.run.to, sides: group, conflict: null });
+      }
+      return;
+    }
+    const ref = group[0].edge;
+    const O = ref.a, u = vunit(vsub(ref.b, ref.a));
+    /* Where a point of an edge falls along the reference line. A straight
+     * edge's measure already IS a plan coordinate along the line. */
+    const along = (edge, t) => {
+      if (!edge.diagonal && !ref.diagonal) return edge.horizontal ? (t - O[0]) * u[0] : (t - O[1]) * u[1];
+      const q = pointOn(edge, t);
+      return (q[0] - O[0]) * u[0] + (q[1] - O[1]) * u[1];
+    };
+    const range = (edge, t0, t1) => {
+      const a = along(edge, t0), b = along(edge, t1);
+      return a <= b ? [a, b] : [b, a];
+    };
+    const raw = [];
+    const items = group.map((rec) => {
+      const e = rec.edge;
+      const it = { rec, r: range(e, e.lo, e.hi), h: rec.holes.map((h) => range(e, h[0], h[1])),
+        c: rec.cands.map((cand) => ({ cand, r: range(e, cand.run.from, cand.run.to) })) };
+      raw.push(...it.r);
+      for (const h of it.h) raw.push(...h);
+      for (const x of it.c) raw.push(...x.r);
+      return it;
+    });
+    raw.sort((a, b) => a - b);
+    const cuts = [];
+    for (const v of raw) if (!cuts.length || v - cuts[cuts.length - 1] > WALL_TOL) cuts.push(v);
+    const snap = (v) => {
+      let lo = 0, hi = cuts.length - 1;
+      while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (cuts[mid] <= v + 1e-9) lo = mid; else hi = mid - 1; }
+      return cuts[lo];
+    };
+    const sn = (r) => [snap(r[0]), snap(r[1])];
+    for (const it of items) { it.r = sn(it.r); it.h = it.h.map(sn); for (const x of it.c) x.r = sn(x.r); }
+
+    let cur = null;
+    for (let k = 0; k + 1 < cuts.length; k++) {
+      const s0 = cuts[k], s1 = cuts[k + 1], m = (s0 + s1) / 2;
+      const inside = (r) => r[0] < m && m < r[1];
+      const covering = items.filter((it) => inside(it.r));
+      let win = null, conflict = null;
+      if (covering.length && !covering.some((it) => it.h.some(inside))) {
+        const cands = [];
+        for (const it of covering) for (const x of it.c) if (inside(x.r)) cands.push(x.cand);
+        if (cands.length) {
+          cands.sort(wallPrecedence);
+          win = cands[0];
+          if (cands.length > 1 && cands[1].run.explicit) {
+            const explicit = cands.filter((c) => c.run.explicit);
+            if (new Set(explicit.map((c) => runKey(c.run))).size > 1) conflict = explicit;
+          }
+        }
+      }
+      if (!win) { cur = null; continue; }
+      const sides = covering.map((it) => it.rec);
+      if (cur && cur.cand === win && cur.s1 === s0 && !!cur.conflict === !!conflict
+        && cur.sides.length === sides.length && cur.sides.every((r, i) => r === sides[i])) {
+        cur.s1 = s1;
+        continue;
+      }
+      cur = { cand: win, s0, s1, sides, conflict };
+      stretches.push(cur);
+      if (conflict) conflicts.push(cur);
+    }
+    for (const st of stretches) {
+      if (st.t0 !== undefined) continue;
+      const e = st.cand.rec.edge;
+      const a = paramOn(e, vadd(O, vmul(u, st.s0))), b = paramOn(e, vadd(O, vmul(u, st.s1)));
+      st.t0 = Math.min(a, b); st.t1 = Math.max(a, b);
+    }
+  }
+
+  /* 2c. A stretch as a straight piece of wall with a body. The band is the
+   * wall's thickness either side of its line: centred on a shared or interior
+   * wall, wholly inside the room for an exterior one — the room edge is the
+   * OUTER face of an exterior wall, and centring it put half the wall outside
+   * the building. `edge.inward` follows the polygon's winding, so a reversed
+   * outline cannot flip it. */
+  function wallPieces(stretches, bDoc) {
+    const types = bDoc.types || {};
+    const out = [];
+    for (const st of stretches) {
+      const { rec, run, fillInward } = st.cand;
+      const edge = rec.edge;
+      const def = types[run.type] || types.wall_partition || {};
+      const r = Object.assign({}, def.render || {}, run.props || {});
+      if (r.style === 'none') continue;
+      const A = pointOn(edge, st.t0), B = pointOn(edge, st.t1);
+      const len = vlen(vsub(B, A));
+      /* Shorter than the tolerance is a slip, not a wall — the closing edge
+       * of a room whose last corner is a hair off its first. Its two ends
+       * fall in one node, so the walls either side still meet. */
+      if (len <= WALL_TOL) continue;
+      const u = [(B[0] - A[0]) / len, (B[1] - A[1]) / len], n = [-u[1], u[0]];
+      /* A wall on a plan is a band with a thickness, not a hairline, and every
+       * type declares `thicknessFt`. `render.fill` paints that band; a type
+       * that sets no fill draws only its lines, exactly as it always did. */
+      const wantsBand = !!(r.fill || (r.topFinish && def.encloses !== false));
+      const T = wantsBand ? Math.max(0, num(r.thicknessFt, num(def.thicknessFt, 0.3))) : 0;
+      const banded = T > 0;
+      const band = !banded ? [0, 0]
+        : fillInward && edge.inward ? (vdot(edge.inward, n) > 0 ? [0, T] : [-T, 0])
+          : [-T / 2, T / 2];
+      out.push({
+        A, B, u, n, len, band, T, banded, def, r, type: run.type, explicit: !!run.explicit,
+        owner: rec.room.id, sides: st.sides.slice(),
+        finished: banded && !!r.topFinish && def.encloses !== false,
+        key: runKey(run),
       });
-      if (surface && r.topFinish && def.encloses !== false) {
-        finished = true;
-        const xs = [ax-nx, bx-nx, bx+nx, ax+nx], ys = [ay-ny, by-ny, by+ny, ay+ny];
-        surface(r, nodes[0].attrs.d, {
-          x0: (Math.min(...xs)-P.X(0))/P.S(1), y0: (Math.min(...ys)-P.Y(0))/P.S(1),
-          x1: (Math.max(...xs)-P.X(0))/P.S(1), y1: (Math.max(...ys)-P.Y(0))/P.S(1),
-        });
-      }
-      /* The style's own strokes follow the band they decorate. They used to
-       * stay on the room edge — the band's OUTER face once it fills inward —
-       * so a 5 px outline hung half outside the wall, and a parapet's double
-       * rule sat on its outside edge rather than along its top. */
-      if (isExterior && edge.inward && (insetX || insetY)) {
-        inwardBand = true;
-        x1 += insetX; y1 += insetY; x2 += insetX; y2 += insetY;
+    }
+    return out;
+  }
+
+  /* 3a. Where one wall's end lands on the side of another, the other is cut
+   * there, so the two meet at a node and the join can be fitted. Rooms
+   * usually cut their own edges at a neighbour's corner; this catches the
+   * wall that did not. */
+  function splitAtTees(pieces) {
+    for (const p of pieces) {
+      p.box = [Math.min(p.A[0], p.B[0]) - WALL_TOL, Math.min(p.A[1], p.B[1]) - WALL_TOL,
+        Math.max(p.A[0], p.B[0]) + WALL_TOL, Math.max(p.A[1], p.B[1]) + WALL_TOL];
+    }
+    /* Pieces by the 8 ft cells their boxes touch, so an end is only tested
+     * against walls near it. */
+    const SIZE = 8, grid = new Map();
+    for (const p of pieces) {
+      for (let gx = Math.floor(p.box[0] / SIZE); gx <= Math.floor(p.box[2] / SIZE); gx++) {
+        for (let gy = Math.floor(p.box[1] / SIZE); gy <= Math.floor(p.box[3] / SIZE); gy++) {
+          const k = gx * 65536 + gy;
+          if (!grid.has(k)) grid.set(k, []);
+          grid.get(k).push(p);
+        }
       }
     }
-    /* A wall with a finished top is DRAWN by its finish. The outline strokes
-     * are the plain wall's way of reading as a wall, and painted over granite
-     * they left a band of the old wall colour along its face — reported as the
-     * compound wall's material not covering the wall. Railings and the other
-     * patterned styles are the object itself, not an outline, and still draw. */
-    if (finished && (!r.style || r.style === 'solid' || r.style === 'double')) return nodes;
-    switch (r.style) {
-      case 'solid':
-        /* Butt ends on an inward band: a square cap reaches half a stroke past
-         * the corner, which is outside the perpendicular wall's outer face. */
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': w,
-          'stroke-linecap': inwardBand || (onPerimeter && (onPerimeter(a) || onPerimeter(b))) ? 'butt' : 'square' } });
-        break;
-      case 'dashed':
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': w, 'stroke-dasharray': r.dash || '6 4' } });
-        break;
-      case 'dotted':
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': w, 'stroke-dasharray': r.dash || '2 2' } });
-        break;
-      case 'double': {
-        const g = num(r.gapPx, 2.5) / 2;
-        const nx = edge.horizontal ? 0 : 1, ny = edge.horizontal ? 1 : 0;
-        nodes.push({ tag: 'line', attrs: { x1: x1 - nx * g, y1: y1 - ny * g, x2: x2 - nx * g, y2: y2 - ny * g, stroke: col, 'stroke-width': w } });
-        nodes.push({ tag: 'line', attrs: { x1: x1 + nx * g, y1: y1 + ny * g, x2: x2 + nx * g, y2: y2 + ny * g, stroke: col, 'stroke-width': w } });
-        break;
-      }
-      case 'glass': {
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': w, opacity: 0.75 } });
-        const pitch = P.S(num(r.postEveryFt, 4));
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
-        const nx = -uy, ny = ux;
-        for (let d = 0; d <= len + 0.001; d += pitch) {
-          const px = x1 + ux * d, py = y1 + uy * d;
-          nodes.push({ tag: 'line', attrs: { x1: px - nx * 2.6, y1: py - ny * 2.6, x2: px + nx * 2.6, y2: py + ny * 2.6, stroke: col, 'stroke-width': 1.6 } });
+    const at = new Map();
+    for (const p of pieces) {
+      for (const E of [p.A, p.B]) {
+        for (const q of grid.get(Math.floor(E[0] / SIZE) * 65536 + Math.floor(E[1] / SIZE)) || []) {
+          if (q === p || E[0] < q.box[0] || E[0] > q.box[2] || E[1] < q.box[1] || E[1] > q.box[3]) continue;
+          if (Math.abs(vcross(q.u, p.u)) < PARALLEL_SIN) continue;
+          const s = vdot(vsub(E, q.A), q.u);
+          if (s <= WALL_TOL || s >= q.len - WALL_TOL) continue;
+          if (Math.abs(vcross(q.u, vsub(E, q.A))) > WALL_TOL) continue;
+          if (!at.has(q)) at.set(q, []);
+          at.get(q).push(s);
         }
-        break;
       }
-      case 'bars': {
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
-        const nx = -uy, ny = ux;
-        if (r.rail !== false) {
-          nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': Math.max(1, w * 0.6), opacity: 0.9 } });
-        }
-        const pitch = Math.max(3, P.S(num(r.pitchFt, 0.45)));
-        for (let d = 0; d <= len + 0.001; d += pitch) {
-          const px = x1 + ux * d, py = y1 + uy * d;
-          nodes.push({ tag: 'line', attrs: { x1: px - nx * 2.4, y1: py - ny * 2.4, x2: px + nx * 2.4, y2: py + ny * 2.4, stroke: col, 'stroke-width': 1.2 } });
-        }
-        break;
-      }
-      /* Turned balusters — a cast stone or concrete balustrade. `bars` draws a
-       * tick per member, which is right for a rod and wrong for a baluster:
-       * these are fat enough to read as their own footprint on a plan, which
-       * is exactly what distinguishes the two at a glance. */
-      case 'balusters': {
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': Math.max(1, w * 0.5), opacity: 0.9 } });
-        const pitch = Math.max(4, P.S(num(r.pitchFt, 0.6)));
-        const rad = Math.max(1.4, num(r.radiusPx, 2.2));
-        for (let d = 0; d <= len + 0.001; d += pitch) {
-          nodes.push({ tag: 'circle', attrs: { cx: x1 + ux * d, cy: y1 + uy * d, r: rad, fill: col, stroke: 'none' } });
-        }
-        break;
-      }
-      case 'hatchAngle': {
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
-        const ang = num(r.angleDeg, 35) * RAD;
-        const hx = Math.cos(ang) * 4, hy = Math.sin(ang) * 4;
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': 1.1, opacity: 0.8 } });
-        const pitch = Math.max(3, P.S(num(r.pitchFt, 0.4)));
-        for (let d = 0; d <= len + 0.001; d += pitch) {
-          const px = x1 + ux * d, py = y1 + uy * d;
-          nodes.push({ tag: 'line', attrs: { x1: px - hx, y1: py - hy, x2: px + hx, y2: py + hy, stroke: col, 'stroke-width': 1 } });
-        }
-        break;
-      }
-      case 'scallop': {
-        const len = Math.hypot(x2 - x1, y2 - y1);
-        const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
-        const nx = -uy, ny = ux;
-        const step = 8;
-        let d = `M ${x1} ${y1}`;
-        for (let s = step; s <= len + 0.001; s += step) {
-          const px = x1 + ux * s, py = y1 + uy * s;
-          d += ` Q ${px - ux * step / 2 + nx * 4} ${py - uy * step / 2 + ny * 4} ${px} ${py}`;
-        }
-        nodes.push({ tag: 'path', attrs: { d, fill: 'none', stroke: colour(r.accent, theme, col), 'stroke-width': num(r.widthPx, 3), opacity: 0.85 } });
-        break;
-      }
-      default:
-        nodes.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: col, 'stroke-width': w } });
     }
-    /* A plain wall's outline belongs to its own body, so it is layered with
-     * the bodies — beneath any finished wall top. Laid over everything, the
-     * outline of a plain side wall ran straight across the granite block at
-     * the corner where it met a finished one. */
-    if (banded && (!r.style || r.style === 'solid' || r.style === 'double')) {
-      for (let i = 1; i < nodes.length; i++) UNDER_FINISH.add(nodes[i]);
+    if (!at.size) return pieces;
+    const out = [];
+    for (const q of pieces) {
+      const cuts = at.get(q);
+      if (!cuts) { out.push(q); continue; }
+      cuts.sort((a, b) => a - b);
+      let prev = 0, start = q.A;
+      for (const s of cuts) {
+        if (s - prev <= WALL_TOL) continue;
+        const end = vadd(q.A, vmul(q.u, s));
+        out.push(Object.assign({}, q, { A: start, B: end, len: s - prev }));
+        start = end; prev = s;
+      }
+      out.push(Object.assign({}, q, { A: start, B: q.B, len: q.len - prev }));
+    }
+    return out;
+  }
+
+  /* 3b. Ends within WALL_TOL of each other meet at one node. */
+  function wallNodesOf(pieces) {
+    const grid = new Map(), nodes = [];
+    const cell = (gx, gy) => gx * 65536 + gy;
+    const find = (pt) => {
+      const gx = Math.floor(pt[0]), gy = Math.floor(pt[1]);
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          const list = grid.get(cell(gx + i, gy + j));
+          if (list) for (const nd of list) if (Math.hypot(nd.X[0] - pt[0], nd.X[1] - pt[1]) <= WALL_TOL) return nd;
+        }
+      }
+      const nd = { X: pt, ends: [] };
+      nodes.push(nd);
+      const k = cell(gx, gy);
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(nd);
+      return nd;
+    };
+    for (const p of pieces) {
+      p.nA = find(p.A); p.nA.ends.push({ piece: p, atStart: true });
+      p.nB = find(p.B); p.nB.ends.push({ piece: p, atStart: false });
     }
     return nodes;
+  }
+
+  /* 3c. Two pieces of the same wall meeting end to end, straight on, with
+   * nothing else at the node, are one piece: one stretch of band, one run of
+   * line, and nothing for a seam to show at. */
+  function mergeStraight(nodes) {
+    for (const nd of nodes) {
+      if (nd.ends.length !== 2) continue;
+      const [e1, e2] = nd.ends, p = e1.piece, q = e2.piece;
+      if (p === q || p.key !== q.key) continue;
+      const d1 = e1.atStart ? p.u : vmul(p.u, -1), d2 = e2.atStart ? q.u : vmul(q.u, -1);
+      if (vdot(d1, d2) > -THROUGH_COS) continue;
+      const qb = vdot(p.n, q.n) > 0 ? q.band : [-q.band[1], -q.band[0]];
+      if (Math.abs(qb[0] - p.band[0]) > 1e-9 || Math.abs(qb[1] - p.band[1]) > 1e-9) continue;
+      const farNode = e2.atStart ? q.nB : q.nA;
+      const farEnd = farNode.ends.find((e) => e.piece === q && e.atStart !== e2.atStart);
+      const far = e2.atStart ? q.B : q.A;
+      if (e1.atStart) { p.A = far; p.nA = farNode; farEnd.atStart = true; }
+      else { p.B = far; p.nB = farNode; farEnd.atStart = false; }
+      farEnd.piece = p;
+      p.len = vlen(vsub(p.B, p.A));
+      p.u = vunit(vsub(p.B, p.A)); p.n = [-p.u[1], p.u[0]];
+      for (const s of q.sides) if (!p.sides.includes(s)) p.sides.push(s);
+      q.dead = true;
+      nd.ends = [];
+    }
+  }
+
+  function lineHit(P1, d1, P2, d2) {
+    const den = vcross(d1, d2);
+    if (Math.abs(den) < 1e-9) return null;
+    return vadd(P1, vmul(d1, vcross(vsub(P2, P1), d2) / den));
+  }
+
+  /* Where a ray from O along d crosses the segment s0–s1, as a distance. */
+  function rayHit(O, d, s0, s1) {
+    const e = vsub(s1, s0), den = vcross(d, e);
+    if (Math.abs(den) < 1e-12) return null;
+    const w = vsub(s0, O);
+    const t = vcross(w, e) / den, k = vcross(w, d) / den;
+    return k >= -1e-9 && k <= 1 + 1e-9 && t >= -1e-9 ? t : null;
+  }
+
+  /* 4. Fit the ends at one node together.
+   *
+   * Each end has its band either side of its line, and a cap: two points,
+   * `m` on the band's one side and `p` on the other. Walls with a body are
+   * fitted first, among themselves, going round the node in angle order:
+   *
+   *   - a wall running straight through (two ends dead opposite) is butted
+   *     square at the node, so it reads as one wall, and anything meeting its
+   *     side is a stem;
+   *   - between two neighbouring ends, the first's side and the second's side
+   *     are intersected: at a corner that is the mitre, on a stem it is where
+   *     the stem meets the through wall's face;
+   *   - an intersection that runs away (a very sharp angle) falls back to a
+   *     square end, and the gap in the middle is filled;
+   *   - with no wall running through and three or more ends — a Y — the
+   *     middle the caps leave is filled with the heaviest wall's paint.
+   *
+   * Then the walls without a body (railings, thresholds, glass lines) are
+   * trimmed back to the face of any banded wall at the node, so a railing
+   * stops at the wall it meets instead of being drawn across it. */
+  function joinWallNode(nd, hubs, onPerimeter) {
+    const all = nd.ends.map((e) => {
+      const p = e.piece;
+      const d = e.atStart ? p.u : [-p.u[0], -p.u[1]];
+      const [lo, hi] = e.atStart ? p.band : [-p.band[1], -p.band[0]];
+      return { e, piece: p, d, q: [-d[1], d[0]], lo, hi, X: e.atStart ? p.A : p.B, len: p.len, ang: Math.atan2(d[1], d[0]) };
+    });
+    const ends = all.filter((x) => x.piece.banded).sort((a, b) => a.ang - b.ang);
+    const k = ends.length;
+    const square = (x) => { x.m = vadd(x.X, vmul(x.q, x.lo)); x.p = vadd(x.X, vmul(x.q, x.hi)); };
+    if (k === 1) {
+      const x = ends[0];
+      square(x);
+      /* A band meeting only something with no body — a railing, a threshold —
+       * is run on half its thickness past the node, as a capped line would
+       * be, so the corner is not bitten out. Never past the floor's edge,
+       * where it would stand proud of the building. */
+      if (all.length > 1 && x.lo < 0 && x.hi > 0 && !onPerimeter(nd.X)) {
+        const ext = vmul(x.d, -(x.hi - x.lo) / 2);
+        x.m = vadd(x.m, ext); x.p = vadd(x.p, ext);
+      }
+    } else if (k > 1) {
+      for (let i = 0; i < k; i++) {
+        for (let j = i + 1; j < k; j++) {
+          if (ends[i].pair || ends[j].pair) continue;
+          if (vdot(ends[i].d, ends[j].d) < -THROUGH_COS) { ends[i].pair = ends[j]; ends[j].pair = ends[i]; }
+        }
+      }
+      for (const x of ends) if (x.pair) square(x);
+      let bevel = false;
+      for (let i = 0; i < k; i++) {
+        const a = ends[i], b = ends[(i + 1) % k];
+        if (a.pair && b.pair) continue;
+        const P1 = vadd(a.X, vmul(a.q, a.hi)), P2 = vadd(b.X, vmul(b.q, b.lo));
+        let Q = lineHit(P1, a.d, P2, b.d);
+        if (Q) {
+          const lim = 6 * Math.max(Math.abs(a.lo), Math.abs(a.hi), Math.abs(b.lo), Math.abs(b.hi)) + WALL_TOL;
+          if (vlen(vsub(Q, nd.X)) > lim) Q = null;
+          else if (!a.pair && vdot(vsub(Q, a.X), a.d) > a.len + WALL_TOL) Q = null;
+          else if (!b.pair && vdot(vsub(Q, b.X), b.d) > b.len + WALL_TOL) Q = null;
+        }
+        if (Q) { if (!a.pair) a.p = Q; if (!b.pair) b.m = Q; }
+        else { if (!a.pair) a.p = P1; if (!b.pair) b.m = P2; bevel = true; }
+      }
+      /* A stem between the two halves of a wall running through: its end
+       * follows the face of each half and the step between them, so where
+       * the through wall changes thickness at the stem there is no notch
+       * left on the thinner side. */
+      for (let i = 0; i < k; i++) {
+        const x = ends[i], a = ends[(i - 1 + k) % k], b = ends[(i + 1) % k];
+        if (!x.pair && a.pair && a.pair === b) x.mid = [a.p, b.m];
+      }
+      if (!ends.some((x) => x.pair) && (k > 2 || bevel)) {
+        const ring = [];
+        for (const x of ends) ring.push(x.m, x.p);
+        if (Math.abs(polygonArea(ring)) > 1e-6) {
+          const dom = ends.reduce((best, x) => (x.piece.T > best.piece.T ? x : best), ends[0]);
+          hubs.push({ pts: ring, piece: dom.piece });
+        }
+      }
+    }
+    for (const x of ends) x.piece[x.e.atStart ? 'capA' : 'capB'] = { m: x.m, p: x.p, mid: x.mid || null };
+    for (const x of all) {
+      if (x.piece.banded) continue;
+      let t = 0;
+      for (const b of ends) {
+        const quad = [b.m, b.p, vadd(b.p, vmul(b.d, b.len)), vadd(b.m, vmul(b.d, b.len))];
+        for (let i = 0; i < 4; i++) {
+          const hit = rayHit(x.X, x.d, quad[i], quad[(i + 1) % 4]);
+          if (hit !== null && hit > t && hit < x.len) t = hit;
+        }
+      }
+      const c = vadd(x.X, vmul(x.d, t));
+      x.piece[x.e.atStart ? 'capA' : 'capB'] = { m: c, p: c };
+    }
+    /* Whether a line ending here should square itself off: it meets other
+     * lines, and no wall with a body is here to cover the corner. */
+    for (const x of all) x.piece[x.e.atStart ? 'openA' : 'openB'] = all.length > 1 && !k;
+  }
+
+  /* Steps 1–4 for a floor: the pieces with their caps, the filled middles of
+   * any Y-junctions, the nodes, and the stretches two rooms disagreed about. */
+  function buildWalls(floor, defaults, exteriorAt, bDoc, onPerimeter) {
+    const recs = wallRecords(floor, defaults, exteriorAt);
+    const stretches = [], conflicts = [];
+    for (const group of collinearGroups(recs)) {
+      const mine = [];
+      resolveWallGroup(group, mine, conflicts);
+      stretches.push(...mine);
+    }
+    let pieces = splitAtTees(wallPieces(stretches, bDoc));
+    const nodes = wallNodesOf(pieces);
+    mergeStraight(nodes);
+    pieces = pieces.filter((p) => !p.dead);
+    const hubs = [];
+    for (const nd of nodes) if (nd.ends.length) joinWallNode(nd, hubs, onPerimeter);
+    return { pieces, hubs, nodes, conflicts };
+  }
+
+  /* Where the wall around a stretch of one room's edge has its face on that
+   * room's side, as an offset from the edge into the room.
+   *
+   * For the daylight code, which places light at an aperture and would rather
+   * start a sun patch where the wall ends than on the room's outline. Read
+   * from the walls as drawn (`scene.walls`), so a wall two rooms share
+   * answers with the one body that is actually there. A stretch covered by a
+   * wall answers with that wall; a hole (a door, a window) with the walls
+   * either side of it, the deeper one. Nothing there answers zero.
+   *
+   *   innerFt      edge → the wall's face inside this room, ft (>= 0)
+   *   thicknessFt  the wall's body thickness (0 for a line-only type)
+   *   align        'inward' (fills into this room), 'outward' (into the
+   *                room beyond), 'centred', or null when there is no body
+   *   type         the wall type it was read from, or null */
+  function wallFaceAt(walls, roomId, edge, from, to) {
+    const none = { innerFt: 0, thicknessFt: 0, align: null, type: null };
+    if (!walls || !edge || !edge.inward) return none;
+    const lo = Math.min(from, to), hi = Math.max(from, to);
+    let over = null, beside = null;
+    for (const w of walls) {
+      if (w.hub || !w.a || !w.sides.some((x) => x.room === roomId && x.edge === edge.index)) continue;
+      const t0 = paramOn(edge, w.a), t1 = paramOn(edge, w.b);
+      const a = Math.min(t0, t1), b = Math.max(t0, t1);
+      const s = vdot(w.normal, edge.inward) > 0 ? 1 : -1;
+      const inner = Math.max(0, w.band[0] * s, w.band[1] * s);
+      const face = { innerFt: inner, thicknessFt: w.thicknessFt,
+        align: !w.thicknessFt ? null : w.band[0] * w.band[1] < 0 ? 'centred' : inner > 0 ? 'inward' : 'outward',
+        type: w.type };
+      const shared = Math.min(b, hi) - Math.max(a, lo);
+      if (shared > WALL_TOL) { if (!over || shared > over.shared) over = Object.assign(face, { shared }); }
+      else if ((Math.abs(b - lo) <= WALL_TOL || Math.abs(a - hi) <= WALL_TOL) && (!beside || inner > beside.innerFt)) beside = face;
+    }
+    const pick = over || beside;
+    if (!pick) return none;
+    delete pick.shared;
+    return pick;
+  }
+
+  /* A warning per wall two rooms set differently, naming who wins. */
+  function wallConflictWarnings(conflicts) {
+    const seen = new Set(), out = [];
+    for (const st of conflicts) {
+      const rooms = [...new Set(st.conflict.map((c) => c.rec.room.id))];
+      const types = st.conflict.map((c) => `${c.rec.room.id}: ${c.run.type}`);
+      const e = st.cand.rec.edge;
+      const a = pointOn(e, st.t0), b = pointOn(e, st.t1);
+      const key = `${types.join(',')}|${a.join(',')}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        kind: 'wall-conflict', rooms, drawn: st.cand.run.type, owner: st.cand.rec.room.id,
+        from: a, to: b,
+        message: `rooms ${rooms.map((r) => `"${r}"`).join(' and ')} set different walls on the wall they share `
+          + `(${types.join('; ')}); drawing ${st.cand.run.type} from "${st.cand.rec.room.id}", the room listed first`,
+      });
+    }
+    return out;
+  }
+
+  /* Bend a polyline sideways by `off` pixels, keeping its corners mitred. */
+  function offsetPolyline(pts, off, closed) {
+    if (!off) return pts;
+    const n = pts.length, segs = [];
+    for (let i = 0; i < n - (closed ? 0 : 1); i++) {
+      const a = pts[i], b = pts[(i + 1) % n];
+      const d = vunit(vsub(b, a));
+      segs.push({ a, d, nrm: [-d[1], d[0]] });
+    }
+    if (!segs.length) return pts;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const prev = closed ? segs[(i - 1 + segs.length) % segs.length] : segs[i - 1];
+      const next = closed ? segs[i % segs.length] : segs[i];
+      if (!prev || !next) {
+        const s = prev || next;
+        out.push(vadd(pts[i], vmul(s.nrm, off)));
+        continue;
+      }
+      const Q = lineHit(vadd(prev.a, vmul(prev.nrm, off)), prev.d, vadd(next.a, vmul(next.nrm, off)), next.d);
+      out.push(Q && vlen(vsub(Q, pts[i])) < Math.abs(off) * 6 ? Q : vadd(pts[i], vmul(next.nrm, off)));
+    }
+    return out;
+  }
+
+  /* 5. The walls as paint. Returns the boundary layer's three tiers — bodies,
+   * the plain walls' own outlines (which a finished wall top is laid over),
+   * and every other line — plus a plain description of each wall. */
+  function drawWalls(walls, bDoc, theme, P, surface) {
+    const r3 = (v) => Math.round(v * 1000) / 1000;
+    const px = (pt) => [P.X(pt[0]), P.Y(pt[1])];
+    const toD = (pts, close) => pts.map((q, i) => `${i ? 'L' : 'M'} ${r3(q[0])} ${r3(q[1])}`).join(' ') + (close ? ' Z' : '');
+    /* Every body is wound the same way, so where two overlap — a T's stem in
+     * the wall it meets, a Y's middle — the shared path still fills once. */
+    const shapeD = (ftPts) => {
+      let pts = [];
+      for (const q of ftPts.map(px)) {
+        const last = pts[pts.length - 1];
+        if (!last || Math.abs(last[0] - q[0]) > 1e-9 || Math.abs(last[1] - q[1]) > 1e-9) pts.push(q);
+      }
+      if (polygonArea(pts) < 0) pts = pts.reverse();
+      return toD(pts, true);
+    };
+    const boundsOf = (ftPts) => ({
+      x0: Math.min(...ftPts.map((q) => q[0])), y0: Math.min(...ftPts.map((q) => q[1])),
+      x1: Math.max(...ftPts.map((q) => q[0])), y1: Math.max(...ftPts.map((q) => q[1])),
+    });
+
+    const fills = new Map();
+    const fillOf = (p) => {
+      const fill = colour(p.r.fill, theme, theme.wallThin);
+      const op = p.r.fillOpacity === undefined ? null : num(p.r.fillOpacity, 1);
+      const key = `${fill}|${op}`;
+      if (!fills.has(key)) fills.set(key, { attrs: { fill, 'fill-opacity': op, stroke: 'none' }, d: [], types: new Set() });
+      return fills.get(key);
+    };
+    const paint = (p, ftPts) => {
+      const d = shapeD(ftPts);
+      const g = fillOf(p);
+      g.d.push(d); g.types.add(p.type);
+      if (surface && p.finished) surface(p.r, d, boundsOf(ftPts));
+    };
+    const outlineOf = (p) => [p.capA.m, ...(p.capA.mid || []), p.capA.p, p.capB.m, ...(p.capB.mid || []), p.capB.p];
+    for (const p of walls.pieces) if (p.banded) paint(p, outlineOf(p));
+    for (const h of walls.hubs) paint(h.piece, h.pts);
+
+    /* What each piece strokes. `line` runs along the wall and is chained
+     * through its corners; `marks` are the posts, bars and balusters set
+     * along it. Two lists of keys, in the order walls first ask for them, so
+     * the output is the same every build. */
+    const outlines = new Map(), lines = new Map();
+    const group = (tier, key, attrs, type) => {
+      if (!tier.has(key)) tier.set(key, { attrs, d: [], types: new Set() });
+      const g = tier.get(key);
+      g.types.add(type);
+      return g;
+    };
+    /* How a piece strokes, worked out once per kind of wall rather than per
+     * piece: a type, its props, whether it has a body and a finished top. */
+    const styles = new Map();
+    const styleOf = (p) => {
+      const sk = `${p.key}|${p.banded ? 1 : 0}|${p.finished ? 1 : 0}`;
+      if (styles.has(sk)) return styles.get(sk);
+      const r = p.r, style = r.style;
+      const col = colour(r.color, theme, theme.wallThin);
+      const w = num(r.widthPx, 2);
+      const plain = !style || style === 'solid' || style === 'double';
+      let out = null;
+      /* A wall with a finished top is DRAWN by its finish: an outline over
+       * granite left a band of the old wall colour along its face. */
+      if (!(p.finished && plain)) {
+        const outline = p.banded && plain;
+        let attrs = null, offsets = [0];
+        switch (style) {
+          case 'solid': attrs = { stroke: col, 'stroke-width': w }; break;
+          case 'dashed': attrs = { stroke: col, 'stroke-width': w, 'stroke-dasharray': r.dash || '6 4' }; break;
+          case 'dotted': attrs = { stroke: col, 'stroke-width': w, 'stroke-dasharray': r.dash || '2 2' }; break;
+          case 'double': {
+            /* Either side of the wall's own line, along its TRUE normal. It
+             * used to pick the offset from "is the edge horizontal", which on
+             * an angled or curved wall slid both rules along the wall instead
+             * of apart, and on a shallow one drew them almost on top of each
+             * other. */
+            const g = num(r.gapPx, 2.5) / 2;
+            attrs = { stroke: col, 'stroke-width': w }; offsets = [-g, g];
+            break;
+          }
+          case 'glass': attrs = { stroke: col, 'stroke-width': w, opacity: 0.75 }; break;
+          case 'bars': if (r.rail !== false) attrs = { stroke: col, 'stroke-width': Math.max(1, w * 0.6), opacity: 0.9 }; break;
+          case 'balusters': attrs = { stroke: col, 'stroke-width': Math.max(1, w * 0.5), opacity: 0.9 }; break;
+          case 'hatchAngle': attrs = { stroke: col, 'stroke-width': 1.1, opacity: 0.8 }; break;
+          case 'scallop': break;
+          default: attrs = { stroke: col, 'stroke-width': w };
+        }
+        out = { tier: outline ? outlines : lines, line: null, marks: null };
+        if (attrs) {
+          out.line = { key: `${outline ? 'outline' : 'line'}|${stableJson(attrs)}|${offsets.join(',')}`,
+            attrs: Object.assign({ fill: 'none' }, attrs), width: attrs['stroke-width'], offsets };
+        }
+        const marks = (kind, a) => ({ kind, key: `${kind}|${stableJson(a)}`, attrs: a });
+        switch (style) {
+          case 'glass': out.marks = marks('posts', { fill: 'none', stroke: col, 'stroke-width': 1.6 }); break;
+          case 'bars': out.marks = marks('bars', { fill: 'none', stroke: col, 'stroke-width': 1.2 }); break;
+          case 'balusters': out.marks = marks('balusters', { fill: col, stroke: 'none' }); break;
+          case 'hatchAngle': out.marks = marks('hatch', { fill: 'none', stroke: col, 'stroke-width': 1 }); break;
+          case 'scallop': out.marks = marks('scallop', { fill: 'none', stroke: colour(r.accent, theme, col), 'stroke-width': num(r.widthPx, 3), opacity: 0.85 }); break;
+          default: break;
+        }
+      }
+      styles.set(sk, out);
+      return out;
+    };
+    for (const p of walls.pieces) {
+      const st = styleOf(p);
+      if (!st) continue;
+      if (st.line) p.line = { key: st.line.key, width: st.line.width, offsets: st.line.offsets, g: group(st.tier, st.line.key, st.line.attrs, p.type) };
+      if (st.marks) p.marks = { kind: st.marks.kind, g: group(lines, st.marks.key, st.marks.attrs, p.type) };
+    }
+
+    /* Lines are chained through a node where exactly two ends of the same
+     * line meet, or where one runs straight through — so a corner is a joined
+     * corner, and a dash pattern carries on round it. */
+    const centre = (cap) => [(cap.m[0] + cap.p[0]) / 2, (cap.m[1] + cap.p[1]) / 2];
+    for (const p of walls.pieces) p.link = [null, null];
+    for (const nd of walls.nodes) {
+      const byKey = new Map();
+      for (const e of nd.ends) {
+        if (!e.piece.line) continue;
+        if (!byKey.has(e.piece.line.key)) byKey.set(e.piece.line.key, []);
+        byKey.get(e.piece.line.key).push(e);
+      }
+      for (const list of byKey.values()) {
+        let pair = list.length === 2 ? list : null;
+        if (list.length > 2) {
+          const dir = (e) => (e.atStart ? e.piece.u : vmul(e.piece.u, -1));
+          for (let i = 0; i < list.length && !pair; i++) {
+            for (let j = i + 1; j < list.length && !pair; j++) {
+              if (vdot(dir(list[i]), dir(list[j])) < -THROUGH_COS) pair = [list[i], list[j]];
+            }
+          }
+        }
+        if (!pair || pair[0].piece === pair[1].piece) continue;
+        /* Only ends that were fitted to EACH OTHER — a mitre, or one wall
+         * running on — end at the same point. Two walls that each met a third
+         * one end apart, and a line joining them would cut across the third. */
+        const c0 = centre(pair[0].atStart ? pair[0].piece.capA : pair[0].piece.capB);
+        const c1 = centre(pair[1].atStart ? pair[1].piece.capA : pair[1].piece.capB);
+        if (Math.abs(c0[0] - c1[0]) > 1e-6 || Math.abs(c0[1] - c1[1]) > 1e-6) continue;
+        pair[0].piece.link[pair[0].atStart ? 0 : 1] = pair[1];
+        pair[1].piece.link[pair[1].atStart ? 0 : 1] = pair[0];
+      }
+    }
+    const walk = (p0, fwd0) => {
+      const seq = [];
+      let p = p0, fwd = fwd0;
+      while (p && !p.walked) {
+        p.walked = true;
+        seq.push({ p, fwd });
+        const exit = p.link[fwd ? 1 : 0];
+        if (!exit) break;
+        p = exit.piece; fwd = exit.atStart;
+      }
+      const last = seq[seq.length - 1];
+      const exit = last.p.link[last.fwd ? 1 : 0];
+      return { seq, closed: !!exit && exit.piece === p0 && exit.atStart === fwd0 };
+    };
+    const chains = [];
+    for (const p of walls.pieces) {
+      if (!p.line || p.walked) continue;
+      if (!p.link[0]) chains.push(walk(p, true));
+      else if (!p.link[1]) chains.push(walk(p, false));
+    }
+    for (const p of walls.pieces) if (p.line && !p.walked) chains.push(walk(p, true));
+    for (const { seq, closed } of chains) {
+      const pts = [];
+      const push = (q) => {
+        const last = pts[pts.length - 1];
+        if (!last || Math.abs(last[0] - q[0]) > 1e-6 || Math.abs(last[1] - q[1]) > 1e-6) pts.push(q);
+      };
+      for (const { p, fwd } of seq) {
+        const a = px(centre(fwd ? p.capA : p.capB)), b = px(centre(fwd ? p.capB : p.capA));
+        push(a); push(b);
+      }
+      if (closed && pts.length > 2) {
+        const f = pts[0], l = pts[pts.length - 1];
+        if (Math.abs(f[0] - l[0]) < 1e-6 && Math.abs(f[1] - l[1]) < 1e-6) pts.pop();
+      }
+      if (pts.length < 2) continue;
+      const line = seq[0].p.line;
+      /* A line that meets other lines with no wall body to hide the corner
+       * squares its end off, as a capped stroke would. */
+      if (!closed) {
+        const first = seq[0], lastS = seq[seq.length - 1];
+        const ext = line.width / 2;
+        if (first.fwd ? first.p.openA : first.p.openB) pts[0] = vadd(pts[0], vmul(vunit(vsub(pts[0], pts[1])), ext));
+        if (lastS.fwd ? lastS.p.openB : lastS.p.openA) {
+          const n = pts.length;
+          pts[n - 1] = vadd(pts[n - 1], vmul(vunit(vsub(pts[n - 1], pts[n - 2])), ext));
+        }
+        /* A line along a wall's body ends square, and the body may end on a
+         * slant — a mitre. Pull the line's end back just far enough that its
+         * corners stay inside the body instead of poking out past the mitre. */
+        const reach = line.width / 2 + Math.max(...line.offsets.map(Math.abs));
+        const pullBack = (end, cap, i, j) => {
+          if (!end.p.banded) return;
+          const cu = vunit(vsub(px(cap.p), px(cap.m))), d = vunit(vsub(pts[j], pts[i]));
+          const sin = Math.abs(vcross(cu, d)), cos = Math.abs(vdot(cu, d));
+          if (sin < 1e-6 || cos < 1e-6) return;
+          const pull = Math.min(reach * cos / sin, vlen(vsub(pts[j], pts[i])) / 2);
+          pts[i] = vadd(pts[i], vmul(d, pull));
+        };
+        pullBack(first, first.fwd ? first.p.capA : first.p.capB, 0, 1);
+        pullBack(lastS, lastS.fwd ? lastS.p.capB : lastS.p.capA, pts.length - 1, pts.length - 2);
+      }
+      for (const off of line.offsets) line.g.d.push(toD(offsetPolyline(pts, off, closed && pts.length > 2), closed && pts.length > 2));
+    }
+
+    /* The marks along each piece, from one end of its line to the other —
+     * the same spacing and sizes each run always drew. */
+    for (const p of walls.pieces) {
+      if (!p.marks) continue;
+      const r = p.r;
+      const [x1, y1] = px(centre(p.capA)), [x2, y2] = px(centre(p.capB));
+      const len = Math.hypot(x2 - x1, y2 - y1);
+      const ux = (x2 - x1) / (len || 1), uy = (y2 - y1) / (len || 1);
+      const nx = -uy, ny = ux;
+      const d = p.marks.g.d;
+      const tick = (ax, ay, bx, by) => d.push(`M ${r3(ax)} ${r3(ay)} L ${r3(bx)} ${r3(by)}`);
+      switch (p.marks.kind) {
+        case 'posts': {
+          const pitch = P.S(num(r.postEveryFt, 4));
+          for (let s = 0; s <= len + 0.001; s += pitch) {
+            const qx = x1 + ux * s, qy = y1 + uy * s;
+            tick(qx - nx * 2.6, qy - ny * 2.6, qx + nx * 2.6, qy + ny * 2.6);
+          }
+          break;
+        }
+        case 'bars': {
+          const pitch = Math.max(3, P.S(num(r.pitchFt, 0.45)));
+          for (let s = 0; s <= len + 0.001; s += pitch) {
+            const qx = x1 + ux * s, qy = y1 + uy * s;
+            tick(qx - nx * 2.4, qy - ny * 2.4, qx + nx * 2.4, qy + ny * 2.4);
+          }
+          break;
+        }
+        case 'balusters': {
+          const pitch = Math.max(4, P.S(num(r.pitchFt, 0.6)));
+          const rad = Math.max(1.4, num(r.radiusPx, 2.2));
+          for (let s = 0; s <= len + 0.001; s += pitch) {
+            const cx = x1 + ux * s, cy = y1 + uy * s;
+            d.push(`M ${r3(cx - rad)} ${r3(cy)} a ${rad} ${rad} 0 1 0 ${2 * rad} 0 a ${rad} ${rad} 0 1 0 ${-2 * rad} 0 Z`);
+          }
+          break;
+        }
+        case 'hatch': {
+          const ang = num(r.angleDeg, 35) * RAD;
+          const hx = Math.cos(ang) * 4, hy = Math.sin(ang) * 4;
+          const pitch = Math.max(3, P.S(num(r.pitchFt, 0.4)));
+          for (let s = 0; s <= len + 0.001; s += pitch) {
+            const qx = x1 + ux * s, qy = y1 + uy * s;
+            tick(qx - hx, qy - hy, qx + hx, qy + hy);
+          }
+          break;
+        }
+        case 'scallop': {
+          const step = 8;
+          let path = `M ${r3(x1)} ${r3(y1)}`;
+          for (let s = step; s <= len + 0.001; s += step) {
+            const qx = x1 + ux * s, qy = y1 + uy * s;
+            path += ` Q ${r3(qx - ux * step / 2 + nx * 4)} ${r3(qy - uy * step / 2 + ny * 4)} ${r3(qx)} ${r3(qy)}`;
+          }
+          d.push(path);
+          break;
+        }
+        default: break;
+      }
+    }
+
+    const emit = (tier) => [...tier.values()].filter((g) => g.d.length).map((g) => ({
+      tag: 'path', attrs: Object.assign({ d: g.d.join(' ') }, g.attrs), wallTypes: [...g.types],
+    }));
+    /* Built only when somebody asks: the editor and the card never do. */
+    const describe = () => {
+      const list = walls.pieces.map((p) => ({
+        type: p.type, owner: p.owner, explicit: p.explicit,
+        rooms: [...new Set(p.sides.map((s) => s.room.id))],
+        sides: p.sides.map((s) => ({ room: s.room.id, wall: s.edge.wall, edge: s.edge.index })),
+        a: p.A.slice(), b: p.B.slice(), thicknessFt: p.T, band: p.band.slice(), normal: p.n.slice(),
+        outline: p.banded ? outlineOf(p).map((q) => q.slice()) : null,
+        line: [centre(p.capA), centre(p.capB)],
+      }));
+      /* The filled middle of a Y belongs to no one wall; it is listed so that
+       * what is listed covers exactly what is painted. */
+      for (const h of walls.hubs) {
+        list.push({ type: h.piece.type, owner: h.piece.owner, hub: true,
+          rooms: [...new Set(h.piece.sides.map((s) => s.room.id))], sides: [],
+          thicknessFt: h.piece.T, outline: h.pts.map((q) => q.slice()), line: null });
+      }
+      return list;
+    };
+    let list = null;
+    return { fills: emit(fills), outlines: emit(outlines), lines: emit(lines), list: () => (list = list || describe()) };
   }
 
   /* ---------------------------------------------------------------- openings */
@@ -863,8 +1752,7 @@
     const len = Math.hypot(x2 - x1, y2 - y1) || 1;
     const ux = (x2 - x1) / len, uy = (y2 - y1) / len;
     // Inward normal: away from the wall, into the room.
-    const outward = WALL_NORMAL[op.wall] ?? 0;
-    const inAng = (outward + 180) * RAD;
+    const inAng = (outwardDeg(edge, op.wall) + 180) * RAD;
     const ix = Math.sin(inAng), iy = -Math.cos(inAng);
     const swingSign = op.swing === 'out' ? -1 : 1;
     const hingeAtStart = (op.hinge || 'start') === 'start';
@@ -2052,7 +2940,7 @@
           }
           const bands = edges.map((e, i) => ({ width: P.S(e * 2), alpha: alphas[i] })).filter((b) => b.alpha > 0.003);
           if (bands.length) {
-            light = { kind: 'stroke', d, clipRoom: rm.id, colour: glow.gradient.colour, bands };
+            light = { kind: 'stroke', d, pts: outline.map((p) => [P.X(p[0]), P.Y(p[1])]), clipRoom: rm.id, colour: glow.gradient.colour, bands };
             nodes.push({ tag: 'g', layer: 'light', light, attrs: {} });
           }
         } else if (glow) {
@@ -2157,7 +3045,11 @@
   // Every horizontal surface uses the same finish builder and definition pool.
   // Clip the group, never a generator node: those nodes may transform themselves.
   function paintSurface(flDoc, key, P, ctx) {
-    const fl = ctx.built || Flooring().build(flDoc, key, P, ctx);
+    /* `ctx.again` is what this same call drew last time (see `reuse` in
+     * build): the same finish over the same outline, handed back as the same
+     * nodes so a dashboard can tell at a glance that nothing changed. */
+    const again = ctx.again;
+    const fl = again ? again.fl : (ctx.built || Flooring().build(flDoc, key, P, ctx));
     if (fl.error) {
       const target = ctx.room ? { room: ctx.room.id } : ctx.tag.itemId ? { item: ctx.tag.itemId } : {};
       ctx.warnings.push({ ...target, kind: 'flooring', message: fl.error });
@@ -2166,13 +3058,40 @@
       if (ctx.patternIds.has(def.attrs.id)) continue;
       ctx.patternIds.add(def.attrs.id); ctx.layers.defs.push(def);
     }
-    ctx.base.push({ tag: 'path', ...ctx.tag, attrs: { d: ctx.d, fill: fl.fill } });
-    if ((fl.nodes || []).length) ctx.field.push({ tag: 'g', ...ctx.tag,
-      attrs: { 'clip-path': `url(#${ctx.clipId})` }, children: fl.nodes });
+    const base = again ? again.base : { tag: 'path', ...ctx.tag, attrs: { d: ctx.d, fill: fl.fill } };
+    ctx.base.push(base);
+    let field = null;
+    if ((fl.nodes || []).length) {
+      field = again ? again.field : { tag: 'g', ...ctx.tag, attrs: { 'clip-path': `url(#${ctx.clipId})` }, children: fl.nodes };
+      ctx.field.push(field);
+    }
+    if (ctx.record) Object.assign(ctx.record, { fl, base: seal(base), field: seal(field) });
     return fl;
   }
 
+  /* Freeze a node and everything under it. A node handed from one build to
+   * the next must not be changed by either; frozen it cannot be, and
+   * `nodeToSvg` keeps the markup it made for it. */
+  function seal(n) {
+    if (!n || typeof n !== 'object' || Object.isFrozen(n)) return n;
+    if (n.attrs) Object.freeze(n.attrs);
+    if (Array.isArray(n.children)) { n.children.forEach(seal); Object.freeze(n.children); }
+    return Object.freeze(n);
+  }
+
+  /* Pure in the floor's geometry, and asked for the same stretch by every
+   * pass over the walls, so a build answers each stretch once. */
   function edgeIsExterior(floor, edge, run) {
+    if (!GEO || !edge) return edgeIsExteriorOf(floor, edge, run);
+    let memo = GEO.exterior.get(edge);
+    if (!memo || memo.floor !== floor) { memo = { floor, at: new Map() }; GEO.exterior.set(edge, memo); }
+    const k = run ? `${run.from}|${run.to}` : '';
+    let v = memo.at.get(k);
+    if (v === undefined) { v = edgeIsExteriorOf(floor, edge, run); memo.at.set(k, v); }
+    return v;
+  }
+
+  function edgeIsExteriorOf(floor, edge, run) {
     const ext = floor.extent || { w: 40, h: 40 };
     const onExtent = (x,y) => Math.abs(x) < 1e-6 || Math.abs(y) < 1e-6 || Math.abs(x-ext.w) < 1e-6 || Math.abs(y-ext.h) < 1e-6;
     if (edge.diagonal) return onExtent(edge.a[0], edge.a[1]) && onExtent(edge.b[0], edge.b[1]);
@@ -2215,11 +3134,20 @@
   }
 
   function build(project, floor, library, theme, opts) {
-    opts = opts || {};
+    return withGeometry(() => buildScene(project, floor, library, theme, opts));
+  }
+
+  /* The page a floor is drawn on: its size and the projection from feet to
+   * pixels, with room reserved for every gate's full swing and every note.
+   * Its own function so the editor can know where the next paint will put
+   * things without building the whole scene first. */
+  function planFrame(project, floor, theme, opts) {
+    return withGeometry(() => frameOf(project, floor, theme, opts || {}));
+  }
+
+  function frameOf(project, floor, theme, opts) {
     let P = makeProjector(project);
-    const states = opts.states || {};
     const bDoc = opts.boundaries || { types: {}, openingTypes: {}, defaults: {} };
-    const flDoc = opts.flooring || { types: {} };
     const ext = floor.extent || { w: 40, h: 40 };
     let width = P.X(ext.w) + ((project.origin && project.origin[0]) || 0);
     let height = P.Y(ext.h) + ((project.origin && project.origin[1]) || 0);
@@ -2256,6 +3184,16 @@
       P = makeProjector({...project, origin:[P.X(0)-minX,P.Y(0)-minY]});
       width=maxX-minX;height=maxY-minY;
     }
+    return { projector: P, width, height };
+  }
+
+  function buildScene(project, floor, library, theme, opts) {
+    opts = opts || {};
+    const states = opts.states || {};
+    const bDoc = opts.boundaries || { types: {}, openingTypes: {}, defaults: {} };
+    const flDoc = opts.flooring || { types: {} };
+    const ext = floor.extent || { w: 40, h: 40 };
+    const { projector: P, width, height } = frameOf(project, floor, theme, opts);
     const warnings = [];
 
     /* `compositing: 'flat'` — a plan a browser can draw without CSS blend modes
@@ -2266,16 +3204,28 @@
      * on the user's own machine, and masks as well made it smooth. A phone drew
      * the same plan correctly, only slowly.
      *
-     * So in flat mode every screen and multiply wash paints normally at a
-     * reduced strength, a light zone holds its light with a clip path (the
+     * So in flat mode every screen and multiply wash paints normally (the
+     * lamps' tints and spill at a reduced strength), and a light zone holds its light with a clip path (the
      * zone's solid outline; its soft lobes through windows are the one thing
-     * dropped), and the night scrim, whose luminance mask cut by every lamp
-     * cannot be expressed any other way, is also handed back as `scrimDoc` — a
-     * self-contained SVG the card draws into a bitmap once per lighting change.
-     * The masked scrim stays in the layer as the fallback. The editor and the
-     * exporter keep full compositing. */
+     * dropped). The night scrim, whose luminance mask cut by every lamp cannot
+     * be expressed any other way, is drawn by the card and the editor into a
+     * canvas from `scene.light` (`opts.light`, light-canvas.js); the masked
+     * scrim is what `toSvg`, the export and a browser with no canvas draw. The
+     * export keeps full compositing. */
     const flat = opts.compositing === 'flat';
-    const FLAT_WASH = { day: 0.6, tint: 0.55, spill: 0.5 };
+    /* Daylight is at full strength: for light that is (nearly) white,
+     * painting it normally at alpha a gives exactly what screening it does,
+     * B + a(1 - B), so flat daylight matches the blended look. It was 0.6,
+     * which left a flat plan's floors noticeably duller by day (the user
+     * chose 1.0 from screenshots, 2026-11-29). */
+    const FLAT_WASH = { day: 1, tint: 0.55, spill: 0.5 };
+    /* How the night and the lamps' light are handed back. 'svg' (the default)
+     * draws them as SVG — the scrim's mask, the gradients, the tints — and is
+     * what `toSvg` and the export use. 'data' hands them back instead as
+     * `scene.light`, plain numbers a canvas draws (light-canvas.js), and
+     * leaves those layers empty; 'both' does both, for comparing the two. */
+    const lightOut = opts.light === 'data' || opts.light === 'both' ? opts.light : 'svg';
+    const lightSvg = lightOut !== 'data', lightData = lightOut !== 'svg';
     const blendOf = (mode) => (flat ? null : mode);
 
     const layers = {
@@ -2294,31 +3244,60 @@
 
     layers.defs.push(glowGradientNode({ id: 'fpsGlow', colour: theme.glow }));
     const glowDefs = new Set(['fpsGlow']);
-    layers.defs.push({
-      tag: 'linearGradient', attrs: { id: 'fpsBeam', x1: '0', y1: '0', x2: '0', y2: '1' },
-      children: [
-        { tag: 'stop', attrs: { offset: '0%', 'stop-color': colour('@glowTint', theme, '#fff3c4'), 'stop-opacity': 0.55 } },
-        { tag: 'stop', attrs: { offset: '100%', 'stop-color': colour('@glowTint', theme, '#fff3c4'), 'stop-opacity': 0 } },
-      ],
-    });
 
     layers.sheet.push({ tag: 'rect', attrs: { x: 0, y: 0, width, height, fill: theme.sheet } });
+
+    /* ---- reuse ----
+     *
+     * A dashboard rebuilds this scene on every state change it cares about, and
+     * most of the plan cannot change with state: the floors, the walls and the
+     * furniture that is not bound to anything. `reuse: previousScene` hands
+     * those back exactly as the previous build drew them — the same node
+     * objects, frozen — when everything they are drawn from is the same object
+     * as last time and the projection has not moved. The card can then see
+     * that a layer is unchanged without serialising it.
+     *
+     * Identity is the whole test, so only a caller that never edits its
+     * documents in place may ask for this. The dashboard card qualifies: its
+     * project, library and registries are fixed for the life of the page. The
+     * editor does not (it drags rooms by mutating them) and never asks. A
+     * caller that does not pass `reuse` gets exactly the build it always got. */
+    const reuseOn = Object.prototype.hasOwnProperty.call(opts, 'reuse');
+    const staticObjs = [project, floor, library, theme, bDoc, flDoc];
+    const staticNums = [P.ppf, P.X(0), P.Y(0), width, height, flat, lightOut, opts.lightMode || '', opts.lampStops || ''].join(',');
+    const before = reuseOn && opts.reuse ? opts.reuse[REUSE] : null;
+    const prior = before && before.nums === staticNums && before.objs.every((o, i) => o === staticObjs[i]) ? before : null;
+    const record = reuseOn ? { objs: staticObjs, nums: staticNums, rooms: new Map(), walls: null, items: new Map() } : null;
 
     /* ---- sun, house-level then floor override ---- */
     const sunCfg = Sun().mergeConfig(project.sun, floor.sun);
     /* The moment the sun is drawn at: the caller's, or NOW TO THE WHOLE MINUTE.
-     * The card and the editor both redraw when their night bitmap lands
-     * (scrimBitmaps), and each redraw used to ask for the current millisecond
-     * — a slightly different sun, so a slightly different night, so another
-     * bitmap, so another redraw. While the sun was up or setting that never
-     * settled: the plan flickered without stopping, and went still at midnight
-     * when the night stopped changing. A minute moves the sun a quarter of a
-     * degree, which nothing on the plan can show. */
-    const sunScene = Sun().scene(sunCfg, states, opts.when || new Date(Math.floor(Date.now() / 60000) * 60000));
-    const darkFloor = !sunScene || sunScene.day < 0.12;
+     * The card and the editor used to redraw when their night bitmap landed,
+     * and each redraw asked for the current millisecond — a slightly different
+     * sun, so a slightly different night, so another bitmap, so another
+     * redraw: while the sun was up or setting the plan flickered without
+     * stopping. The bitmap is gone, but a night that changes every millisecond
+     * still redraws the light canvas on every paint for nothing. A minute moves
+     * the sun a quarter of a degree, which nothing on the plan can show. */
+    /* `sunPreview`: the caller is showing another hour than now (the editor's
+     * time slider), which Home Assistant's sun.sun cannot answer for. */
+    const sunScene = Sun().scene(sunCfg, states, opts.when || new Date(Math.floor(Date.now() / 60000) * 60000), { preview: !!opts.sunPreview });
+    /* `lightMode: 'neutral'` — the editor's light to work by: no night, no
+     * sun patches and no light through the windows, just one even wash over
+     * every room, the same at any hour. Lamps that are on still glow and
+     * tint as they do by day, so which are on stays plain. The sun itself is
+     * still worked out (and handed back) for anything that reports it. */
+    const neutral = opts.lightMode === 'neutral';
+    const darkFloor = !neutral && (!sunScene || sunScene.day < 0.12);
 
     /* ---- rooms: clip paths, flooring, daylight ---- */
     const roomPathOf = (room) => roomPoints(room).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+    /* The same outline wound one way (see `wound`): unchanged for a room
+     * already wound that way, reversed for one that is not. */
+    const woundPathOf = (room) => {
+      const pts = roomPoints(room), w = wound(pts);
+      return w === pts ? roomPathOf(room) : w.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+    };
     const patternIds = new Set();
 
     /* ---- light zones ----
@@ -2333,10 +3312,11 @@
      * spill, a sheer curtain lets most of it past, and neither is a special
      * case. Openings that predate coverings behave exactly as they did.
      */
-    const zoneCfg = Object.assign(
-      { enabled: true, spillFt: 3.5 },
-      ((Light().mergeConfig(project.lighting, floor.lighting, opts.lighting) || {}).zones) || {},
-    );
+    /* Lighting.DEFAULTS.zones is the one default (spillFt 8); mergeConfig
+     * always supplies it. A second, different default here (3.5) was never
+     * reached and only misled. */
+    const zoneCfg = (Light().mergeConfig(project.lighting, floor.lighting, opts.lighting) || {}).zones
+      || Light().DEFAULTS.zones;
     /* Declared here rather than beside the boundary loop below, because the
      * light zones now read boundary runs too and are built first. */
     /* An edge is on the building's own perimeter only if the coordinate that
@@ -2363,6 +3343,7 @@
      * outside every opening. It is a mask now, and the quads are gradients. */
     const zoneShapesOf = (room) => {
       const parts = [roomPathOf(room)];
+      const partRooms = [room];
       const fades = [];
       /* A lobe of light either side of an aperture: an ellipse along the wall,
        * soft in EVERY direction. A quad through the opening faded along its
@@ -2392,10 +3373,10 @@
       /* `part_of` rects belong to the same zone: a lamp in one half of an
        * L-shaped room lights the whole of it, exactly as the wash does. */
       for (const other of floor.rooms || []) {
-        if (other.id !== room.id && (primaryRoom(floor, other) || other).id === room.id) parts.push(roomPathOf(other));
+        if (other.id !== room.id && (primaryRoom(floor, other) || other).id === room.id) { parts.push(roomPathOf(other)); partRooms.push(other); }
       }
-      if (zoneCfg.enabled === false) return { solid: parts, fades };
-      const spill = num(zoneCfg.spillFt, 3.5);
+      if (zoneCfg.enabled === false) return { solid: parts, partRooms, fades };
+      const spill = num(zoneCfg.spillFt, Light().DEFAULTS.zones.spillFt);
       for (const op of floor.openings || []) {
         const owner = (floor.rooms || []).find((r) => r.id === op.room);
         if (!owner) continue;
@@ -2464,23 +3445,31 @@
           if (Math.hypot(nx, ny) > 0.05) fades.push(lobe(a, b, spill * run.transmission, run.edge));
         }
       }
-      for (const r2 of openNeighbours) parts.push(roomPathOf(r2));
-      return { solid: parts, fades };
+      for (const r2 of openNeighbours) { parts.push(roomPathOf(r2)); partRooms.push(r2); }
+      return { solid: parts, partRooms, fades };
     };
 
     /* One soft lobe profile serves every aperture of every zone. */
     layers.defs.push({
       tag: 'radialGradient', attrs: { id: 'fpsZoneFade' },
-      children: [[0, 1], [0.35, 0.8], [0.65, 0.35], [1, 0]].map(([o, a]) => ({
+      children: ZONE_FADE.map(([o, a]) => ({
         tag: 'stop', attrs: { offset: `${Math.round(o * 100)}%`, 'stop-color': '#fff', 'stop-opacity': a },
       })),
     });
+    /* Each zone's shapes, kept for `scene.light` when it is asked for. */
+    const zoneShapes = new Map();
     for (const room of floor.rooms || []) {
       const d = roomPathOf(room);
       const clipId = `fpsClip-${room.id}`;
-      layers.defs.push({ tag: 'clipPath', attrs: { id: clipId }, children: [{ tag: 'path', attrs: { d } }] });
+      const roomAgain = prior && prior.rooms.get(room);
+      const again = roomAgain && roomAgain.d === d ? roomAgain : null;
+      const clip = again ? again.clip : { tag: 'clipPath', attrs: { id: clipId }, children: [{ tag: 'path', attrs: { d } }] };
+      layers.defs.push(clip);
+      const roomRecord = record ? { d, clip: seal(clip) } : null;
+      if (roomRecord) record.rooms.set(room, roomRecord);
       if (!room.part_of) {
         const zone = zoneShapesOf(room);
+        if (lightData) zoneShapes.set(room.id, zone);
         /* Flat compositing holds light with the zone's solid outline instead of
          * its mask. One path per piece: a clip is the union of its children,
          * where one compound path could cancel wherever two pieces overlap. */
@@ -2509,7 +3498,11 @@
            * outside the building. */
           return clip ? { tag: 'g', attrs: { 'clip-path': `url(#${clip})` }, children: [ellipse] } : ellipse;
         });
-        children.push({ tag: 'path', attrs: { d: zone.solid.join(' '), fill: '#fff' } });
+        /* One path, so rooms meeting on a line leave no anti-aliased seam;
+         * each room wound the same way, so where two overlap the non-zero
+         * fill is their union. Wound the other way, a poly `part_of` room
+         * cancelled the light where it overlapped its primary. */
+        children.push({ tag: 'path', attrs: { d: zone.partRooms.map(woundPathOf).join(' '), fill: '#fff' } });
         layers.defs.push({
           tag: 'mask',
           attrs: { id: `fpsZone-${room.id}`, maskUnits: 'userSpaceOnUse', x: -width, y: -height, width: width * 3, height: height * 3 },
@@ -2522,73 +3515,55 @@
         bounds: { x0: bx, y0: by, x1: bx + bw, y1: by + bh }, room,
         overrides: room.flooringOptions, theme, layers, patternIds, warnings,
         d, clipId, base: layers.flooring, field: layers.flooringField, tag: { roomId: room.id },
+        again: again && again.fl ? again : null, record: roomRecord,
       });
     }
 
-    // One floor-wide field per resolved wall finish. A union clip paints shared
-    // walls and overlapping corner bands once, even when two rooms name them.
-    const wallSurfaces = new Map();
-    const collectWallSurface = (r, d, band) => {
-      const options = Flooring().resolveTokens({
-        ...(Flooring().resolve(flDoc, r.topFinish).options || {}), ...r.topFinishOptions,
-      }, theme);
-      // Explicitly restating a default must not introduce a second paint pass.
-      const key = JSON.stringify([r.topFinish, Object.keys(options).sort().map(k => [k, options[k]])]);
-      if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
-      const entry = wallSurfaces.get(key);
-      entry.paths.push(d);
-      for (const k of ['x0', 'y0']) entry.bounds[k] = Math.min(entry.bounds[k], band[k]);
-      for (const k of ['x1', 'y1']) entry.bounds[k] = Math.max(entry.bounds[k], band[k]);
-    };
-    /* ---- boundaries + openings ---- */
-    const onFloorPerimeter = (pt) => {
-      const e = floor.extent || {};
-      return Math.abs(pt[0]) < 1e-3 || Math.abs(pt[1]) < 1e-3
-        || Math.abs(pt[0] - num(e.w, NaN)) < 1e-3 || Math.abs(pt[1] - num(e.h, NaN)) < 1e-3;
-    };
-    for (const room of floor.rooms || []) {
-      for (const edge of roomEdges(room)) {
-        for (const run of edgeRuns(edge, room, floor, defaults,
-          candidate => edgeIsExteriorHere(edge, candidate))) {
-          const beyond = roomBeyondEdge(floor, edge, run);
-          /* A seam between two rects of the SAME logical room is not a wall.
-           * Decide this per run: another part may meet only the middle of a
-           * longer edge, leaving real exterior wall on either side. Skipped for
-           * a curve segment, whose flattened normal is not the bowed wall's. */
-          if (!edge.diagonal && beyond && beyond !== room
-            && primaryRoom(floor, beyond) === primaryRoom(floor, room)) continue;
-          /* `run.exterior` classifies GEOMETRY so an unset edge can choose its
-           * default type. It cannot overrule an explicit "Exterior wall"
-           * selection: detached building/site edges often sit short of the
-           * floor extent and model no outdoor room beyond them. Those used to
-           * remain centred and grow outside their boundary. The only exception
-           * is a wall genuinely shared with another indoor room, where the
-           * long-standing centre-line convention still applies.
-           *
-           * The same holds for ANY wall somebody explicitly set on an edge with
-           * nothing drawn beyond it. A parapet along a planter at the site's
-           * edge is a half wall, not an "exterior wall", and centring it pushed
-           * half its body and a mitre tab at each end out past the plot.
-           * Nothing beyond means nothing to share the wall with, so the room
-           * edge is its outer face whatever it is made of. Unset edges keep
-           * their default placement, which is what the no-opt-in digest pins. */
-          const fillInward = run.exterior
-            || (run.explicit && !beyond)
-            || (run.type === defaults.exterior && !(beyond && !beyond.outdoor));
-          for (const n of boundaryNodes(run, edge, bDoc, theme, P, collectWallSurface, fillInward, onFloorPerimeter)) {
-            n.roomId = room.id; n.wall = edge.wall;
-            layers.boundaries.push(n);
-          }
-        }
-      }
-    }
+    /* The walls, whole: their nodes, the definitions they added and the
+     * pattern ids those took. Nothing in this section reads a state. */
+    const wallsDefsFrom = layers.defs.length, wallsWarnFrom = warnings.length;
+    const wallsIdsBefore = record ? new Set(patternIds) : null;
+    let wallList;
+    if (prior && prior.walls) {
+      const w = prior.walls;
+      layers.defs.push(...w.defs);
+      for (const id of w.ids) patternIds.add(id);
+      for (const warning of w.warnings) warnings.push({ ...warning });
+      layers.boundaries = w.nodes.slice();
+      wallList = w.list;
+    } else {
+      // One floor-wide field per resolved wall finish. A union clip paints shared
+      // walls and the joins between them once.
+      const wallSurfaces = new Map();
+      const collectWallSurface = (r, d, band) => {
+        const options = Flooring().resolveTokens({
+          ...(Flooring().resolve(flDoc, r.topFinish).options || {}), ...r.topFinishOptions,
+        }, theme);
+        // Explicitly restating a default must not introduce a second paint pass.
+        const key = JSON.stringify([r.topFinish, Object.keys(options).sort().map(k => [k, options[k]])]);
+        if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
+        const entry = wallSurfaces.get(key);
+        entry.paths.push(d);
+        for (const k of ['x0', 'y0']) entry.bounds[k] = Math.min(entry.bounds[k], band[k]);
+        for (const k of ['x1', 'y1']) entry.bounds[k] = Math.max(entry.bounds[k], band[k]);
+      };
+      /* ---- boundaries ---- */
+      const onFloorPerimeter = (pt) => {
+        const e = floor.extent || {};
+        return Math.abs(pt[0]) < 1e-3 || Math.abs(pt[1]) < 1e-3
+          || Math.abs(pt[0] - num(e.w, NaN)) < 1e-3 || Math.abs(pt[1] - num(e.h, NaN)) < 1e-3;
+      };
+      const walls = buildWalls(floor, defaults, edgeIsExteriorHere, bDoc, onFloorPerimeter);
+      for (const warning of wallConflictWarnings(walls.conflicts)) warnings.push(warning);
+      const drawn = drawWalls(walls, bDoc, theme, P, collectWallSurface);
+      wallList = drawn.list;
 
-    if (wallSurfaces.size) {
       const material = [];
       for (const { r, paths, bounds } of wallSurfaces.values()) {
         const clipId = `fpsWallSurface-${material.length}`;
+        /* One path: every body is wound the same way, so it is their union. */
         layers.defs.push({ tag: 'clipPath', attrs: { id: clipId },
-          children: [...new Set(paths)].map(d => ({ tag: 'path', attrs: { d } })) });
+          children: [{ tag: 'path', attrs: { d: [...new Set(paths)].join(' ') } }] });
         const children = [];
         paintSurface(flDoc, r.topFinish, P, {
           bounds, overrides: r.topFinishOptions,
@@ -2598,10 +3573,19 @@
         });
         material.push({ tag: 'g', attrs: { 'clip-path': `url(#${clipId})` }, children });
       }
-      const bands = layers.boundaries.filter(n => n.attrs.stroke === 'none');
-      const outlines = layers.boundaries.filter(n => n.attrs.stroke !== 'none' && UNDER_FINISH.has(n));
-      const lines = layers.boundaries.filter(n => n.attrs.stroke !== 'none' && !UNDER_FINISH.has(n));
-      layers.boundaries = [...bands, ...outlines, ...material, ...lines];
+      /* Bodies, then the plain walls' own outlines, then any finished wall
+       * tops over both — an outline running into a granite wall stops under
+       * its stone instead of across it — then every other line on top. */
+      layers.boundaries = [...drawn.fills, ...drawn.outlines, ...material, ...drawn.lines];
+    }
+    if (record) {
+      record.walls = {
+        defs: layers.defs.slice(wallsDefsFrom).map(seal),
+        ids: [...patternIds].filter((id) => !wallsIdsBefore.has(id)),
+        warnings: warnings.slice(wallsWarnFrom).map((w) => ({ ...w })),
+        nodes: layers.boundaries.map(seal),
+        list: wallList,
+      };
     }
 
     /* The dashed quarter-circle a door leaf sweeps through. Scoped house →
@@ -2697,8 +3681,11 @@
     };
     const baseFills = [];
     const sideLights = [];
-    if (sunScene && sunScene.day > 0.02) {
+    if (neutral || (sunScene && sunScene.day > 0.02)) {
       for (const room of floor.rooms || []) {
+        /* Neutral: the even wash a room gets from the sky by day, the same
+         * in every room, and nothing else. */
+        if (neutral) { baseFills.push({ room, level: sunCfg.ambient.nightFloor + sunCfg.ambient.scatter }); continue; }
         const clipId = `fpsClip-${room.id}`;
         const ops = (floor.openings || [])
           .filter((o) => o.room === room.id)
@@ -2706,13 +3693,25 @@
             const edge = openingEdgeOf(room, o);
             if (!edge) return null;
             const tDef = (bDoc.openingTypes || {})[o.type] || {};
-            const at = num(o.at, edge.lo), w = num(o.w, (tDef.props && tDef.props.w) || 2.5);
+            const props = tDef.props || {};
+            const at = num(o.at, edge.lo), w = num(o.w, props.w || 2.5);
+            /* Sill and head, for where the sun lands: the opening's own, then
+             * its type's. A door has no sill; an opening with no height at all
+             * leaves the head to `sun.beam.headFt`. */
+            const sillFt = Math.max(0, num(o.sill, num(props.sill, 0)));
+            const tall = num(o.h, num(props.h, NaN));
+            const wallFace = wallFaceAt(wallList(), room.id, edge, at, at + w);
             return {
               at: [pointOn(edge, at), pointOn(edge, at + w)],
-              width: w, height: num(o.h, (tDef.props && tDef.props.h) || 3.5),
+              width: w, height: num(o.h, props.h || 3.5),
               transmission: openingTransmission(o, bDoc, null, states),
-              normalDeg: WALL_NORMAL[o.wall] ?? 0,
+              /* A skylight or a void is a hole in the ceiling: it lets light
+               * in, but it throws no patch in from the wall it is filed under. */
+              inward: (o.overhead || props.overhead) ? undefined : edge.inward,
+              sillFt, headFt: isFinite(tall) ? sillFt + tall : undefined,
+              faceFt: wallFace.innerFt,
               edge, from: at, to: at + w,
+              wallFace,
             };
           })
           .filter(Boolean);
@@ -2724,18 +3723,23 @@
          * `opening`. Same shape as the openings above, so `roomDaylight` needs
          * no idea which of the two it is looking at. */
         for (const run of transmissiveRuns(room, floor, bDoc, defaults, edgeIsExteriorHere)) {
+          const runFace = wallFaceAt(wallList(), room.id, run.edge, run.from, run.to);
           ops.push({
             at: [pointOn(run.edge, run.from), pointOn(run.edge, run.to)],
             width: run.width,
             height: run.height,
             transmission: run.transmission,
-            /* `roomDaylight` casts a beam only for an aperture that declares a
-             * normal, so leaving it off is how a run says "I let light in but I
-             * do not shaft it". Non-barriers never shaft; and an OUTDOOR room is
-             * lit from directly above, so a beam through its railing would be
-             * drawing a shaft across ground that is already in full sun. */
-            normalDeg: (run.encloses && !room.outdoor) ? (WALL_NORMAL[run.edge.wall] ?? 0) : undefined,
+            /* `roomDaylight` casts a beam only for an aperture that says which
+             * way is in, so leaving it off is how a run says "I let light in but
+             * I do not shaft it". Non-barriers never shaft; and an OUTDOOR room
+             * is lit from directly above, so a beam through its railing would be
+             * drawing a shaft across ground that is already in full sun. A run
+             * has no sill, and its head is `sun.beam.headFt`: a railing's own
+             * height is not where the light above it stops. */
+            inward: (run.encloses && !room.outdoor) ? run.edge.inward : undefined,
             edge: run.edge, from: run.from, to: run.to,
+            wallFace: runFace,
+            faceFt: runFace.innerFt,
           });
         }
 
@@ -2744,7 +3748,7 @@
          * readily as a window does, and at noon it laid a bright strip of
          * "sunlight" on the floor of the next room indoors. */
         for (const op of ops) {
-          if (op.normalDeg !== undefined && op.edge && op.edge.inward && skyViewOf(op) <= 0.02) op.normalDeg = undefined;
+          if (op.inward && op.edge && op.edge.inward && skyViewOf(op) <= 0.02) op.inward = undefined;
         }
         const skyRoom = skyRoomOf(room);
         const dl = Sun().roomDaylight(skyRoom, ops, sunScene, sunCfg);
@@ -2780,27 +3784,58 @@
             flush();
           }
         }
-        for (const beam of dl.beams) {
-          const [a, b] = beam.at;
-          const inAng = (beam.normalDeg + 180) * RAD;
-          const dx = Math.sin(inAng) * beam.length, dy = -Math.cos(inAng) * beam.length;
-          const spread = P.S(beam.length * Math.tan(num(beam.spreadDeg, 6) * RAD));
-          const px = -(dy / (Math.hypot(dx, dy) || 1)), py = dx / (Math.hypot(dx, dy) || 1);
+        /* Each patch: the opening's two ends moved to the wall's inner face,
+         * then along the light from the sill's landing to the head's. Its far
+         * edge fades over `fadeFt` rather than stopping dead. */
+        const roomPts = dl.beams.length ? roomPoints(room) : [];
+        const roomBox = roomPts.length ? [
+          Math.min(...roomPts.map((p) => p[0])), Math.min(...roomPts.map((p) => p[1])),
+          Math.max(...roomPts.map((p) => p[0])), Math.max(...roomPts.map((p) => p[1]))] : null;
+        dl.beams.forEach((beam, k) => {
+          const [a0, b0] = beam.at, n = beam.inward, d = beam.dir;
+          const a = [a0[0] + n[0] * beam.faceFt, a0[1] + n[1] * beam.faceFt];
+          const b = [b0[0] + n[0] * beam.faceFt, b0[1] + n[1] * beam.faceFt];
+          const at = (p, t) => [p[0] + d[0] * t, p[1] + d[1] * t];
+          const quad = [at(a, beam.nearFt), at(b, beam.nearFt), at(b, beam.farFt), at(a, beam.farFt)];
+          /* A low sun over a high sill can land the whole patch past the far
+           * wall; the clip would hide it, so it is not drawn at all. */
+          const qx = quad.map((p) => p[0]), qy = quad.map((p) => p[1]);
+          if (Math.min(...qx) >= roomBox[2] || Math.max(...qx) <= roomBox[0]
+            || Math.min(...qy) >= roomBox[3] || Math.max(...qy) <= roomBox[1]) return;
+          const sunFill = colour('@sunBeam', theme, '#fff3c4');
+          let fill = sunFill, fade = null;
+          if (beam.fadeFt > 0.05) {
+            const gid = `fpsSun-${room.id}-${k}`;
+            /* A gradient's lines of equal opacity are square to its vector.
+             * Run along the light, they would cross an oblique patch's far edge
+             * and fade one corner long before the other; run along the wall's
+             * normal they lie parallel to that edge, which then fades evenly.
+             * Scaled by `facing` so both far corners land on 100%. */
+            const f0 = at(a, beam.farFt - beam.fadeFt), depth = beam.fadeFt * beam.facing;
+            const f1 = [f0[0] + n[0] * depth, f0[1] + n[1] * depth];
+            fade = { from: [P.X(f0[0]), P.Y(f0[1])], to: [P.X(f1[0]), P.Y(f1[1])] };
+            layers.defs.push({
+              tag: 'linearGradient',
+              attrs: { id: gid, gradientUnits: 'userSpaceOnUse', x1: P.X(f0[0]), y1: P.Y(f0[1]), x2: P.X(f1[0]), y2: P.Y(f1[1]) },
+              children: [
+                { tag: 'stop', attrs: { offset: '0%', 'stop-color': sunFill, 'stop-opacity': 1 } },
+                { tag: 'stop', attrs: { offset: '100%', 'stop-color': sunFill, 'stop-opacity': 0 } },
+              ],
+            });
+            fill = `url(#${gid})`;
+          }
           layers.daylight.push({
             tag: 'polygon', roomId: room.id,
+            /* Its geometry as numbers, for `scene.light.day`. */
+            day: { kind: 'patch', pts: quad.map((p) => [P.X(p[0]), P.Y(p[1])]), room: room.id, colour: sunFill, fade },
             attrs: {
-              points: [
-                `${P.X(a[0])},${P.Y(a[1])}`,
-                `${P.X(a[0] + dx) - px * spread},${P.Y(a[1] + dy) - py * spread}`,
-                `${P.X(b[0] + dx) + px * spread},${P.Y(b[1] + dy) + py * spread}`,
-                `${P.X(b[0])},${P.Y(b[1])}`,
-              ].join(' '),
-              fill: colour('@sunBeam', theme, '#fff3c4'), opacity: clamp(beam.strength * 0.5, 0, 0.5) * (flat ? FLAT_WASH.day : 1),
+              points: quad.map((p) => `${P.X(p[0])},${P.Y(p[1])}`).join(' '),
+              fill, opacity: clamp(beam.strength * 0.5, 0, 0.5) * (flat ? FLAT_WASH.day : 1),
               'mix-blend-mode': blendOf('screen'),
               'clip-path': `url(#${clipId})`, 'pointer-events': 'none',
             },
           });
-        }
+        });
       }
 
       /* The even part, once per level. Rooms at one level share a path, and
@@ -2826,6 +3861,7 @@
         ].filter((q) => q[2] - q[0] > 1e-3 && q[3] - q[1] > 1e-3);
       };
       const rectPath = (q) => `M ${P.X(q[0])} ${P.Y(q[1])} L ${P.X(q[2])} ${P.Y(q[1])} L ${P.X(q[2])} ${P.Y(q[3])} L ${P.X(q[0])} ${P.Y(q[3])} Z`;
+      const rectPts = (q) => [[P.X(q[0]), P.Y(q[1])], [P.X(q[2]), P.Y(q[1])], [P.X(q[2]), P.Y(q[3])], [P.X(q[0]), P.Y(q[3])]];
       const levelKey = (v) => Math.round(v * 200) / 200;
       const byLevel = new Map();
       baseFills.forEach(({ room, level }, i) => {
@@ -2833,6 +3869,9 @@
         const key = levelKey(level);
         const own = rectOf(room);
         let pieces = [roomPathOf(room)];
+        /* The same outlines as points, in the same order and winding, so the
+         * canvas fills exactly what the path does. */
+        let polys = [roomPoints(room).map((p) => [P.X(p[0]), P.Y(p[1])])];
         if (own) {
           let rects = [own];
           for (const later of baseFills.slice(i + 1)) {
@@ -2841,19 +3880,23 @@
             if (cut) rects = rects.flatMap((q) => rectMinus(q, cut));
           }
           pieces = rects.map(rectPath);
+          polys = rects.map(rectPts);
         }
-        if (!byLevel.has(key)) byLevel.set(key, { d: [], rooms: [] });
+        if (!byLevel.has(key)) byLevel.set(key, { d: [], polys: [], rooms: [] });
         byLevel.get(key).d.push(...pieces);
+        byLevel.get(key).polys.push(...polys);
         byLevel.get(key).rooms.push(room.id);
       });
       for (const [level, g] of byLevel) {
         if (!g.d.length) continue;
         layers.daylight.push({
           tag: 'path', roomIds: g.rooms,
+          day: { kind: 'fill', polys: g.polys, colour: washFill },
           attrs: {
             d: g.d.join(' '), fill: washFill, opacity: clamp(level * 0.5, 0, 0.45) * (flat ? FLAT_WASH.day : 1),
             /* SCREEN — daylight brightens a floor, it does not cover it. Flat
-             * compositing paints it normally and weaker, for the reason at `flat`. */
+             * compositing paints it normally, which for near-white light is the
+             * same thing (see FLAT_WASH). */
             'mix-blend-mode': blendOf('screen'), 'pointer-events': 'none',
           },
         });
@@ -2895,15 +3938,18 @@
           [a[0] + inward[0] * reach - tx * flare, a[1] + inward[1] * reach - ty * flare]];
         const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
         const gid = `fpsSide-${room.id}-${i}`;
+        const sideStops = [0, 0.1, 0.22, 0.36, 0.52, 0.7, 0.85, 1].map((t) => [Math.round(t * 100) / 100, t >= 1 ? 0 : +(strength * Math.exp(-3 * t)).toFixed(3)]);
         layers.defs.push({
           tag: 'linearGradient',
           attrs: { id: gid, gradientUnits: 'userSpaceOnUse', x1: P.X(mx), y1: P.Y(my), x2: P.X(mx + inward[0] * reach), y2: P.Y(my + inward[1] * reach) },
-          children: [0, 0.1, 0.22, 0.36, 0.52, 0.7, 0.85, 1].map((t) => ({
-            tag: 'stop', attrs: { offset: `${Math.round(t * 100)}%`, 'stop-color': washFill, 'stop-opacity': t >= 1 ? 0 : +(strength * Math.exp(-3 * t)).toFixed(3) },
+          children: sideStops.map(([t, a]) => ({
+            tag: 'stop', attrs: { offset: `${Math.round(t * 100)}%`, 'stop-color': washFill, 'stop-opacity': a },
           })),
         });
         sideNodes.push({
           tag: 'path', roomId: room.id,
+          day: { kind: 'quad', pts: quad.map((p) => [P.X(p[0]), P.Y(p[1])]), zone: key, colour: washFill, stops: sideStops,
+            from: [P.X(mx), P.Y(my)], to: [P.X(mx + inward[0] * reach), P.Y(my + inward[1] * reach)] },
           attrs: Object.assign({
             d: quad.map((p, j) => `${j ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z',
             fill: `url(#${gid})`, opacity: flat ? 0.5 * FLAT_WASH.day : 0.5,
@@ -2915,12 +3961,20 @@
        * the lot costs one filter however many apertures there are; the walls
        * above hide what it softens under them. */
       if (sideNodes.length) {
+        /* The blur's region: the side lights' own box and three deviations
+         * round it, where the blur has all but gone. It was three times the
+         * plan each way, nine times its area, all of it filtered. */
+        const sd = +P.S(0.9).toFixed(2);
+        const xs = sideNodes.flatMap((n) => n.day.pts.map((p) => p[0])), ys = sideNodes.flatMap((n) => n.day.pts.map((p) => p[1]));
+        const fx = Math.floor(Math.min(...xs) - 3 * sd), fy = Math.floor(Math.min(...ys) - 3 * sd);
         layers.defs.push({
-          tag: 'filter', attrs: { id: 'fpsDaySoft', filterUnits: 'userSpaceOnUse', x: -width, y: -height, width: width * 3, height: height * 3 },
-          children: [{ tag: 'feGaussianBlur', attrs: { stdDeviation: +P.S(0.9).toFixed(2) } }],
+          tag: 'filter', attrs: { id: 'fpsDaySoft', filterUnits: 'userSpaceOnUse', x: fx, y: fy,
+            width: Math.ceil(Math.max(...xs) + 3 * sd) - fx, height: Math.ceil(Math.max(...ys) + 3 * sd) - fy },
+          children: [{ tag: 'feGaussianBlur', attrs: { stdDeviation: sd } }],
         });
         layers.daylight.push({
           tag: 'g', attrs: { filter: 'url(#fpsDaySoft)', 'mix-blend-mode': blendOf('screen'), 'pointer-events': 'none' },
+          day: { kind: 'soft', softPx: P.S(0.9) },
           children: sideNodes,
         });
       }
@@ -2995,8 +4049,8 @@
         Object.assign({}, lightCfg, { reflectance: floorReflectance(key) })));
     }
 
-    const scrim = lightCfg.enabled ? Light().scrimOpacity(sunScene ? sunScene.day : 1, lightCfg) : 0;
-    if (scrim > 0.005) {
+    const scrim = lightCfg.enabled && !neutral ? Light().scrimOpacity(sunScene ? sunScene.day : 1, lightCfg) : 0;
+    if (scrim > 0.005 && lightSvg) {
       layers.scrim.push({
         tag: 'rect',
         attrs: {
@@ -3047,6 +4101,7 @@
      * edge it thins out rather than ending in a line. It used to be a flat
      * rectangle per room, and in an open space that was a box of light. */
     const fillLights = [];
+    const spillData = [];
     if (lightCfg.enabled) {
       let spillN = 0;
       const faintest = num((lightCfg.pool || {}).faintest, 0.012);
@@ -3092,7 +4147,7 @@
          * crosses it, which a mask cannot do. So each tinted run gets a band on
          * its outward side in the landed colour, fading over its reach. */
         if (zoneCfg.enabled === false) continue;
-        const spillFt = num(zoneCfg.spillFt, 8);
+        const spillFt = num(zoneCfg.spillFt, Light().DEFAULTS.zones.spillFt);
         for (const part of (floor.rooms || []).filter((r) => (primaryRoom(floor, r) || r).id === key)) {
           for (const run of transmissiveRuns(part, floor, bDoc, defaults, edgeIsExteriorHere)) {
             if (!run.encloses || !run.tint) continue;
@@ -3109,10 +4164,19 @@
             const quad = [a, b, [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]];
             const fill = mixColour(lightCol, colour(run.tint, theme, '#ffffff'));
             const gid = `fpsSpill-${part.id}-${spillN++}`;
+            const spillStops = [[0, 1], [0.35, 0.5], [0.7, 0.15], [1, 0]];
+            if (lightData) {
+              spillData.push({
+                pts: quad.map((p) => [P.X(p[0]), P.Y(p[1])]),
+                from: [P.X(mx), P.Y(my)], to: [P.X(mx + nx), P.Y(my + ny)],
+                colour: hexColour(fill), stops: spillStops, opacity: carried * (flat ? FLAT_WASH.spill : 1),
+              });
+            }
+            if (!lightSvg) continue;
             layers.defs.push({
               tag: 'linearGradient',
               attrs: { id: gid, gradientUnits: 'userSpaceOnUse', x1: P.X(mx), y1: P.Y(my), x2: P.X(mx + nx), y2: P.Y(my + ny) },
-              children: [[0, 1], [0.35, 0.5], [0.7, 0.15], [1, 0]].map(([o, s]) => ({
+              children: spillStops.map(([o, s]) => ({
                 tag: 'stop', attrs: { offset: `${Math.round(o * 100)}%`, 'stop-color': fill, 'stop-opacity': s },
               })),
             });
@@ -3150,6 +4214,21 @@
       }
       const kind = item.kind || type.kind;
       if (kind === 'furniture') {
+        /* Furniture bound to nothing draws the same whatever the house is
+         * doing; furniture bound to an entity draws its state. Either way the
+         * previous build's nodes are good if nothing it reads has moved. */
+        const itemKey = record ? JSON.stringify([item.entity && states ? (states[item.entity] || null) : null, motion]) : null;
+        const itemAgain = prior && prior.items.get(item);
+        if (itemAgain && itemAgain.key === itemKey) {
+          layers.defs.push(...itemAgain.defs);
+          for (const id of itemAgain.ids) patternIds.add(id);
+          for (const warning of itemAgain.warnings) warnings.push({ ...warning });
+          layers[itemAgain.layer].push(...itemAgain.nodes);
+          record.items.set(item, itemAgain);
+          continue;
+        }
+        const itemDefsFrom = layers.defs.length, itemWarnFrom = warnings.length;
+        const itemIdsBefore = record ? new Set(patternIds) : null;
         const p = Object.assign({}, type.defaults || {}, item.props || {});
         /* The item's own choice always wins; absent that, the house/floor
          * cascade decides — `type.defaults.indicators` merged in above is
@@ -3212,6 +4291,15 @@
            * all of its leaves back onto one axis. */
           if (p.rot) n.attrs.transform = [`rotate(${p.rot} ${c.X + c.W / 2} ${c.Y + c.H / 2})`, n.attrs.transform].filter(Boolean).join(' ');
           target.push(n);
+        }
+        if (record) {
+          record.items.set(item, {
+            key: itemKey, layer: type.aboveDaylight ? 'overDaylight' : 'furniture',
+            nodes: furnitureNodes.map(seal),
+            defs: layers.defs.slice(itemDefsFrom).map(seal),
+            ids: [...patternIds].filter((id) => !itemIdsBefore.has(id)),
+            warnings: warnings.slice(itemWarnFrom).map((w) => ({ ...w })),
+          });
         }
       } else {
         const ctx = {
@@ -3288,18 +4376,24 @@
      * is gone, and the tint and the halo are what say a lamp is on.
      */
     const allLights = lampLights.concat(fillLights);
+    const lightGroups = { cuts: [], tints: [] };
     if (lightCfg.enabled && allLights.length) {
       const nightness = lightCfg.scrim > 0 ? clamp(scrim / lightCfg.scrim, 0, 1) : 0;
       const maxWash = clamp(num(lightCfg.maxWash, 0.92), 0.01, 1);
       const tintK = clamp(num(lightCfg.tint, 0.4), 0, 1) * (0.3 + 0.7 * nightness);
       const hexOf = (c) => (Light().parseColour(c) || [255, 200, 140])
         .map((v) => clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0')).join('');
-      const made = new Set();
+      /* Each gradient once, by id — the first lamp to ask for a profile
+       * sets its stops. `made` keeps them, rounded exactly as the SVG writes
+       * them, so `scene.light` draws the same numbers. */
+      const made = new Map();
       const gradient = (id, colourHex, stops, scale) => {
         if (made.has(id)) return;
-        made.add(id);
-        layers.defs.push({ tag: 'radialGradient', attrs: { id }, children: stops.map(([t, a]) => ({
-          tag: 'stop', attrs: { offset: `${+(t * 100).toFixed(1)}%`, 'stop-color': colourHex, 'stop-opacity': +clamp(a * scale, 0, 1).toFixed(3) },
+        const rounded = stops.map(([t, a]) => [+(t * 100).toFixed(1), +clamp(a * scale, 0, 1).toFixed(3)]);
+        made.set(id, { colour: colourHex, stops: rounded.map(([o, a]) => [+(o / 100).toFixed(4), a]) });
+        if (!lightSvg) return;
+        layers.defs.push({ tag: 'radialGradient', attrs: { id }, children: rounded.map(([o, a]) => ({
+          tag: 'stop', attrs: { offset: `${o}%`, 'stop-color': colourHex, 'stop-opacity': a },
         })) });
       };
       /* A lamp's profile depends only on how far its peak is above the
@@ -3313,11 +4407,13 @@
             stops: [[0, lv], [ff, lv], [ff + (1 - ff) * 0.35, lv * 0.62], [ff + (1 - ff) * 0.7, lv * 0.22], [1, 0]] };
         }
         const k = L.peakFc / Math.max(1e-9, Light().faintestFc(lightCfg));
-        return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}`, stops: Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg) };
+        /* `lampStops`: how finely a lamp's pool is graded (quality.js: 6, 11,
+         * 16); 11 unless a host's quality level says otherwise. */
+        return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}`, stops: Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg, opts.lampStops) };
       };
       const shapeNodes = (L, fill, opacity) => {
         if (L.kind === 'stroke') {
-          return L.bands.map((b) => ({ tag: 'path', attrs: {
+          return L.bands.map((b) => ({ tag: 'path', pts: L.pts, attrs: {
             d: L.d, fill: 'none', stroke: fill, 'stroke-width': b.width, 'stroke-linejoin': 'round',
             opacity: +clamp(b.alpha * opacity, 0, 1).toFixed(3),
           } }));
@@ -3351,13 +4447,13 @@
       const held = (key) => (key.startsWith('zone:') ? { mask: `url(#fpsZone-${key.slice(5)})` }
         : key.startsWith('clip:') ? { 'clip-path': `url(#fpsClip-${key.slice(5)})` } : {});
       /* On the page a flat plan holds a zone with its clip; the scrim's own
-       * mask is drawn off the page (`scrimDoc`), so it keeps the exact one. */
+       * mask keeps the exact one (and so does the light canvas). */
       const heldInPage = (key) => (flat && key.startsWith('zone:')
         ? { 'clip-path': `url(#fpsZoneClip-${key.slice(5)})` } : held(key));
       const tintOf = (kids) => (flat ? kids.map((n) => Object.assign({}, n, {
         attrs: Object.assign({}, n.attrs, { opacity: +(num(n.attrs.opacity, 1) * FLAT_WASH.tint).toFixed(3) }),
       })) : kids);
-      if (layers.scrim.length) {
+      if (layers.scrim.length && lightSvg) {
         layers.defs.push({
           tag: 'mask', attrs: { id: 'fpsLit', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width, height },
           children: [{ tag: 'rect', attrs: { x: 0, y: 0, width, height, fill: '#fff' } }]
@@ -3365,10 +4461,29 @@
         });
         layers.scrim[0].attrs.mask = 'url(#fpsLit)';
       }
-      if (tintK > 0.004) {
+      if (tintK > 0.004 && lightSvg) {
         for (const [key, kids] of tints) {
           layers.lampWash.push({ tag: 'g', attrs: Object.assign({ 'mix-blend-mode': blendOf('multiply'), 'pointer-events': 'none' }, heldInPage(key)), children: tintOf(kids) });
         }
+      }
+      if (lightData) {
+        /* The same groups as data: what holds each (the zone's exact mask,
+         * its solid outline, a room's outline, or nothing) and its shapes. */
+        const shapeOf = (n) => {
+          const a = n.attrs;
+          if (n.tag === 'path') return { kind: 'band', pts: n.pts, width: a['stroke-width'], colour: hexColour(a.stroke), opacity: num(a.opacity, 1) };
+          const g = /^url\(#(.+)\)$/.exec(a.fill || '');
+          const grad = g ? made.get(g[1]) : null;
+          const rot = /^rotate\(([-\d.e]+)/.exec(a.transform || '');
+          return { kind: 'field', cx: a.cx, cy: a.cy, rx: a.r !== undefined ? a.r : a.rx, ry: a.r !== undefined ? a.r : a.ry,
+            rot: rot ? Number(rot[1]) : 0, colour: hexColour(grad ? grad.colour : a.fill), stops: grad ? grad.stops : [[0, 1], [1, 1]],
+            opacity: num(a.opacity, 1) };
+        };
+        const holdOf = (key, inPage) => (key.startsWith('zone:') ? { hold: inPage && flat ? 'solid' : 'mask', zone: key.slice(5) }
+          : key.startsWith('clip:') ? { hold: 'room', room: key.slice(5) } : { hold: null });
+        lightGroups.cuts = [...cuts].map(([key, kids]) => Object.assign(holdOf(key, false), { shapes: kids.map(shapeOf) }));
+        lightGroups.tints = tintK > 0.004
+          ? [...tints].map(([key, kids]) => Object.assign(holdOf(key, true), { shapes: tintOf(kids).map(shapeOf) })) : [];
       }
     }
 
@@ -3672,45 +4787,95 @@
       });
     }
 
+    /* The night and the lamps' light as data, for a canvas (`opts.light`).
+     * Everything is in scene units, already projected. Outlines are point
+     * lists wound one way, so a union of rooms never cancels out. */
+    let light;
+    if (lightData) {
+      const ptsOf = (r) => wound(roomPoints(r).map((p) => [P.X(p[0]), P.Y(p[1])]));
+      const zones = {}, rooms = {};
+      const need = (g) => {
+        if (g.zone && !zones[g.zone]) {
+          const z = zoneShapes.get(g.zone);
+          if (!z) { g.hold = null; delete g.zone; return; }
+          zones[g.zone] = {
+            solid: z.partRooms.map(ptsOf),
+            lobes: z.fades.map((f) => ({
+              cx: P.X(f.cx), cy: P.Y(f.cy), rx: P.S(f.along), ry: P.S(f.across), rot: f.deg || 0, stops: ZONE_FADE,
+              clip: f.rooms && f.rooms.length
+                ? (floor.rooms || []).filter((r) => f.rooms.includes((primaryRoom(floor, r) || r).id)).map(ptsOf) : null,
+            })),
+          };
+        }
+        if (g.room && !rooms[g.room]) {
+          const r = (floor.rooms || []).find((x) => x.id === g.room);
+          rooms[g.room] = r ? ptsOf(r) : [];
+        }
+      };
+      /* Daylight: the patches, the even fills and the softened side light,
+       * in the order the SVG draws them, read off its nodes. */
+      const dayItems = [];
+      for (const n of layers.daylight) {
+        const d = n.day;
+        if (!d) continue;
+        const opacity = num(n.attrs.opacity, 1);
+        /* A theme colour's own alpha goes into the opacity, as the SVG's fill
+         * applies it, and the colour itself is opaque. */
+        if (d.kind === 'patch') dayItems.push({ kind: 'patch', pts: d.pts, room: d.room, colour: hexColour(d.colour), opacity: opacity * alphaOf(d.colour), fade: d.fade });
+        else if (d.kind === 'fill') dayItems.push({ kind: 'fill', polys: d.polys, colour: hexColour(d.colour), opacity: opacity * alphaOf(d.colour) });
+        else if (d.kind === 'soft') {
+          dayItems.push({ kind: 'soft', softPx: d.softPx, groups: (n.children || []).filter((c) => c.day).map((c) => ({
+            hold: flat ? 'solid' : 'mask', zone: c.day.zone,
+            shapes: [{ kind: 'quad', pts: c.day.pts, colour: hexColour(c.day.colour), stops: c.day.stops, from: c.day.from, to: c.day.to,
+              opacity: num(c.attrs.opacity, 1) * alphaOf(c.day.colour) }],
+          })) });
+        }
+      }
+      for (const it of dayItems) {
+        if (it.kind === 'patch') need({ room: it.room });
+        if (it.kind === 'soft') it.groups.forEach(need);
+      }
+      lightGroups.cuts.forEach(need);
+      lightGroups.tints.forEach(need);
+      light = {
+        width, height, compositing: flat ? 'flat' : 'blend',
+        /* A theme's night colour may carry its own alpha (rgba); the SVG
+         * multiplies it into the rect's opacity, so the strength does too. */
+        night: scrim > 0.005 ? (() => {
+          const c = colour('@nightScrim', theme, '#060a14');
+          return { colour: hexColour(c), strength: scrim * alphaOf(c) };
+        })() : null,
+        cuts: lightGroups.cuts, spill: spillData, tints: lightGroups.tints, zones, rooms,
+        day: dayItems.length ? { items: dayItems } : null,
+      };
+    }
+    /* Drawn by the canvas instead: the daylight layer and the definitions
+     * only it used leave the SVG. */
+    if (!lightSvg && layers.daylight.length) {
+      const drop = new Set(defsFor(layers.defs, [layers.daylight]).map((d) => (d.attrs || {}).id).filter(Boolean));
+      const keep = new Set(defsFor(layers.defs, order.filter((k) => k !== 'daylight').map((k) => layers[k] || [])).map((d) => (d.attrs || {}).id).filter(Boolean));
+      layers.defs = layers.defs.filter((d) => !(d.attrs && d.attrs.id && drop.has(d.attrs.id) && !keep.has(d.attrs.id)));
+      layers.daylight = [];
+    }
+
     /* roomLevels is handed back rather than kept private because the control
      * surfaces and the dashboard glance cards all want to say "3 of 8 lights,
      * 62% lit" about the same room, and recomputing it in three places is how
      * three slightly different answers appear on one screen. */
-    /* The scrim, cut by every lamp, as a document of its own for a flat
-     * plan (see `flat`): its rect, its mask and only the defs those reach —
-     * followed through url(#…) references, so a zone mask brings its fade
-     * gradient and lobe clips and nothing else of the plan. Only a MASKED scrim
-     * needs it; a plain dark rect is cheap to draw in the page. */
-    let scrimDoc;
-    if (flat && layers.scrim.length && layers.scrim[0].attrs.mask === 'url(#fpsLit)') {
-      const byId = new Map(layers.defs.filter((d) => d.attrs && d.attrs.id).map((d) => [d.attrs.id, d]));
-      const refsOf = (n, out) => {
-        for (const v of Object.values(n.attrs || {})) {
-          for (const m of String(v).matchAll(/url\(#([^)\s]+)\)/g)) out.push(m[1]);
-        }
-        for (const c of n.children || []) refsOf(c, out);
-        return out;
-      };
-      const wanted = new Set();
-      const queue = refsOf(layers.scrim[0], []);
-      while (queue.length) {
-        const id = queue.pop();
-        if (wanted.has(id) || !byId.has(id)) continue;
-        wanted.add(id);
-        refsOf(byId.get(id), queue);
-      }
-      const used = layers.defs.filter((d) => d.attrs && wanted.has(d.attrs.id)).map(nodeToSvg).join('');
-      scrimDoc = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`
-        + `<defs>${used}</defs>${nodeToSvg(layers.scrim[0])}</svg>`;
-    }
-
-    return {
-      scrimDoc,
+    const built = {
+      light,
       width, height, projector: P, order, layers, chips: chipHits,
       sun: sunScene, sunConfig: sunCfg, darkFloor, warnings,
       lighting: lightCfg, scrim, motion,
       roomLevels: Object.fromEntries(roomLevels),
     };
+    /* Not enumerable, so it is in no serialisation and no copy of the scene. */
+    if (record) Object.defineProperty(built, REUSE, { value: record });
+    /* Each wall as drawn — its line, body, type and the rooms that share it —
+     * for anything that asks what the walls ARE rather than what they look
+     * like. Not enumerable, for the same reason as the reuse record. */
+    Object.defineProperty(built, 'walls', { get: wallList });
+    return built;
   }
 
   /* ------------------------------------------------------- hit targets */
@@ -3739,6 +4904,10 @@
    * means it holds however the plan was drawn.
    */
   function hitTargets(floor, library, P, states, chips, opts) {
+    return withGeometry(() => hitTargetsOf(floor, library, P, states, chips, opts));
+  }
+
+  function hitTargetsOf(floor, library, P, states, chips, opts) {
     const out = [];
     /* `roomStroke` widens a room's target to include the wall drawn on its
      * edge, so clicking the wall selects the room it belongs to — a wall is not
@@ -3906,7 +5075,23 @@
    * move these into `style`. */
   const STYLE_ONLY = new Set(['mix-blend-mode', 'isolation']);
 
+  /* A frozen node cannot change, so its markup is made once. The nodes that
+   * are frozen are the ones shared between scenes — kept flooring (see
+   * flooring.js) and the static layers a dashboard reuses — which are most of
+   * the plan, and which the card and the editor otherwise serialised again on
+   * every repaint only to find them unchanged. */
+  const svgMemo = canWeak ? new WeakMap() : null;
+
   function nodeToSvg(n) {
+    if (svgMemo && Object.isFrozen(n)) {
+      let s = svgMemo.get(n);
+      if (s === undefined) { s = nodeMarkup(n); svgMemo.set(n, s); }
+      return s;
+    }
+    return nodeMarkup(n);
+  }
+
+  function nodeMarkup(n) {
     const entries = Object.entries(n.attrs || {}).filter(([, v]) => v !== undefined && v !== null);
     const css = entries.filter(([k]) => STYLE_ONLY.has(k)).map(([k, v]) => `${k}:${v}`);
     const own = entries.find(([k]) => k === 'style');
@@ -3920,105 +5105,138 @@
     return `<${n.tag} ${attrs}/>`;
   }
 
+  /* Bring a DOM container's children in line with `nodes`, keeping every
+   * element whose markup has not changed. Browser only; shared by the editor
+   * canvas and the dashboard card.
+   *
+   * Elements are matched by what they DRAW — the node's own serialised markup
+   * — rather than by position, so a node inserted near the start of a layer
+   * (one more lamp's pool, one more swing arc) costs one new element instead
+   * of a rebuilt layer, and an unchanged spinning fan keeps spinning. Markup
+   * is a stronger key than an owner id plus an index: two nodes that draw the
+   * same thing are interchangeable, and a node that draws something different
+   * needs a new element whichever object it belongs to.
+   *
+   * `prev` is what the last call returned for this container, and the
+   * container must not have been changed by anyone else since. A layer handed
+   * back as the very same frozen nodes (see `reuse` in build) is recognised
+   * by identity and costs nothing at all. */
+  function patchChildren(parent, nodes, prev, make) {
+    if (prev && prev.nodes.length === nodes.length
+      && nodes.every((n, i) => n === prev.nodes[i] && Object.isFrozen(n))) return prev;
+    const strs = nodes.map((n) => nodeToSvg(n));
+    const pool = new Map();
+    if (prev) {
+      for (let i = 0; i < prev.strs.length; i++) {
+        const list = pool.get(prev.strs[i]);
+        if (list) list.push(prev.els[i]); else pool.set(prev.strs[i], [prev.els[i]]);
+      }
+    }
+    const els = new Array(nodes.length);
+    for (let i = 0; i < nodes.length; i++) {
+      const list = pool.get(strs[i]);
+      els[i] = list && list.length ? list.shift() : make(nodes[i]);
+    }
+    for (const list of pool.values()) for (const e of list) if (e.parentNode === parent) parent.removeChild(e);
+    let cursor = parent.firstChild;
+    for (const e of els) {
+      if (e === cursor) cursor = cursor.nextSibling;
+      else parent.insertBefore(e, cursor);
+    }
+    while (cursor) { const next = cursor.nextSibling; parent.removeChild(cursor); cursor = next; }
+    return { nodes, strs, els };
+  }
+
+  /* ------------------------------------------------------------ slices
+   *
+   * A host that draws the light into canvases (`opts.light: 'data'`) shows
+   * the plan as a stack: the SVG of the floors, the daylight canvas, the SVG
+   * of the walls, openings and furniture, the night canvas, and the SVG above
+   * it all, which alone takes pointer events. A lamp switched then repaints
+   * the night canvas and the top slice; the floors, walls and furniture are
+   * never touched.
+   *
+   * `slicePlan(order, canvas)` splits a scene's layer order that way — or,
+   * with no canvas, answers the whole plan as one SVG, the masked scrim and
+   * all. `defsFor(defs, lists)` is the defs a slice needs: only what its nodes
+   * reach through url(#…), followed through the defs themselves, plus the
+   * style sheet. Each slice carries its own, so no SVG refers into another. */
+  /* The layers each light canvas draws instead of the SVG. */
+  const CANVAS_LAYERS = { daylight: 'day', scrim: 'night', lampWash: 'night' };
+  function slicePlan(order, canvas) {
+    if (!canvas || !order.some((k) => CANVAS_LAYERS[k])) return [{ key: 'plan', kind: 'svg', layers: order.slice() }];
+    const out = [];
+    for (const k of order) {
+      const key = CANVAS_LAYERS[k] || null;
+      const last = out[out.length - 1];
+      if (last && (key ? last.key === key : last.kind === 'svg')) { last.layers.push(k); continue; }
+      out.push(key ? { key, kind: 'canvas', layers: [k] } : { key: 'svg', kind: 'svg', layers: [k] });
+    }
+    /* The SVG slices are the one under everything, the one over everything
+     * (the hit targets go there), and those between. */
+    const svgs = out.filter((x) => x.kind === 'svg');
+    svgs.forEach((x, i) => { x.key = i === 0 ? 'under' : i === svgs.length - 1 ? 'over' : (svgs.length > 3 ? `mid${i}` : 'mid'); });
+    return out;
+  }
+
+  /* The ids a node reaches through url(#…), once per node: reused nodes
+   * (walls, floors) are the same objects paint after paint. */
+  const REFS = new WeakMap();
+  function refsOf(node) {
+    let out = REFS.get(node);
+    if (out) return out;
+    out = [];
+    for (const v of Object.values(node.attrs || {})) {
+      if (typeof v !== 'string' || v.indexOf('url(#') < 0) continue;
+      for (const m of v.matchAll(/url\(#([^)\s]+)\)/g)) out.push(m[1]);
+    }
+    for (const c of node.children || []) for (const id of refsOf(c)) out.push(id);
+    REFS.set(node, out);
+    return out;
+  }
+
+  function defsFor(defs, lists) {
+    const byId = new Map();
+    for (const d of defs) if (d.attrs && d.attrs.id) byId.set(d.attrs.id, d);
+    const wanted = new Set();
+    const queue = [];
+    for (const list of lists) for (const n of list) for (const id of refsOf(n)) queue.push(id);
+    while (queue.length) {
+      const id = queue.pop();
+      if (wanted.has(id) || !byId.has(id)) continue;
+      wanted.add(id);
+      for (const r of refsOf(byId.get(id))) queue.push(r);
+    }
+    return defs.filter((d) => (d.attrs && d.attrs.id ? wanted.has(d.attrs.id) : d.tag === 'style'));
+  }
+
+  /* The zones' soft lobe through an aperture, as [offset, alpha] stops. */
+  const ZONE_FADE = [[0, 1], [0.35, 0.8], [0.65, 0.35], [1, 0]];
+
+  /* A polygon wound counter-clockwise on screen (positive area with y down). */
+  function wound(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p[0] * q[1] - q[0] * p[1];
+    }
+    return a < 0 ? pts.slice().reverse() : pts;
+  }
+
   function toSvg(scene) {
     const defs = scene.layers.defs.map(nodeToSvg).join('');
     const body = scene.order.map((k) => `<g id="fps-${k}">${(scene.layers[k] || []).map(nodeToSvg).join('')}</g>`).join('');
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${scene.width} ${scene.height}" width="${scene.width}" height="${scene.height}" font-family="ui-sans-serif,system-ui,sans-serif"><defs>${defs}</defs>${body}</svg>`;
   }
 
-  /* The night scrim of a flat scene as a bitmap — browser only, and shared by
-   * the dashboard card and the editor so both follow one set of rules.
-   *
-   * `scrimDoc` is drawn into a canvas off the page (Image → canvas → PNG blob
-   * URL, at up to 2x) once per distinct doc. `get(scene, onReady)` answers the
-   * URL to show NOW: this doc's bitmap when it exists, else the previous one
-   * while this one draws — so a lamp switching on never flashes the plan —
-   * else null, and the caller shows the masked scrim. `onReady` runs when a new
-   * bitmap lands, or when drawing failed for good (after which `get` answers
-   * null and the masked scrim stays). */
-  function scrimBitmaps() {
-    let doc = null, url = null, pending = null, failed = false, held = null;
-    const draw = (text, w, h) => new Promise((resolve, reject) => {
-      const scale = Math.min(2, Math.max(1, (typeof window !== 'undefined' && window.devicePixelRatio) || 1));
-      const W = Math.max(1, Math.round(w * scale)), H = Math.max(1, Math.round(h * scale));
-      const sized = text.replace(/^<svg([^>]*?) width="[^"]*" height="[^"]*"/, `<svg$1 width="${W}" height="${H}"`);
-      const src = URL.createObjectURL(new Blob([sized], { type: 'image/svg+xml' }));
-      const img = new Image();
-      img.onload = () => {
-        try {
-          const canvas = document.createElement('canvas');
-          canvas.width = W;
-          canvas.height = H;
-          canvas.getContext('2d').drawImage(img, 0, 0, W, H);
-          canvas.toBlob((blob) => {
-            if (!blob) { reject(new Error('scrim bitmap')); return; }
-            const out = URL.createObjectURL(blob);
-            /* Decoded BEFORE anyone is told it is ready, and held so the
-             * browser keeps it decoded. An <image> pointed at a picture nobody
-             * has decoded shows nothing for the frames the decode takes — and
-             * with the old night gone and the new one not yet painted, the
-             * whole floor flashed un-darkened each time a light changed. */
-            const probe = new Image();
-            const ready = () => { held = probe; resolve(out); };
-            probe.onload = () => (probe.decode ? probe.decode().then(ready, ready) : ready());
-            probe.onerror = ready;
-            probe.src = out;
-          }, 'image/png');
-        } catch (e) {
-          reject(e);
-        } finally {
-          URL.revokeObjectURL(src);
-        }
-      };
-      img.onerror = () => { URL.revokeObjectURL(src); reject(new Error('scrim image')); };
-      img.src = src;
-    });
-    return {
-      get(scene, onReady) {
-        if (failed || !scene || !scene.scrimDoc) return null;
-        /* No browser to draw with (a test, a server build): the masked scrim. */
-        if (typeof document === 'undefined' || typeof Image === 'undefined' || typeof URL === 'undefined'
-          || typeof URL.createObjectURL !== 'function') { failed = true; return null; }
-        if (doc === scene.scrimDoc) return url;
-        if (pending !== scene.scrimDoc) {
-          const want = scene.scrimDoc;
-          pending = want;
-          draw(want, scene.width, scene.height).then((next) => {
-            if (pending !== want) { URL.revokeObjectURL(next); return; }
-            const old = url;
-            doc = want; url = next; pending = null;
-            if (old) setTimeout(() => URL.revokeObjectURL(old), 2000);
-            if (onReady) onReady();
-          }, () => {
-            failed = true; pending = null;
-            if (onReady) onReady();
-          });
-        }
-        return url;
-      },
-    };
-  }
-
-  /* The scrim layer to put on the page: the bitmap when there is one, the
-   * masked scrim otherwise. */
-  /* `decoding="sync"`: paint the plan WITH this picture or not at all. Left to
-   * decode on its own, a large image is drawn in a later frame than the page
-   * around it, and for that frame the floor had no night on it. */
-  function scrimLayer(scene, url) {
-    return url ? [{ tag: 'image', attrs: {
-      href: url, x: 0, y: 0, width: scene.width, height: scene.height, preserveAspectRatio: 'none', 'pointer-events': 'none',
-      decoding: 'sync',
-    } }] : (scene.layers.scrim || []);
-  }
-
   return {
-    scrimBitmaps, scrimLayer,
-    build, toSvg, nodeToSvg, STYLE_ONLY, lightItems, resolveType, specLine, hitTargets,
+    slicePlan, defsFor,
+    build, planFrame, toSvg, nodeToSvg, patchChildren, STYLE_ONLY, lightItems, resolveType, specLine, hitTargets,
     openingEdgeOf, pointOn, edgeIsExterior,
     makeProjector, roomPoints, roomBBox, roomCentroid, pointInRoom, roomAt, roomEdges,
     primaryRoom, colour, stateOf, lampColour, openingIsOpen, openingState, openingTransmission, coneNodes, MOTION_CSS,
     variantOf, schemeOf, markerRadius, markerExtent, labelText, thresholdColour, labelMetrics,
     coveringOpenness, coveringTransmission, insetPolygon, polygonArea,
-    WALL_NORMAL,
+    WALL_NORMAL, outwardDeg, WALL_TOL, wallFaceAt,
   };
 }));

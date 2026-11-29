@@ -11,7 +11,7 @@ same renderer — not a design tool that exports to something else.
 [![Add repository to your Home Assistant instance](https://my.home-assistant.io/badges/supervisor_store.svg)](https://my.home-assistant.io/redirect/supervisor_store/?repository_url=https%3A%2F%2Fgithub.com%2Fkarthikbabuks%2Ffloorplan-studio)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![App version](https://img.shields.io/badge/app-0.0.1-informational.svg)](floorplan_studio/CHANGELOG.md)
+[![App version](https://img.shields.io/badge/app-0.0.2-informational.svg)](floorplan_studio/CHANGELOG.md)
 [![Stage](https://img.shields.io/badge/stage-alpha-orange.svg)](#status)
 [![Tested](https://img.shields.io/badge/tested-on%20a%20real%20Home%20Assistant-2ea44f.svg)](#status)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](THIRD_PARTY_NOTICES.md)
@@ -37,7 +37,7 @@ things added. <a href="./docs/hero.mp4">Watch it as a sharper video</a>.</sub>
 
 ## Status
 
-> **Alpha — tested on a real home, and ready to try.** App version 0.0.1.
+> **Alpha — tested on a real home, and ready to try.** App version 0.0.2.
 > Floorplan Studio runs on a real Home Assistant OS installation: a
 > multi-storey home with close to two hundred bound entities, drawn in the
 > editor, generated into a dashboard and used from desktop browsers and the
@@ -103,9 +103,9 @@ does is what your dashboard does.
 
 <div align="center">
 
-<img src="./docs/showcase-plan.svg" alt="The demo house as a still at golden hour: three bedrooms and a study on the quiet side, an open-plan living and dining room in oak chevron parquet opening onto a teak terrace, a Carrara marble hallway running the length of the plan, and a service yard with tank, inverter and solar." width="860">
+<img src="./docs/showcase-plan.svg" alt="The demo house as a still in the afternoon sun: three bedrooms and a study on the quiet side, an open-plan living and dining room in oak chevron parquet opening onto a teak terrace, a Carrara marble hallway running the length of the plan, and a service yard with tank, inverter and solar." width="860">
 
-<sub>The same invented house as a still, at golden hour. Not a mockup — the
+<sub>The same invented house as a still, in the afternoon sun. Not a mockup — the
 renderer's own output, and the same code that draws your editor and your
 dashboard. <code>node tools/make-showcase.js --test</code> asserts the plan is
 still a building, down to "no door opens onto the furniture".</sub>

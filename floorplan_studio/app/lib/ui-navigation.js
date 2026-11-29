@@ -16,6 +16,11 @@
     'panel:opening': { label: 'Opening', instruction: 'Choose Select, then click a door, gate, shutter or window on the plan to open its inspector.' },
     'section:opening.mechanism': { parent: 'panel:opening', label: 'Opening mechanism' },
     'section:opening.state': { parent: 'panel:opening', label: 'State on the plan' },
+    /* The top bar's two menus. A path through one reads "Top bar → File →
+     * Export…", which is where the button actually is; before the bar was
+     * grouped, every one of these hung straight off the top bar. */
+    'dialog:file': { parent: 'topbar', label: 'File', element: 'btnFileMenu' },
+    'dialog:view': { parent: 'topbar', label: 'View', element: 'btnViewMenu' },
     'dialog:sun': { parent: 'topbar', label: 'Sun', element: 'btnSun' },
     'dialog:lighting': { parent: 'topbar', label: 'Light', element: 'btnLighting' },
     'dialog:logic': { parent: 'topbar', label: 'Logic', element: 'btnLogic' },
@@ -23,18 +28,19 @@
     'dialog:house-card': { parent: 'dialog:dashboard', label: 'Configure the house card…' },
     'dialog:floor-cards': { parent: 'dialog:dashboard', label: 'Configure the floor cards…' },
     'dialog:appearance': { parent: 'dialog:dashboard', label: 'Appearance & behaviour…' },
-    'dialog:import': { parent: 'topbar', label: 'Import…', element: 'btnImport' },
-    'dialog:export': { parent: 'topbar', label: 'Export…', element: 'btnExport' },
-    'field:ui.advanced': { parent: 'topbar', label: 'Advanced', element: 'advancedMode', toggle: true },
+    'dialog:import': { parent: 'dialog:file', label: 'Import…', element: 'btnImport' },
+    'dialog:export': { parent: 'dialog:file', label: 'Export…', element: 'btnExport' },
+    'field:ui.advanced': { parent: 'dialog:view', label: 'Advanced', element: 'advancedMode', toggle: true },
     /* `glyph`: the control shows a symbol, so it is LABELLED for a screen
      * reader rather than having its text replaced with the label — rewriting
      * "S" to "Shortcut buttons" would break the button it names. */
     'field:ui.quickbar': { parent: 'topbar', label: 'Shortcut buttons', element: 'btnQuickBar', glyph: true },
     'field:ui.multiSelect': { parent: 'field:ui.quickbar', label: 'Multi' },
-    'dialog:shortcuts': { parent: 'topbar', label: 'Keyboard shortcuts', element: 'btnShortcuts', glyph: true },
+    'dialog:shortcuts': { parent: 'dialog:view', label: 'Keyboard shortcuts', element: 'btnShortcuts', glyph: true },
+    'dialog:bench': { parent: 'dialog:view', label: 'Benchmark this device', element: 'btnBench' },
     'dialog:more': { parent: 'topbar', label: 'More', element: 'btnMore', glyph: true,
-      instruction: 'On a narrow screen the top bar folds its Sun, Light, Logic, Dashboard, Import and Export buttons, the theme picker and the view switches into this menu.' },
-    'field:project.activeTheme': { parent: 'topbar', label: 'Editor theme', element: 'themePick', input: true },
+      instruction: 'On a narrow screen the top bar folds its File and View menus, the Notes, Sun, Light and Logic buttons and Dashboard into this panel, laid open under those headings.' },
+    'field:project.activeTheme': { parent: 'dialog:view', label: 'Editor theme', element: 'themePick', input: true },
     'dialog:notes': { parent: 'topbar', label: 'Notes', element: 'btnNotes' },
     /* The grid controls are the one cluster that lives in the STATUS BAR
      * rather than in a panel or a dialog, so it needs saying outright — a
@@ -172,7 +178,11 @@
         const text = [...el.parentNode.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
         if (text) text.textContent = ' ' + loc.label;
       } else {
-        const text = [...el.childNodes].reverse().find((n) => n.nodeType === 3 && n.textContent.trim());
+        /* A button with a drawn icon keeps its word in a `.lbl` span (so a
+         * narrow bar can hide the word and keep the icon); the label goes
+         * there rather than into a stray text node beside the icon. */
+        const host = el.querySelector(':scope > .lbl') || el;
+        const text = [...host.childNodes].reverse().find((n) => n.nodeType === 3 && n.textContent.trim());
         if (text) text.textContent = loc.label;
       }
     }

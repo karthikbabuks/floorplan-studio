@@ -30,37 +30,76 @@
   </nav>
 
   <div class="topbar-actions">
+    <!-- Everything from here to the end of this div is `display: contents` on a
+         wide screen — laid out by `.topbar-actions` as one row — and a dropdown
+         under the ⋯ button on a narrow one. One set of controls either way: a
+         second copy behind a "mobile menu" is the copy that stops matching.
+
+         Grouped by what a control is FOR, because fifteen equal-weight buttons
+         in a row teach nobody where anything is:
+           File   — what goes in and out of the editor (and whether it saves)
+           View   — how this editor looks to you; none of it changes the house
+           House  — the dialogs that model the house beyond its rooms
+           Dashboard — the thing all of this is for, so it stands on its own
+         File and View are menus because they are visited, not lived in; the
+         House group and Dashboard stay one click away. Icons are drawn paths,
+         not Unicode: ☀ ◐ ⚡ were tofu boxes wherever the font lacked them, and
+         UINavigation.bind() overwrote them with the label anyway. -->
+    <div class="topbar-more" id="topbarMore">
+      <div class="tb-menu" data-menu="file">
+        <button id="btnFileMenu" class="btn menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="fileMenu" title="Import, export and autosave"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M2.5 4.5h4.5l1.5 1.8h7v8.2h-13Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg><span class="lbl">File</span><span class="caret" aria-hidden="true"></span></button>
+        <div class="menu-pop" id="fileMenu">
+          <span class="menu-title">File</span>
+          <button id="btnImport" class="menu-item" type="button" title="Load a sample project or convert older floor-plan specs"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 2.5v8M5.8 7.5 9 10.7l3.2-3.2M3 12.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Import…</button>
+          <button id="btnExport" class="menu-item" type="button" title="Download this project's spec and SVG"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><path d="M9 10.5v-8M5.8 5.7 9 2.5l3.2 3.2M3 12.5v3h12v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Export…</button>
+          <hr class="menu-sep">
+          <!-- A property of the HOUSE, not of this browser: two people editing one
+               plan should not disagree about whether their edits are being written.
+               `advancedMode` in View is the opposite case and is deliberately local. -->
+          <label class="inline" title="Write changes a moment after you stop editing. Turn it off and the Save button is the only way."><input type="checkbox" id="autosaveToggle" checked> Autosave</label>
+        </div>
+      </div>
+      <div class="tb-menu" data-menu="view">
+        <button id="btnViewMenu" class="btn menu-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="viewMenu" title="Live states, Advanced, theme and shortcuts"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.8 9s2.7-5 7.2-5 7.2 5 7.2 5-2.7 5-7.2 5-7.2-5-7.2-5Z"/><circle cx="9" cy="9" r="2.3"/></g></svg><span class="lbl">View</span><span class="caret" aria-hidden="true"></span></button>
+        <div class="menu-pop" id="viewMenu">
+          <span class="menu-title">View</span>
+          <label class="inline" title="Draw markers as their real Home Assistant state instead of the offline default look"><input type="checkbox" id="livePreview"> Live states</label>
+          <label class="menu-field" title="How finely the editor draws light: auto picks from this device">Drawing quality <select id="editorQuality" aria-label="Editor drawing quality">
+            <option value="auto">Auto</option><option value="low">Low</option><option value="balanced">Balanced</option><option value="high">High</option>
+          </select></label>
+          <label class="inline" title="Draw the sun and the night as they are now. Off, the plan is evenly lit to work on; moving the time slider still previews the light at that hour"><input type="checkbox" id="liveLight"> Live light</label>
+          <!-- Everything a plan actually needs is on by default; the rest — tap
+               targets, hold behaviour, the daylight and lamp constants, per-room
+               overrides — is here rather than gone, because a panel of forty fields
+               teaches people to stop reading it. -->
+          <label class="inline" title="Show every setting, including the ones most plans never touch"><input type="checkbox" id="advancedMode"> Advanced</label>
+          <hr class="menu-sep">
+          <label class="menu-field">Editor theme <select id="themePick" aria-label="Editor theme" title="Editor theme"></select></label>
+          <hr class="menu-sep">
+          <button id="btnShortcuts" class="menu-item" type="button" title="Shortcuts and gestures  (or press ?)" aria-label="Keyboard shortcuts"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.8" y="4.5" width="14.4" height="9" rx="1.5"/><path d="M4.5 7.5h1M7.5 7.5h1M10.5 7.5h1M13 7.5h.5M5.5 10.5h7" stroke-linecap="round"/></g></svg>Keyboard shortcuts</button>
+          <!-- A page of its own, opened in this same frame: a new tab from the
+               Home Assistant app would leave the add-on's Ingress session behind.
+               It draws only invented houses and never reads this project. -->
+          <button id="btnBench" class="menu-item" type="button" title="Time how fast this screen draws a plan, to judge the dashboard quality it can carry"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M2.5 13a6.5 6.5 0 1 1 13 0"/><path d="M9 13l3.2-4.4"/><path d="M4.2 9.6l1 .6M9 6.5v1.2M13.8 9.6l-1 .6"/></g></svg>Benchmark this device</button>
+        </div>
+      </div>
+      <div class="tb-group" role="group" aria-label="House">
+        <span class="menu-title">House</span>
+        <button id="btnNotes" class="btn" type="button" title="Review notes on this floor"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M3 3h12v8.5L11.5 15H3Z"/><path d="M11.5 15v-3.5H15M6 6.5h6M6 9h4"/></g></svg><span class="lbl">Notes</span></button>
+        <button id="btnSun" class="btn" type="button" title="House location and daylight"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9" cy="9" r="3.4"/><path d="M9 1.6v2M9 14.4v2M1.6 9h2M14.4 9h2M3.8 3.8l1.4 1.4M12.8 12.8l1.4 1.4M3.8 14.2l1.4-1.4M12.8 5.2l1.4-1.4"/></g></svg><span class="lbl">Sun</span></button>
+        <button id="btnLighting" class="btn" type="button" title="How lamps light the plan"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><path d="M5.5 7.2a3.5 3.5 0 1 1 7 0c0 1.6-1.2 2.4-1.7 3.6H7.2C6.7 9.6 5.5 8.8 5.5 7.2Z"/><path d="M7.2 13h3.6M7.8 15.2h2.4"/></g></svg><span class="lbl">Light</span></button>
+        <button id="btnLogic" class="btn" type="button" title="Automations, scenes and helpers"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"><rect x="2" y="2.5" width="5" height="4" rx="1"/><rect x="11" y="11.5" width="5" height="4" rx="1"/><path d="M4.5 6.5v3.5h9v1.5"/></g></svg><span class="lbl">Logic</span></button>
+      </div>
+      <button id="btnDashboard" class="btn" type="button" title="Generate the Home Assistant dashboard"><svg class="ico" viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="2.5" width="5.5" height="7" rx="1"/><rect x="10" y="2.5" width="5.5" height="4" rx="1"/><rect x="10" y="8.5" width="5.5" height="7" rx="1"/><rect x="2.5" y="11.5" width="5.5" height="4" rx="1"/></g></svg><span class="lbl">Dashboard…</span></button>
+    </div>
+    <span class="tb-spacer"></span>
     <!-- The button beside this carries the STATE (and disables itself when
          there is nothing to save); this carries the one thing a button cannot,
-         which is when the last save actually happened. -->
+         which is when the last save actually happened. It sits beside Save,
+         and gives way (ellipsis) before anything else does, so it can no
+         longer slide under the floor picker. -->
     <span id="saveState" class="save-state" role="status" aria-live="polite">saved</span>
-    <!-- Everything from here to the end of this div is `display: contents` on a
-         wide screen — one flat row, exactly as it always was — and a dropdown
-         under the ⋯ button when the bar would otherwise wrap into three rows on
-         a tablet. One set of controls either way: a second copy behind a
-         "mobile menu" is the copy that stops matching. -->
-    <div class="topbar-more" id="topbarMore">
-      <label class="inline" title="Draw markers as their real Home Assistant state instead of the offline default look"><input type="checkbox" id="livePreview"> Live states</label>
-      <!-- Everything a plan actually needs is on by default; the rest — tap
-           targets, hold behaviour, the daylight and lamp constants, per-room
-           overrides — is here rather than gone, because a panel of forty fields
-           teaches people to stop reading it. -->
-      <label class="inline" title="Show every setting, including the ones most plans never touch"><input type="checkbox" id="advancedMode"> Advanced</label>
-      <!-- A property of the HOUSE, not of this browser: two people editing one
-           plan should not disagree about whether their edits are being written.
-           `advancedMode` above is the opposite case and is deliberately local. -->
-      <label class="inline" title="Write changes a moment after you stop editing. Turn it off and the Save button is the only way."><input type="checkbox" id="autosaveToggle" checked> Autosave</label>
-      <select id="themePick" aria-label="Editor theme" title="Editor theme"></select>
-      <button id="btnNotes" class="btn" title="Review notes on this floor">Notes</button>
-      <button id="btnSun" class="btn" title="House location and daylight">☀ Sun</button>
-      <button id="btnLighting" class="btn" title="How lamps light the plan">◐ Light</button>
-      <button id="btnLogic" class="btn" title="Automations, scenes and helpers">⚡ Logic</button>
-      <button id="btnDashboard" class="btn" title="Generate the Home Assistant dashboard">▦ Dashboard…</button>
-      <button id="btnImport" class="btn" title="Load a sample project or convert older floor-plan specs">Import…</button>
-      <button id="btnExport" class="btn" title="Download this project's spec and SVG">Export…</button>
-      <button id="btnShortcuts" class="btn tiny" title="Shortcuts and gestures  (or press ?)" aria-label="Keyboard shortcuts">⌨</button>
-    </div>
-    <button id="btnMore" class="btn tiny drawer-btn" title="Sun, Light, Logic, Dashboard, Import, Export, shortcuts and the view switches" aria-label="More" aria-expanded="false">⋯</button>
+    <button id="btnMore" class="btn tiny drawer-btn" title="File, View, Sun, Light, Logic, Notes and Dashboard" aria-label="More" aria-expanded="false">⋯</button>
     <!-- The keyboard's own actions, as buttons, and the only control this bar
          gains on a desktop. A tablet has no [ ] to turn a fan with and no
          Ctrl+Z to take it back; this is where those live, off by default
@@ -149,7 +188,11 @@
           <input type="range" id="timeSlider" min="0" max="1439" step="5" value="720" aria-label="Time of day" title="Preview daylight at any hour">
         </label>
         <span id="timeLabel" class="mono">12:00</span>
-        <button id="timeNow" class="btn tiny" title="Jump back to the current time">Now</button>
+        <button id="timeNow" class="btn tiny" aria-pressed="true" title="Back to the chosen light: neutral, or the sun and the night as they are now">Now</button>
+        <select id="lightMode" class="tiny" aria-label="Editing light" title="Neutral: evenly lit to work on, at any hour. Live: the sun and the night as they are now. Either way, moving the time slider previews that hour">
+          <option value="neutral">Neutral</option>
+          <option value="live">Live</option>
+        </select>
         <span id="sunReadout" class="mono"></span>
       </span>
       <span class="zoombox">
@@ -177,7 +220,7 @@
   </div>
 </dialog>
 
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
 <!-- Shared with the server: these are served straight out of app/lib/, not
      copied here, so the editor and the exporter cannot drift apart. -->
@@ -187,6 +230,8 @@
 <script src="js/controls.js"></script>
 <script src="js/lighting.js"></script>
 <script src="js/plan-scene.js"></script>
+<script src="js/light-canvas.js"></script>
+<script src="js/quality.js"></script>
 <script src="js/api.js"></script>
 <script src="js/annotations.js"></script>
 <script src="js/project-merge.js"></script>

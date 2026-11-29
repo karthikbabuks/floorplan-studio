@@ -37,6 +37,7 @@
  * from disk. That keeps the generated card on the same renderer as the editor. */
 const fs = require('fs');
 const path = require('path');
+const { stripComments } = require('./strip-comments');
 
 const LIB_DIR = __dirname;
 
@@ -48,7 +49,7 @@ function readSource(name) {
  * is first called, so they only have to exist by then, but keeping the
  * dependency order also keeps the bundle readable when something goes wrong in
  * a browser console at 11pm. */
-const SHARED = ['shapes.js', 'flooring.js', 'sun.js', 'controls.js', 'entity-bindings.js', 'lighting.js', 'plan-scene.js'];
+const SHARED = ['shapes.js', 'flooring.js', 'sun.js', 'controls.js', 'entity-bindings.js', 'lighting.js', 'plan-scene.js', 'light-canvas.js', 'quality.js'];
 
 /* Keys the card never reads. Editor bookkeeping (undo cursors, selections),
  * import residue (`_legacy`, kept for round-tripping an old spec, which the
@@ -166,9 +167,13 @@ function trimThemes(themesDoc) {
   return out;
 }
 
+/* The renderer files go into the bundle without their comments: they are a
+ * third of the source, and a wall tablet downloads and parses every byte. The
+ * editor still serves them as written. strip-comments.js is a tokenizer, and
+ * test/strip-comments.js proves the stripped modules draw the same. */
 function readShared() {
   return SHARED.map((name) => {
-    const src = readSource(name);
+    const src = stripComments(readSource(name));
     return `/* ===== ${name} ===== */\n${src}`;
   }).join('\n');
 }
@@ -262,7 +267,7 @@ function build(docs, opts) {
     readShared(),
     '  const Shapes = self.Shapes, Flooring = self.Flooring, SunModel = self.SunModel;',
     '  const Controls = self.Controls, EntityBindings = self.EntityBindings;',
-    '  const Lighting = self.Lighting, PlanScene = self.PlanScene;',
+    '  const Lighting = self.Lighting, PlanScene = self.PlanScene, LightCanvas = self.LightCanvas, Quality = self.Quality;',
     '  const FPS_DATA = ' + JSON.stringify(data) + ';',
     /* The user's own stylesheet, appended so it wins on equal specificity.
      *

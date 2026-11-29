@@ -1,0 +1,3476 @@
+{
+ "about": "A Lovelace dashboard config exactly as Floorplan Studio 0.0.1 installed it (the showcase house), frozen on 2026-11-29. Never regenerate or edit this file to suit newer code: it stands for a dashboard already sitting in someone's Home Assistant. If the suite cannot reopen it, the code broke compatibility. See floorplan_studio/app/lib/project-upgrade.js.",
+ "app_version": "0.0.1",
+ "url_path": "fps-showcase",
+ "config": {
+  "title": "Aria House",
+  "views": [
+   {
+    "title": "Ground floor",
+    "path": "ground",
+    "panel": true,
+    "cards": [
+     {
+      "type": "vertical-stack",
+      "cards": [
+       {
+        "type": "custom:fps-fps-showcase-house-card"
+       },
+       {
+        "type": "custom:fps-fps-showcase-floorplan-card",
+        "floor": "ground",
+        "title": "Ground floor"
+       },
+       {
+        "type": "custom:fps-fps-showcase-floor-card",
+        "floor": "ground"
+       },
+       {
+        "type": "glance",
+        "title": "Scenes & scripts",
+        "show_state": true,
+        "show_name": true,
+        "columns": 2,
+        "state_color": true,
+        "entities": [
+         {
+          "entity": "scene.demo_goodnight"
+         },
+         {
+          "entity": "script.demo_away"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "icon": "mdi:home-floor-g"
+   }
+  ],
+  "_generated_by": "floorplan-studio",
+  "_generated_at": "2026-11-29T02:02:28.076Z",
+  "floorplan_studio": {
+   "generator": "floorplan-studio",
+   "schema": 1,
+   "version": "0.0.1",
+   "url_path": "fps-showcase",
+   "deployment_id": "fps-showcase:fps-showcase",
+   "project_id": "fps-showcase",
+   "saved_at": "2026-11-29T00:00:00.000Z",
+   "note": "Written by Floorplan Studio. Deleting this key stops the editor recognising and updating this dashboard; the cards keep working.",
+   "project": {
+    "name": "Aria House",
+    "schemaVersion": 1,
+    "ppf": 22,
+    "origin": [
+     34,
+     34
+    ],
+    "activeTheme": "frosted",
+    "compass": {
+     "up": "N",
+     "right": "E",
+     "down": "S",
+     "left": "W",
+     "show": true
+    },
+    "sun": {
+     "enabled": true,
+     "location": {
+      "lat": 28,
+      "lon": 0
+     },
+     "screenUpBearing": 0,
+     "ambient": {
+      "referenceExposure": 0.16,
+      "outdoor": 1
+     }
+    },
+    "lighting": {
+     "scrim": 0.55,
+     "maxWash": 0.46,
+     "targetFc": 18,
+     "bounce": 0.6,
+     "zones": {
+      "enabled": true,
+      "spillFt": 4
+     }
+    },
+    "coverage": {
+     "enabled": true
+    },
+    "chips": {
+     "show": true,
+     "counts": true,
+     "hideWhenAtMost": 1,
+     "hideRooms": [],
+     "style": "pill"
+    },
+    "shortcuts": [
+     {
+      "id": "goodnight",
+      "label": "Goodnight",
+      "entity": "scene.demo_goodnight",
+      "section": "house"
+     },
+     {
+      "id": "away",
+      "label": "Away",
+      "entity": "script.demo_away",
+      "section": "house"
+     }
+    ],
+    "dashboard": {
+     "house": {
+      "title": "Aria House",
+      "weather": "weather.demo_home",
+      "people": [
+       "person.demo_maya",
+       "person.demo_leo",
+       "person.demo_nora"
+      ],
+      "counts": [
+       {
+        "icon": "bulb",
+        "label": "lights",
+        "domain": "light"
+       },
+       {
+        "icon": "fanBlades",
+        "label": "fans",
+        "types": [
+         "fan",
+         "fan_exhaust"
+        ]
+       },
+       {
+        "icon": "snowflake",
+        "label": "AC",
+        "types": [
+         "ac"
+        ]
+       },
+       {
+        "icon": "screen",
+        "label": "media",
+        "types": [
+         "tv",
+         "speaker"
+        ]
+       }
+      ],
+      "stats": [
+       {
+        "icon": "energy",
+        "label": "now",
+        "entity": "sensor.demo_power",
+        "format": "power",
+        "signed": true,
+        "name": "Home power"
+       },
+       {
+        "icon": "solar",
+        "label": "solar",
+        "entity": "sensor.demo_solar",
+        "format": "power",
+        "name": "Solar now"
+       },
+       {
+        "icon": "power",
+        "label": "battery",
+        "entity": "sensor.demo_battery",
+        "format": "percent",
+        "name": "Battery"
+       },
+       {
+        "icon": "droplet",
+        "label": "tank",
+        "entity": "sensor.demo_tank",
+        "format": "percent",
+        "name": "Water tank"
+       },
+       {
+        "icon": "timer",
+        "entity": "sensor.demo_washer",
+        "valueEntity": "sensor.demo_washer_remaining",
+        "format": "duration",
+        "prefix": "Washing ·",
+        "suffix": "left",
+        "tone": "warm",
+        "name": "Washer",
+        "showWhen": {
+         "entity": "sensor.demo_washer",
+         "is": [
+          "running"
+         ]
+        }
+       }
+      ]
+     },
+     "installedAt": "2026-11-29T00:00:00.000Z"
+    },
+    "floors": [
+     {
+      "id": "ground",
+      "name": "Ground floor",
+      "level_ft": 0,
+      "icon": "mdi:home-floor-g",
+      "extent": {
+       "w": 64,
+       "h": 48
+      },
+      "grid": {
+       "size": 0.5,
+       "snap": true,
+       "reference": null
+      },
+      "sun": null,
+      "popup": null,
+      "rooms": [
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         8,
+         8,
+         15,
+         13
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "bed_main",
+        "name": "Main bedroom",
+        "flooring": "wool_cream"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         23,
+         8,
+         7,
+         7
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "ens",
+        "name": "Ensuite",
+        "flooring": "marble_calacatta"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         23,
+         15,
+         7,
+         6
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "wardrobe",
+        "name": "Walk-in",
+        "flooring": "wool_cream"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         30,
+         8,
+         12,
+         13
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "bed2",
+        "name": "Bedroom",
+        "flooring": "oak_honey"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         42,
+         8,
+         7,
+         13
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "bath",
+        "name": "Bath",
+        "flooring": "hex_sage"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         49,
+         8,
+         7,
+         13
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "study",
+        "name": "Study",
+        "flooring": "oak_honey"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         8,
+         21,
+         8,
+         6
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "foyer",
+        "name": "Entrance",
+        "flooring": "marble_carrara"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         16,
+         21,
+         40,
+         6
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "hall",
+        "name": "Hallway",
+        "flooring": "marble_carrara"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         8,
+         27,
+         19,
+         11
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "living",
+        "name": "Living room",
+        "flooring": "parquet_oak_chevron"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         27,
+         27,
+         13,
+         11
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "dining",
+        "name": "Dining",
+        "flooring": "parquet_oak_chevron"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         40,
+         27,
+         10,
+         11
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "kitchen",
+        "name": "Kitchen",
+        "flooring": "porcelain_greige"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         50,
+         27,
+         6,
+         11
+        ],
+        "outdoor": false,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "utility",
+        "name": "Utility",
+        "flooring": "linoleum_sage"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         0,
+         0,
+         64,
+         8
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "garden_n",
+        "name": "Garden",
+        "flooring": "grass"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         0,
+         8,
+         8,
+         13
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "drive",
+        "name": "Driveway",
+        "flooring": "paver_sand"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         0,
+         21,
+         8,
+         6
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "porch",
+        "name": "Porch",
+        "flooring": "travertine_honey"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         0,
+         27,
+         8,
+         11
+        ],
+        "outdoor": true,
+        "noLabel": true,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "side_w",
+        "name": null,
+        "flooring": "gravel"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         56,
+         8,
+         8,
+         30
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "yard",
+        "name": "Service",
+        "flooring": "gravel"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         8,
+         38,
+         32,
+         10
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "terrace",
+        "name": "Terrace",
+        "flooring": "deck_teak"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         40,
+         38,
+         24,
+         10
+        ],
+        "outdoor": true,
+        "noLabel": false,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "lawn",
+        "name": "Lawn",
+        "flooring": "grass"
+       },
+       {
+        "shape": "rect",
+        "points": null,
+        "rect": [
+         0,
+         38,
+         8,
+         10
+        ],
+        "outdoor": true,
+        "noLabel": true,
+        "chip_at": null,
+        "chip_rotate": 0,
+        "chip_scale": 1,
+        "part_of": null,
+        "ganged": false,
+        "master": null,
+        "dnd": null,
+        "boost": null,
+        "shortcuts": [],
+        "keys": null,
+        "popup": null,
+        "id": "lawn_w",
+        "name": null,
+        "flooring": "grass"
+       }
+      ],
+      "openings": [
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": "binary_sensor.demo_front_door",
+        "cover": null,
+        "id": "front",
+        "type": "door",
+        "room": "foyer",
+        "wall": "w",
+        "at": 22.25,
+        "w": 3.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "o_foyer_hall",
+        "type": "opening",
+        "room": "foyer",
+        "wall": "e",
+        "at": 22.5,
+        "w": 4
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "o_foyer_liv",
+        "type": "arch",
+        "room": "foyer",
+        "wall": "s",
+        "at": 10.5,
+        "w": 4
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_bed_main",
+        "type": "door",
+        "room": "bed_main",
+        "wall": "s",
+        "at": 19,
+        "w": 3
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_bed2",
+        "type": "door",
+        "room": "bed2",
+        "wall": "s",
+        "at": 32,
+        "w": 3
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_bath",
+        "type": "door",
+        "room": "bath",
+        "wall": "s",
+        "at": 44,
+        "w": 2.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_study",
+        "type": "door",
+        "room": "study",
+        "wall": "s",
+        "at": 51.5,
+        "w": 2.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "o_hall_din",
+        "type": "opening",
+        "room": "dining",
+        "wall": "n",
+        "at": 30,
+        "w": 5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_kitchen",
+        "type": "door",
+        "room": "kitchen",
+        "wall": "n",
+        "at": 46.5,
+        "w": 2.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_ens",
+        "type": "door",
+        "room": "ens",
+        "wall": "w",
+        "at": 10,
+        "w": 2.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "o_wardrobe",
+        "type": "opening",
+        "room": "wardrobe",
+        "wall": "w",
+        "at": 16.5,
+        "w": 3
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_utility",
+        "type": "door",
+        "room": "utility",
+        "wall": "w",
+        "at": 28,
+        "w": 2.5
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "o_liv_din",
+        "type": "opening",
+        "room": "living",
+        "wall": "e",
+        "at": 27.5,
+        "w": 9
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": "binary_sensor.demo_living_slider",
+        "cover": null,
+        "id": "slide_liv",
+        "type": "door_sliding",
+        "room": "living",
+        "wall": "s",
+        "at": 12,
+        "w": 7
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": "binary_sensor.demo_dining_slider",
+        "cover": null,
+        "id": "slide_din",
+        "type": "door_sliding",
+        "room": "dining",
+        "wall": "s",
+        "at": 30,
+        "w": 6
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": "binary_sensor.demo_back_door",
+        "cover": null,
+        "id": "d_back",
+        "type": "door",
+        "room": "kitchen",
+        "wall": "s",
+        "at": 46,
+        "w": 3
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "d_yard",
+        "type": "door",
+        "room": "utility",
+        "wall": "e",
+        "at": 35,
+        "w": 2.5
+       },
+       {
+        "h": 5,
+        "sill": 2,
+        "swing": "in",
+        "sensor": "binary_sensor.demo_bed_main_window",
+        "cover": null,
+        "id": "w_bed_main_n",
+        "type": "window",
+        "room": "bed_main",
+        "wall": "n",
+        "at": 11,
+        "w": 7,
+        "covering": {
+         "entity": null,
+         "type": "roller",
+         "position": 35
+        }
+       },
+       {
+        "h": 5,
+        "sill": 2,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_bed2_n",
+        "type": "window",
+        "room": "bed2",
+        "wall": "n",
+        "at": 33,
+        "w": 6,
+        "covering": {
+         "entity": null,
+         "type": "roller",
+         "position": 100
+        }
+       },
+       {
+        "h": 3,
+        "sill": 4.5,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_bath_n",
+        "type": "window",
+        "room": "bath",
+        "wall": "n",
+        "at": 44.5,
+        "w": 2.5
+       },
+       {
+        "h": 5,
+        "sill": 2,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_study_n",
+        "type": "window",
+        "room": "study",
+        "wall": "n",
+        "at": 51,
+        "w": 4,
+        "covering": {
+         "entity": null,
+         "type": "venetian",
+         "position": 55
+        }
+       },
+       {
+        "h": 2.5,
+        "sill": 5,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_ens_n",
+        "type": "window",
+        "room": "ens",
+        "wall": "n",
+        "at": 25.5,
+        "w": 2
+       },
+       {
+        "h": 5,
+        "sill": 2,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_bed_main_w",
+        "type": "window",
+        "room": "bed_main",
+        "wall": "w",
+        "at": 12,
+        "w": 5
+       },
+       {
+        "h": 6,
+        "sill": 1,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_living_w",
+        "type": "window",
+        "room": "living",
+        "wall": "w",
+        "at": 29,
+        "w": 6,
+        "covering": {
+         "entity": null,
+         "type": "drape",
+         "position": 70
+        }
+       },
+       {
+        "h": 5,
+        "sill": 2,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_study_e",
+        "type": "window",
+        "room": "study",
+        "wall": "e",
+        "at": 12,
+        "w": 4
+       },
+       {
+        "h": 3,
+        "sill": 4,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_utility_e",
+        "type": "window",
+        "room": "utility",
+        "wall": "e",
+        "at": 30.5,
+        "w": 2
+       },
+       {
+        "h": 4,
+        "sill": 3,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_kitchen_s",
+        "type": "window",
+        "room": "kitchen",
+        "wall": "s",
+        "at": 41,
+        "w": 4
+       },
+       {
+        "h": 6,
+        "sill": 1,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "w_living_s",
+        "type": "window",
+        "room": "living",
+        "wall": "s",
+        "at": 21,
+        "w": 5,
+        "covering": {
+         "entity": "cover.demo_living_drape",
+         "type": "drape",
+         "position": 100
+        }
+       },
+       {
+        "h": 4,
+        "sill": 0,
+        "swing": "in",
+        "sensor": null,
+        "cover": null,
+        "id": "sky_hall",
+        "type": "skylight",
+        "room": "hall",
+        "wall": "n",
+        "at": 24,
+        "w": 4
+       }
+      ],
+      "boundaries": [
+       {
+        "id": "wall_n",
+        "room": "bed_main",
+        "wall": "n",
+        "type": "wall_exterior",
+        "props": {
+         "thicknessFt": 0.85,
+         "topFinish": "granite_black"
+        }
+       },
+       {
+        "id": "wall_w",
+        "room": "living",
+        "wall": "w",
+        "type": "wall_exterior",
+        "props": {
+         "thicknessFt": 0.85,
+         "topFinish": "granite_black"
+        }
+       },
+       {
+        "id": "terr_e",
+        "room": "terrace",
+        "wall": "e",
+        "type": "glass_railing"
+       },
+       {
+        "id": "terr_s",
+        "room": "terrace",
+        "wall": "s",
+        "type": "parapet_glass"
+       },
+       {
+        "id": "porch_w",
+        "room": "porch",
+        "wall": "w",
+        "type": "open_edge"
+       },
+       {
+        "id": "lawn_s",
+        "room": "lawn",
+        "wall": "s",
+        "type": "railing_cable"
+       }
+      ],
+      "items": [
+       {
+        "id": "f1",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         11.5,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f2",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         17.5,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f3",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         23.5,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f4",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         11.5,
+         34.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f5",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         17.5,
+         34.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f6",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         23.5,
+         34.5
+        ],
+        "room": null,
+        "entity": "light.demo_living",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f7",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         30.5,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_dining",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f8",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         36.5,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_dining",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f9",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         30.5,
+         34.5
+        ],
+        "room": null,
+        "entity": "light.demo_dining",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f10",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         36.5,
+         34.5
+        ],
+        "room": null,
+        "entity": "light.demo_dining",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f11",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         42.5,
+         29.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f12",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         47.5,
+         29.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f13",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         42.5,
+         32.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f14",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         47.5,
+         32.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f15",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         42.5,
+         35.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f16",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         47.5,
+         35.5
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f17",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         11.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f18",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         15.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f19",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         19.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f20",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         11.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f21",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         15.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f22",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         19.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed_main",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f23",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         33.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed2",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f24",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         38.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed2",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f25",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         33.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed2",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f26",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         38.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bed2",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f27",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         52.5,
+         11
+        ],
+        "room": null,
+        "entity": "light.demo_study",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f28",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         52.5,
+         18
+        ],
+        "room": null,
+        "entity": "light.demo_study",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f29",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         45.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_bath",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f30",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         45.5,
+         17.5
+        ],
+        "room": null,
+        "entity": "light.demo_bath",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f31",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         26.5,
+         11.5
+        ],
+        "room": null,
+        "entity": "light.demo_ens",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f32",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         53,
+         32.5
+        ],
+        "room": null,
+        "entity": "light.demo_utility",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f33",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         12,
+         24
+        ],
+        "room": null,
+        "entity": "light.demo_foyer",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f34",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         26.5,
+         18
+        ],
+        "room": null,
+        "entity": "light.demo_wardrobe",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f35",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         20,
+         24
+        ],
+        "room": null,
+        "entity": "light.demo_hall",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f36",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         31,
+         24
+        ],
+        "room": null,
+        "entity": "light.demo_hall",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f37",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         42,
+         24
+        ],
+        "room": null,
+        "entity": "light.demo_hall",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f38",
+        "kind": "fixture",
+        "type": "spot",
+        "at": [
+         53,
+         24
+        ],
+        "room": null,
+        "entity": "light.demo_hall",
+        "name": null,
+        "props": {
+         "watt": 7,
+         "variant": "recessed"
+        }
+       },
+       {
+        "id": "f39",
+        "kind": "fixture",
+        "type": "pendant",
+        "at": [
+         33.5,
+         31.5
+        ],
+        "room": null,
+        "entity": "light.demo_dining_pendant",
+        "name": null,
+        "props": {
+         "watt": 12,
+         "count": 3,
+         "variant": "cluster"
+        }
+       },
+       {
+        "id": "f40",
+        "kind": "fixture",
+        "type": "cove",
+        "at": [
+         17.5,
+         28
+        ],
+        "room": null,
+        "entity": "light.demo_living_cove",
+        "name": null,
+        "props": {
+         "watt": 20,
+         "len": 16
+        }
+       },
+       {
+        "id": "f41",
+        "kind": "fixture",
+        "type": "strip",
+        "at": [
+         43.25,
+         27.8
+        ],
+        "room": null,
+        "entity": "light.demo_kitchen_under",
+        "name": null,
+        "props": {
+         "watt": 9,
+         "len": 5
+        }
+       },
+       {
+        "id": "f42",
+        "kind": "fixture",
+        "type": "mirror_light",
+        "at": [
+         25.5,
+         8.6
+        ],
+        "room": null,
+        "entity": "light.demo_ens_mirror",
+        "name": null,
+        "props": {
+         "watt": 6
+        }
+       },
+       {
+        "id": "f43",
+        "kind": "fixture",
+        "type": "string",
+        "at": [
+         24,
+         43
+        ],
+        "room": null,
+        "entity": "light.demo_terrace",
+        "name": null,
+        "props": {
+         "watt": 24,
+         "len": 26
+        }
+       },
+       {
+        "id": "f44",
+        "kind": "fixture",
+        "type": "bollard",
+        "at": [
+         4,
+         30.5
+        ],
+        "room": null,
+        "entity": "light.demo_path",
+        "name": null,
+        "props": {
+         "watt": 6
+        }
+       },
+       {
+        "id": "f45",
+        "kind": "fixture",
+        "type": "bollard",
+        "at": [
+         4,
+         35.5
+        ],
+        "room": null,
+        "entity": "light.demo_path",
+        "name": null,
+        "props": {
+         "watt": 6
+        }
+       },
+       {
+        "id": "f46",
+        "kind": "fixture",
+        "type": "step_light",
+        "at": [
+         4,
+         23
+        ],
+        "room": null,
+        "entity": "light.demo_porch",
+        "name": null,
+        "props": {
+         "watt": 4
+        }
+       },
+       {
+        "id": "f47",
+        "kind": "fixture",
+        "type": "flood",
+        "at": [
+         58,
+         26
+        ],
+        "room": null,
+        "entity": "light.demo_yard",
+        "name": null,
+        "props": {
+         "watt": 30
+        }
+       },
+       {
+        "id": "d48",
+        "kind": "device",
+        "type": "fan",
+        "at": [
+         17.5,
+         31.5
+        ],
+        "room": null,
+        "entity": "fan.demo_living",
+        "name": null,
+        "props": {
+         "sweep": 4,
+         "blades": 4,
+         "variant": "paddle3"
+        }
+       },
+       {
+        "id": "d49",
+        "kind": "device",
+        "type": "fan",
+        "at": [
+         15.5,
+         14.5
+        ],
+        "room": null,
+        "entity": "fan.demo_bed_main",
+        "name": null,
+        "props": {
+         "sweep": 3.5,
+         "blades": 4
+        }
+       },
+       {
+        "id": "d50",
+        "kind": "device",
+        "type": "fan",
+        "at": [
+         36,
+         14.5
+        ],
+        "room": null,
+        "entity": "fan.demo_bed2",
+        "name": null,
+        "props": {
+         "sweep": 3.5,
+         "blades": 4,
+         "variant": "blades3"
+        }
+       },
+       {
+        "id": "d51",
+        "kind": "device",
+        "type": "fan_exhaust",
+        "at": [
+         55.6,
+         34
+        ],
+        "room": null,
+        "entity": "fan.demo_utility_exhaust",
+        "name": null,
+        "props": {
+         "rot": 90
+        }
+       },
+       {
+        "id": "d52",
+        "kind": "device",
+        "type": "ac",
+        "at": [
+         10,
+         27.8
+        ],
+        "room": null,
+        "entity": "climate.demo_living",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d53",
+        "kind": "device",
+        "type": "ac",
+        "at": [
+         9,
+         9
+        ],
+        "room": null,
+        "entity": "climate.demo_bed_main",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d54",
+        "kind": "device",
+        "type": "ac",
+        "at": [
+         31,
+         9
+        ],
+        "room": null,
+        "entity": "climate.demo_bed2",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d55",
+        "kind": "device",
+        "type": "thermostat",
+        "at": [
+         16.6,
+         22
+        ],
+        "room": null,
+        "entity": "climate.demo_house",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d56",
+        "kind": "device",
+        "type": "tv",
+        "at": [
+         17.5,
+         27.7
+        ],
+        "room": null,
+        "entity": "media_player.demo_tv",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d57",
+        "kind": "device",
+        "type": "speaker",
+        "at": [
+         9.2,
+         27.8
+        ],
+        "room": null,
+        "entity": "media_player.demo_speaker",
+        "name": null,
+        "props": {
+         "rot": 135
+        }
+       },
+       {
+        "id": "d58",
+        "kind": "device",
+        "type": "wall_switch",
+        "at": [
+         15.2,
+         21.6
+        ],
+        "room": null,
+        "entity": "switch.demo_hall_plate",
+        "name": null,
+        "props": {
+         "gangs": 3
+        }
+       },
+       {
+        "id": "d59",
+        "kind": "device",
+        "type": "wall_switch",
+        "at": [
+         26,
+         27.6
+        ],
+        "room": null,
+        "entity": "switch.demo_living_plate",
+        "name": null,
+        "props": {
+         "gangs": 2
+        }
+       },
+       {
+        "id": "d60",
+        "kind": "device",
+        "type": "camera",
+        "at": [
+         6.6,
+         21.7
+        ],
+        "room": null,
+        "entity": "camera.demo_porch",
+        "name": null,
+        "props": {
+         "rot": 200,
+         "fov": 100,
+         "range": 16,
+         "variant": "turret",
+         "cone": true
+        }
+       },
+       {
+        "id": "d61",
+        "kind": "device",
+        "type": "pir",
+        "at": [
+         36,
+         22.4
+        ],
+        "room": null,
+        "entity": "binary_sensor.demo_hall_motion",
+        "name": null,
+        "props": {
+         "rot": 90
+        }
+       },
+       {
+        "id": "d62",
+        "kind": "device",
+        "type": "doorbell",
+        "at": [
+         7.6,
+         21.8
+        ],
+        "room": null,
+        "entity": "binary_sensor.demo_doorbell",
+        "name": null,
+        "props": {
+         "rot": 270
+        }
+       },
+       {
+        "id": "d63",
+        "kind": "device",
+        "type": "smoke",
+        "at": [
+         24,
+         23.8
+        ],
+        "room": null,
+        "entity": "binary_sensor.demo_hall_smoke",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d64",
+        "kind": "device",
+        "type": "leak",
+        "at": [
+         51.5,
+         28.4
+        ],
+        "room": null,
+        "entity": "binary_sensor.demo_utility_leak",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d65",
+        "kind": "device",
+        "type": "router",
+        "at": [
+         52.8,
+         9.4
+        ],
+        "room": null,
+        "entity": "sensor.demo_router",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d66",
+        "kind": "device",
+        "type": "plug",
+        "at": [
+         25.8,
+         37.4
+        ],
+        "room": null,
+        "entity": "switch.demo_living_plug",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d67",
+        "kind": "device",
+        "type": "extension",
+        "at": [
+         50.6,
+         9.4
+        ],
+        "room": null,
+        "entity": "sensor.demo_study_board",
+        "name": null,
+        "props": {
+         "channels": [
+          {
+           "entity": "switch.demo_board_1",
+           "label": "Desk"
+          },
+          {
+           "entity": "switch.demo_board_2",
+           "label": "Monitor"
+          },
+          {
+           "entity": "switch.demo_board_3",
+           "label": "Charger"
+          }
+         ]
+        }
+       },
+       {
+        "id": "d68",
+        "kind": "device",
+        "type": "hood",
+        "at": [
+         43.5,
+         27.9
+        ],
+        "room": null,
+        "entity": "fan.demo_hood",
+        "name": null,
+        "props": {
+         "rot": 180
+        }
+       },
+       {
+        "id": "d69",
+        "kind": "device",
+        "type": "induction",
+        "at": [
+         43.5,
+         28.4
+        ],
+        "room": null,
+        "entity": "switch.demo_hob",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d70",
+        "kind": "device",
+        "type": "washer",
+        "at": [
+         51.5,
+         36.4
+        ],
+        "room": null,
+        "entity": "sensor.demo_washer",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d71",
+        "kind": "device",
+        "type": "geyser",
+        "at": [
+         48.3,
+         15.5
+        ],
+        "room": null,
+        "entity": "switch.demo_bath_geyser",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d72",
+        "kind": "device",
+        "type": "ac_outdoor",
+        "at": [
+         58,
+         11
+        ],
+        "room": null,
+        "entity": "sensor.demo_ac_outdoor_1",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d73",
+        "kind": "device",
+        "type": "ac_outdoor",
+        "at": [
+         58,
+         14
+        ],
+        "room": null,
+        "entity": "sensor.demo_ac_outdoor_2",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d74",
+        "kind": "device",
+        "type": "inverter",
+        "at": [
+         61,
+         17.5
+        ],
+        "room": null,
+        "entity": "sensor.demo_inverter",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d75",
+        "kind": "device",
+        "type": "battery",
+        "at": [
+         61,
+         20.5
+        ],
+        "room": null,
+        "entity": "sensor.demo_battery",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d76",
+        "kind": "device",
+        "type": "water_level",
+        "at": [
+         58.5,
+         31
+        ],
+        "room": null,
+        "entity": "sensor.demo_tank",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d77",
+        "kind": "device",
+        "type": "db_panel",
+        "at": [
+         58,
+         22.8
+        ],
+        "room": null,
+        "entity": "sensor.demo_db",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d78",
+        "kind": "device",
+        "type": "ev_charger",
+        "at": [
+         7.4,
+         9.5
+        ],
+        "room": null,
+        "entity": "sensor.demo_ev",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d79",
+        "kind": "device",
+        "type": "contact",
+        "at": [
+         1.6,
+         13.5
+        ],
+        "room": null,
+        "entity": "binary_sensor.demo_gate",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d80",
+        "kind": "device",
+        "type": "irrigation_valve",
+        "at": [
+         61,
+         35.5
+        ],
+        "room": null,
+        "entity": "switch.demo_irrigation",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "d81",
+        "kind": "device",
+        "type": "weather_station",
+        "at": [
+         61.5,
+         41
+        ],
+        "room": null,
+        "entity": "sensor.demo_weather",
+        "name": null,
+        "props": {}
+       },
+       {
+        "id": "u82",
+        "kind": "furniture",
+        "type": "rug",
+        "at": [
+         12,
+         28.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "beige_linen",
+        "props": {
+         "w": 11,
+         "h": 7
+        }
+       },
+       {
+        "id": "u83",
+        "kind": "furniture",
+        "type": "tv_unit",
+        "at": [
+         15,
+         27.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "smoked_oak",
+        "props": {
+         "w": 5,
+         "h": 1.5,
+         "shelves": 2
+        }
+       },
+       {
+        "id": "u84",
+        "kind": "furniture",
+        "type": "sofa",
+        "at": [
+         13,
+         33
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "ivory_boucle",
+        "props": {
+         "w": 8,
+         "h": 3
+        }
+       },
+       {
+        "id": "u85",
+        "kind": "furniture",
+        "type": "armchair",
+        "at": [
+         9.5,
+         29.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "cognac_leather",
+        "props": {
+         "w": 2.5,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u86",
+        "kind": "furniture",
+        "type": "armchair",
+        "at": [
+         23,
+         29.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "cognac_leather",
+        "props": {
+         "w": 2.5,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u87",
+        "kind": "furniture",
+        "type": "coffee_table",
+        "at": [
+         15.5,
+         30.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 3.5,
+         "h": 2
+        }
+       },
+       {
+        "id": "u88",
+        "kind": "furniture",
+        "type": "side_table",
+        "at": [
+         10,
+         33
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u89",
+        "kind": "furniture",
+        "type": "plant",
+        "at": [
+         24.5,
+         35.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 1.5,
+         "h": 1.5,
+         "variant": "monstera"
+        }
+       },
+       {
+        "id": "u90",
+        "kind": "furniture",
+        "type": "round_table",
+        "at": [
+         31,
+         29
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 5,
+         "h": 5,
+         "seats": 6
+        }
+       },
+       {
+        "id": "u91",
+        "kind": "furniture",
+        "type": "sideboard",
+        "at": [
+         38.5,
+         29
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 1.5,
+         "h": 4
+        }
+       },
+       {
+        "id": "u92",
+        "kind": "furniture",
+        "type": "plant",
+        "at": [
+         38,
+         27.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 1.5,
+         "h": 1.5,
+         "variant": "fern"
+        }
+       },
+       {
+        "id": "u93",
+        "kind": "furniture",
+        "type": "counter",
+        "at": [
+         40.5,
+         27.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "carrara",
+        "props": {
+         "w": 5.5,
+         "h": 2,
+         "sink": true,
+         "sinkAt": 0.75
+        }
+       },
+       {
+        "id": "u94",
+        "kind": "furniture",
+        "type": "fridge",
+        "at": [
+         40.5,
+         35.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "stainless",
+        "props": {
+         "w": 2.5,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u95",
+        "kind": "furniture",
+        "type": "island",
+        "at": [
+         42,
+         30
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "carrara",
+        "props": {
+         "w": 6,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u96",
+        "kind": "furniture",
+        "type": "washer_unit",
+        "at": [
+         50.5,
+         35.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "pearl_white",
+        "props": {
+         "w": 2,
+         "h": 2
+        }
+       },
+       {
+        "id": "u97",
+        "kind": "furniture",
+        "type": "storage_rack",
+        "at": [
+         54,
+         27.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "dove_paint",
+        "props": {
+         "w": 1.5,
+         "h": 4,
+         "shelves": 4
+        }
+       },
+       {
+        "id": "u98",
+        "kind": "furniture",
+        "type": "softener_unit",
+        "at": [
+         50.5,
+         33
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "dove_paint",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u99",
+        "kind": "furniture",
+        "type": "rug",
+        "at": [
+         10,
+         12
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oatmeal_fabric",
+        "props": {
+         "w": 11,
+         "h": 8
+        }
+       },
+       {
+        "id": "u100",
+        "kind": "furniture",
+        "type": "bed",
+        "at": [
+         11.5,
+         12.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "ivory_boucle",
+        "props": {
+         "w": 6.5,
+         "h": 7,
+         "faces": "s"
+        }
+       },
+       {
+        "id": "u101",
+        "kind": "furniture",
+        "type": "nightstand",
+        "at": [
+         9.5,
+         12.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u102",
+        "kind": "furniture",
+        "type": "nightstand",
+        "at": [
+         18.5,
+         12.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u103",
+        "kind": "furniture",
+        "type": "dressing_table",
+        "at": [
+         8.5,
+         19.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "whitewash",
+        "props": {
+         "w": 3.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u104",
+        "kind": "furniture",
+        "type": "basin",
+        "at": [
+         23.5,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 2.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u105",
+        "kind": "furniture",
+        "type": "wc",
+        "at": [
+         28,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 1.5,
+         "h": 2
+        }
+       },
+       {
+        "id": "u106",
+        "kind": "furniture",
+        "type": "shower",
+        "at": [
+         26.5,
+         12
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 2.5,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u107",
+        "kind": "furniture",
+        "type": "wardrobe",
+        "at": [
+         24,
+         15.2
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "whitewash",
+        "props": {
+         "w": 5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u108",
+        "kind": "furniture",
+        "type": "rug",
+        "at": [
+         31.5,
+         12
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "beige_linen",
+        "props": {
+         "w": 9,
+         "h": 7.5
+        }
+       },
+       {
+        "id": "u109",
+        "kind": "furniture",
+        "type": "bed",
+        "at": [
+         33.5,
+         11.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "beige_linen",
+        "props": {
+         "w": 5.5,
+         "h": 6.5,
+         "faces": "s"
+        }
+       },
+       {
+        "id": "u110",
+        "kind": "furniture",
+        "type": "nightstand",
+        "at": [
+         31.5,
+         11.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u111",
+        "kind": "furniture",
+        "type": "wardrobe",
+        "at": [
+         39.5,
+         9
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 2,
+         "h": 5
+        }
+       },
+       {
+        "id": "u112",
+        "kind": "furniture",
+        "type": "desk",
+        "at": [
+         37,
+         19
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 4,
+         "h": 2
+        }
+       },
+       {
+        "id": "u113",
+        "kind": "furniture",
+        "type": "bathtub",
+        "at": [
+         42.5,
+         12
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 5.5,
+         "h": 2.5
+        }
+       },
+       {
+        "id": "u114",
+        "kind": "furniture",
+        "type": "basin",
+        "at": [
+         45.5,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 2.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u115",
+        "kind": "furniture",
+        "type": "wc",
+        "at": [
+         42.5,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "sanitary_white",
+        "props": {
+         "w": 1.5,
+         "h": 2
+        }
+       },
+       {
+        "id": "u116",
+        "kind": "furniture",
+        "type": "desk",
+        "at": [
+         49.5,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 5.5,
+         "h": 2.5,
+         "drawers": 3
+        }
+       },
+       {
+        "id": "u117",
+        "kind": "furniture",
+        "type": "chair",
+        "at": [
+         52,
+         11.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "slate_fabric",
+        "props": {
+         "w": 1.5,
+         "h": 1.5,
+         "variant": "office"
+        }
+       },
+       {
+        "id": "u118",
+        "kind": "furniture",
+        "type": "bookshelf",
+        "at": [
+         49.5,
+         12
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 1.5,
+         "h": 5,
+         "shelves": 4
+        }
+       },
+       {
+        "id": "u119",
+        "kind": "furniture",
+        "type": "shoe_rack",
+        "at": [
+         12,
+         25.8
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oak",
+        "props": {
+         "w": 2.5,
+         "h": 1
+        }
+       },
+       {
+        "id": "u120",
+        "kind": "furniture",
+        "type": "console_table",
+        "at": [
+         12.5,
+         21.3
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "walnut",
+        "props": {
+         "w": 3,
+         "h": 1.2
+        }
+       },
+       {
+        "id": "u121",
+        "kind": "furniture",
+        "type": "pergola",
+        "at": [
+         10,
+         39.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "teak",
+        "props": {
+         "w": 13,
+         "h": 7
+        }
+       },
+       {
+        "id": "u122",
+        "kind": "furniture",
+        "type": "deck_chair",
+        "at": [
+         11,
+         41
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "teak",
+        "props": {
+         "w": 3.5,
+         "h": 2
+        }
+       },
+       {
+        "id": "u123",
+        "kind": "furniture",
+        "type": "deck_chair",
+        "at": [
+         11,
+         44
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "teak",
+        "props": {
+         "w": 3.5,
+         "h": 2
+        }
+       },
+       {
+        "id": "u124",
+        "kind": "furniture",
+        "type": "side_table",
+        "at": [
+         16,
+         42.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "teak",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u125",
+        "kind": "furniture",
+        "type": "table",
+        "at": [
+         28,
+         40.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "teak",
+        "props": {
+         "w": 5,
+         "h": 3,
+         "seats": 4
+        }
+       },
+       {
+        "id": "u126",
+        "kind": "furniture",
+        "type": "parasol",
+        "at": [
+         34.5,
+         40.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "oatmeal_fabric",
+        "props": {
+         "w": 3,
+         "h": 3
+        }
+       },
+       {
+        "id": "u127",
+        "kind": "furniture",
+        "type": "bbq",
+        "at": [
+         37,
+         45
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "matte_black",
+        "props": {
+         "w": 2.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u128",
+        "kind": "furniture",
+        "type": "planter",
+        "at": [
+         24,
+         46
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "clay_paint",
+        "props": {
+         "w": 14,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u129",
+        "kind": "furniture",
+        "type": "solar",
+        "at": [
+         43,
+         39.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "cols": 4,
+         "rows": 2,
+         "w": 9,
+         "h": 4,
+         "wattPerPanel": 450
+        }
+       },
+       {
+        "id": "d130",
+        "kind": "device",
+        "type": "solar",
+        "at": [
+         47.5,
+         41.5
+        ],
+        "room": null,
+        "entity": "sensor.demo_solar",
+        "name": null,
+        "props": {
+         "onRule": "numeric"
+        }
+       },
+       {
+        "id": "u131",
+        "kind": "furniture",
+        "type": "tree",
+        "at": [
+         57,
+         43.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 4,
+         "h": 4,
+         "variant": "deciduous"
+        }
+       },
+       {
+        "id": "u132",
+        "kind": "furniture",
+        "type": "tree",
+        "at": [
+         51,
+         44.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 3,
+         "h": 3,
+         "variant": "flowering"
+        }
+       },
+       {
+        "id": "u133",
+        "kind": "furniture",
+        "type": "tree",
+        "at": [
+         18,
+         1.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 4.5,
+         "h": 4.5,
+         "variant": "deciduous"
+        }
+       },
+       {
+        "id": "u134",
+        "kind": "furniture",
+        "type": "tree",
+        "at": [
+         44,
+         1.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 4,
+         "h": 4,
+         "variant": "pine"
+        }
+       },
+       {
+        "id": "u135",
+        "kind": "furniture",
+        "type": "hedge",
+        "at": [
+         0,
+         6.3
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 64,
+         "h": 1.2
+        }
+       },
+       {
+        "id": "u136",
+        "kind": "furniture",
+        "type": "car",
+        "at": [
+         1,
+         8.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "pearl_white",
+        "props": {
+         "w": 6,
+         "h": 12
+        }
+       },
+       {
+        "id": "u137",
+        "kind": "furniture",
+        "type": "gate_leaf",
+        "at": [
+         0.5,
+         9.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "matte_black",
+        "props": {
+         "w": 0.5,
+         "h": 8
+        }
+       },
+       {
+        "id": "u138",
+        "kind": "furniture",
+        "type": "bird_bath",
+        "at": [
+         3,
+         33
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "limestone",
+        "props": {
+         "w": 1.5,
+         "h": 1.5
+        }
+       },
+       {
+        "id": "u139",
+        "kind": "furniture",
+        "type": "clothesline",
+        "at": [
+         57.5,
+         34.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": null,
+        "props": {
+         "w": 5,
+         "h": 0.5
+        }
+       },
+       {
+        "id": "u140",
+        "kind": "furniture",
+        "type": "shed",
+        "at": [
+         58.5,
+         27.5
+        ],
+        "room": null,
+        "entity": null,
+        "name": null,
+        "scheme": "dove_paint",
+        "props": {
+         "w": 4,
+         "h": 3
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "project_bytes": 33444
+  }
+ }
+}

@@ -95,6 +95,8 @@ class FpsFloorplanCard extends HTMLElement {
         + `(have: ${(FPS_DATA.project.floors || []).map((f) => f.id).join(', ')})`);
     }
     this._config = Object.assign({ controls: true, header: true, motion: true }, config);
+    /* A new config may name another quality level. */
+    this._quality = null;
     this._floor = floor;
     this._bound = null;
     this._sig = null;
@@ -107,14 +109,81 @@ class FpsFloorplanCard extends HTMLElement {
    * whole masonry column and then some makes the tabs unreachable on a phone. */
   getCardSize() { return 12; }
 
+  /* The plan's own slow tick, at the quality level's pace (quality.js: two
+   * minutes, five on a low-end device). */
+  startClock() {
+    const ms = (this._quality && this._quality.clockMs) || 120000;
+    if (this._clock && this._clockMs === ms) return;
+    if (this._clock) clearInterval(this._clock);
+    this._clockMs = ms;
+    this._clock = setInterval(() => { this._sig = null; this._themeCache = null; this.render(); }, ms);
+  }
+
+  /* How much drawing this device gets (quality.js): the card's `quality:`,
+   * else the dashboard's, else auto — the device's own signals, not above a
+   * level it was recently stepped down to (kept in this browser as
+   * fps-quality, with when and by which build; a day later, or after the
+   * dashboard is generated again, auto tries one level up). */
+  quality() {
+    if (this._quality) return this._quality;
+    let stored = null;
+    try { stored = localStorage.getItem('fps-quality'); } catch (e) { stored = null; }
+    const signals = Object.assign(Quality.signalsOf(typeof navigator !== 'undefined' ? navigator : {}, typeof window !== 'undefined' ? window : {}), { stored });
+    const override = this._config.quality || (FPS_DATA.project.dashboard || {}).quality || 'auto';
+    this._quality = Quality.resolve(signals, override, this.qualityContext());
+    this._qualitySignals = signals;
+    return this._quality;
+  }
+
+  /* Now, and which build of the dashboard this is, for a stored step-down. */
+  qualityContext() {
+    return { now: Date.now(), version: `${FPS_DATA.version || ''}|${FPS_DATA.generatedAt || ''}` };
+  }
+
+  /* Auto quality watches what it controls: the light canvases' paint, not
+   * the scene build or the DOM patch, which no level makes cheaper. Counted
+   * only for a render a person could see (not in a hidden tab, not scrolled
+   * off) that drew light, and not the very first, which builds the plan from
+   * nothing with code the browser has not yet optimised (90 ms on a fast
+   * desktop, 5 once warm). The sampler judges the median of the first five,
+   * then a rolling eight, against the level's budget. */
+  watchQuality(q) {
+    this._renders = (this._renders || 0) + 1;
+    if (!q.auto || this._renders < 2 || !this._lightDrawn) return;
+    if (this._offscreen || (typeof document !== 'undefined' && document.hidden === true)) return;
+    this._sampler = this._sampler || Quality.sampler({ first: 5, window: 8 });
+    const why = this._sampler.add(this._lightMs, q.tier);
+    if (why) this.stepQualityDown(why);
+  }
+
+  /* One level down (auto only), when the light has been over the level's
+   * budget (quality.js `sampler`). Never back up within a session. */
+  stepQualityDown(why) {
+    const q = this.quality();
+    const next = q.auto ? Quality.stepDown(q.tier) : null;
+    if (!next) return;
+    const ctx = this.qualityContext();
+    const stored = Quality.record(next, ctx);
+    try { localStorage.setItem('fps-quality', stored); } catch (e) { /* this session only */ }
+    this._quality = Quality.resolve(Object.assign({}, this._qualitySignals, { stored }), 'auto', ctx);
+    if (typeof console !== 'undefined' && console.info) console.info(`fps-floorplan-card: drawing at ${next} quality — ${why}`);
+    this._scene = null;
+    this._sig = null;
+    /* Drawn afresh at the new level (low never redraws for a zoom). */
+    for (const h of Object.values(this._lightHosts || {})) h.reset();
+    this.startClock();
+    Promise.resolve().then(() => this.render());
+  }
+
   connectedCallback() {
     /* The sun moves whether or not Home Assistant says anything, so the plan
      * needs its own slow tick. Two minutes is well inside the resolution of
      * anything the daylight model draws and costs nothing. */
     /* The theme cache goes with it: someone switching Home Assistant to dark
      * mode changes no entity state, so nothing else would ever invalidate it. */
-    if (!this._clock) this._clock = setInterval(() => { this._sig = null; this._themeCache = null; this.render(); }, 120000);
+    this.startClock();
     this.attachResponsiveFit();
+    this.watchVisibility();
     /* Escape closes the open control surface. On DOCUMENT, because the surface
      * is not focusable and a keystroke aimed at "the dialog" arrives at the
      * body; guarded by `_open` so a card with nothing showing never swallows a
@@ -146,6 +215,38 @@ class FpsFloorplanCard extends HTMLElement {
     if (this._movingTimer) { clearTimeout(this._movingTimer); this._movingTimer = null; }
     if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
     if (this._onWindowResize) { window.removeEventListener('resize', this._onWindowResize); this._onWindowResize = null; }
+    if (this._seenObserver) { this._seenObserver.disconnect(); this._seenObserver = null; }
+    if (this._onVisibility) { document.removeEventListener('visibilitychange', this._onVisibility); this._onVisibility = null; }
+  }
+
+  /* The plan's animations stop while nobody can see them.
+   *
+   * A spinning fan, a breathing sensor and a pulsing pending marker are
+   * infinite CSS animations inside one large SVG, and an infinite animation
+   * makes the browser repaint for as long as it runs — on a wall tablet that
+   * is all day, including while the dashboard is scrolled to another card or
+   * the screen is showing another tab. Paused rather than removed, so each
+   * one picks up where it was and no node is redrawn to do it. */
+  watchVisibility() {
+    if (!this._onVisibility && typeof document !== 'undefined') {
+      this._onVisibility = () => this.applyStill();
+      document.addEventListener('visibilitychange', this._onVisibility);
+    }
+    if (!this._seenObserver && typeof IntersectionObserver === 'function') {
+      this._seenObserver = new IntersectionObserver((entries) => {
+        for (const e of entries) this._offscreen = !e.isIntersecting;
+        this.applyStill();
+      });
+      this._seenObserver.observe(this);
+    }
+    this.applyStill();
+  }
+
+  applyStill(stack) {
+    const target = stack || this._stack;
+    if (!target) return;
+    const still = !!this._offscreen || (typeof document !== 'undefined' && document.hidden === true);
+    target.classList.toggle('fps-still', still);
   }
 
   set hass(hass) {
@@ -419,6 +520,12 @@ class FpsFloorplanCard extends HTMLElement {
   /* The state + attributes that actually change the drawing. Brightness and
    * colour are in here because a dimmed lamp draws a smaller, differently
    * tinted pool; a fan's percentage because its blades turn at that speed. */
+  /* The ten-minute step the plan's sun moves in: the signature's bucket and
+   * the moment the scene draws the sun at are the same one, so a lamp
+   * switched mid-bucket finds the daylight exactly as drawn and the day
+   * canvas is left alone. */
+  sunBucket() { return Math.floor(Date.now() / 600000); }
+
   signature(states) {
     const parts = [];
     const labelEntities = new Set((this._floor.items || [])
@@ -434,7 +541,7 @@ class FpsFloorplanCard extends HTMLElement {
     }
     /* Ten-minute buckets: the daylight layer is the only thing that moves on
      * its own, and it does not move fast enough to be worth more than that. */
-    parts.push('t=' + Math.floor(Date.now() / 600000));
+    parts.push('t=' + this.sunBucket());
     parts.push('open=' + (this._open || ''));
     /* The commands in flight, because the pulse is drawn from them. A guess
      * Home Assistant confirms is retired inside stateMap(), timer and all, at
@@ -525,26 +632,41 @@ class FpsFloorplanCard extends HTMLElement {
 
     const theme = this.theme();
     fpsApplyTheme(this, this._config);
+    const q = this.quality();
     const scene = PlanScene.build(FPS_DATA.project, this._floor, FPS_DATA.library, theme, {
       states,
       boundaries: FPS_DATA.boundaries,
       flooring: FPS_DATA.flooring,
       lighting: this._config.lighting,
-      motion: this._config.motion !== false,
+      /* A low quality level holds the plan still. */
+      motion: this._config.motion !== false && q.motion,
+      lampStops: q.stops,
       pending: this.pendingSet(),
-      /* No `when`: the scene uses now to the whole minute. A millisecond here
-       * made every redraw a new sun, and the redraw that follows a night
-       * bitmap landing never settled between dawn and dusk (plan-scene). */
+      /* The sun at the start of the signature's ten-minute bucket (sunBucket):
+       * a redraw inside it is the same daylight, so the day canvas is not
+       * drawn again for a lamp. */
+      when: new Date(this.sunBucket() * 600000),
       grid: { show: false },
       /* Flat unless a dashboard asks otherwise: blend modes made the plan tear
        * on a desktop GPU and masks made it crawl (plan-scene, `flat`).
        * `compositing: 'blend'` on the card or the dashboard puts them back. */
       compositing: this._config.compositing || (FPS_DATA.project.dashboard || {}).compositing || 'flat',
+      /* The floors, walls and unbound furniture of the last paint, handed back
+       * as the same nodes when nothing they are drawn from has changed. Safe
+       * here and only here: FPS_DATA is never edited in place (plan-scene,
+       * `reuse`). The scene of another floor simply does not match. */
+      reuse: this._scene || null,
+      /* The night and the lamps' light as data, for the light canvas
+       * (paintLight), where this browser can draw one. */
+      light: this.canvasLight() ? 'data' : 'svg',
     });
     this._scene = scene;
 
     if (!this._built) this.buildShell(theme);
+    this._lightMs = 0;
+    this._lightDrawn = false;
     this.paintPlan(scene, theme, states);
+    this.watchQuality(q);
     if (this._config.header !== false) this.paintHeader(scene, states);
     if (this._open) this.paintControls(this._open, states);
     this.fitWide();
@@ -574,11 +696,17 @@ class FpsFloorplanCard extends HTMLElement {
   attachResponsiveFit() {
     if (!this.isConnected || !this._root) return;
     if (!this._resizeObserver && window.ResizeObserver) {
-      this._resizeObserver = new ResizeObserver(() => this.fitWide());
+      this._resizeObserver = new ResizeObserver(() => {
+        this.fitWide();
+        /* A card first painted while hidden has had no light yet: drawn the
+         * moment it has a width, not after the debounce. */
+        if (this._lightWaiting) { this.fitFrame(); this.paintLight(); }
+        this.scheduleLight();
+      });
       this._resizeObserver.observe(this);
     }
     if (!this._onWindowResize) {
-      this._onWindowResize = () => this.fitWide();
+      this._onWindowResize = () => { this.fitWide(); this.scheduleLight(); };
       window.addEventListener('resize', this._onWindowResize);
     }
   }
@@ -609,16 +737,29 @@ class FpsFloorplanCard extends HTMLElement {
   paintPlan(scene, theme, states) {
     const NS = 'http://www.w3.org/2000/svg';
     const viewport = this._root.querySelector('.fps-plan');
-    /* One SVG for the life of the shell, updated in place below. A new shell
-     * (a floor switched in setConfig) is a new viewport, which starts fresh. */
-    const fresh = !this._svg || this._svg.parentNode !== viewport;
-    const svg = fresh ? document.createElementNS(NS, 'svg') : this._svg;
+    /* One stack for the life of the shell, updated in place below. A new
+     * shell (a floor switched in setConfig) is a new viewport, which starts
+     * fresh. The stack is what pans and zooms; its slices fill it. */
+    const fresh = !this._stack || this._stack.parentNode !== viewport;
+    const stack = fresh ? document.createElement('div') : this._stack;
+    /* `fps-svg` too: it was the plan's class when the plan was one SVG, and a
+     * dashboard's own CSS (Dashboard → Appearance) may still name it — and
+     * size it. So the slices do not fill the stack but a frame inside it
+     * that always has the plan's own proportions (fitFrame), the way the one
+     * SVG letterboxed itself; every slice and canvas shares that one box. */
+    let frame = fresh ? null : this._frame;
     if (fresh) {
-      svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-      svg.setAttribute('class', 'fps-svg');
+      stack.className = 'fps-stack fps-svg';
+      frame = document.createElement('div');
+      frame.className = 'fps-frame';
+      stack.appendChild(frame);
+      /* A new shell is a new plan: the old light canvases give their
+       * pixels back rather than wait to be collected. */
+      for (const h of Object.values(this._lightHosts || {})) h.release();
+      this._lightHosts = {};
     }
-    svg.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
-    svg.style.background = theme.sheet || 'transparent';
+    stack.style.background = theme.sheet || 'transparent';
+    stack.style.aspectRatio = `${scene.width} / ${scene.height}`;
 
     const el = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
@@ -638,71 +779,106 @@ class FpsFloorplanCard extends HTMLElement {
       return e;
     };
 
-    /* Updated in place, layer by layer and node by node.
+    /* Updated in place, slice by slice, layer by layer and node by node.
      *
      * The plan used to be rebuilt as a new SVG on every state change the floor
      * cares about. A floor carrying power readings did that every second or two
      * (21 rebuilds in a row in the user's console), and each one made the
-     * browser repaint the whole plan, light and all. Every node is now compared
+     * browser repaint the whole plan, light and all. Every node is now matched
      * with what is on screen by its serialised form and only the ones that
      * changed are replaced — a watt reading repaints its label, not the house,
-     * and a spinning fan keeps spinning instead of restarting. A layer whose
-     * node count moved is rebuilt whole. */
+     * and a spinning fan keeps spinning instead of restarting. Matching is by
+     * markup rather than by position (PlanScene.patchChildren), so one node
+     * more near the start of a layer no longer rebuilds the rest of it, and a
+     * layer the scene handed back unchanged (`reuse` above) is not even
+     * serialised.
+     *
+     * The plan is a stack (PlanScene.slicePlan): the SVG below the light, the
+     * light drawn into a canvas (light-canvas.js) in this same task, so it
+     * changes in the same frame as the SVG around it, and the SVG above it
+     * with the tap targets. A lamp switched repaints the canvas and the top
+     * slice; the floors and walls below are not touched. With no canvas, the
+     * plan is one SVG with its masked night, as it always was. */
     const prev = fresh ? {} : (this._painted || {});
     const next = {};
-    const scrim = scene.scrimDoc ? this.scrimImage(scene) : null;
     /* Taps come off the SAME geometry the editor drags, via
      * PlanScene.hitTargets — so a marker that was easy to grab while placing it
      * is easy to hit here. */
     const hitNodes = PlanScene.hitTargets(this._floor, FPS_DATA.library, scene.projector, states, scene.chips)
       .map((t) => ({ tag: t.tag, attrs: Object.assign({ fill: t.tag === 'line' ? 'none' : 'transparent' }, t.attrs,
         { class: 'fps-hit fps-hit-' + t.target, 'data-target': t.target, 'data-id': t.id }) }));
-    const groups = [['defs', scene.layers.defs]]
-      .concat(scene.order.map((key) => [key, key === 'scrim' && scrim
-        ? PlanScene.scrimLayer(scene, scrim)
-        : (scene.layers[key] || [])]))
-      .concat([['hits', hitNodes]]);
+    const slices = PlanScene.slicePlan(scene.order, !!scene.light);
     let after = null;
-    for (const [key, nodes] of groups) {
-      const strs = nodes.map((n) => PlanScene.nodeToSvg(n));
-      const had = prev[key];
-      let g = had && had.g;
-      if (!g) {
-        g = key === 'defs' ? el('defs') : el('g', key === 'hits' ? { class: 'fps-hits' } : { 'pointer-events': 'none' });
-        g.replaceChildren(...nodes.map(toEl));
-        svg.insertBefore(g, after ? after.nextSibling : svg.firstChild);
-      } else if (key === 'scrim' && scrim && strs.length === 1 && had.strs.length === 1) {
-        /* A new night is swapped in whole, once decoded (swapScrim). Replaced
-         * outright, the floor showed with no night for the frames the browser
-         * took to paint the new image, so switching any light after dark
-         * flashed the plan. */
-        if (strs[0] !== had.strs[0]) this.swapScrim(g, toEl(nodes[0]));
-      } else if (had.strs.length !== strs.length) {
-        /* Whatever is shown now overtakes a night still being decoded. */
-        if (key === 'scrim') this._scrimSeq = (this._scrimSeq || 0) + 1;
-        g.replaceChildren(...nodes.map(toEl));
-      } else {
-        for (let i = 0; i < strs.length; i++) {
-          if (strs[i] !== had.strs[i]) g.replaceChild(toEl(nodes[i]), g.childNodes[i]);
+    slices.forEach((slice, si) => {
+      const had = prev[slice.key];
+      if (slice.kind === 'canvas') {
+        /* The light canvases (LightCanvas.host): a coarse whole-plan night
+         * under the sharp one, and blended, the tints on their own. A lost
+         * GPU context is drawn again once the browser gives it back. */
+        const hosts = this._lightHosts || (this._lightHosts = {});
+        if (!hosts[slice.key]) {
+          hosts[slice.key] = LightCanvas.host(() => document.createElement('canvas'), () => this.paintLight(), slice.key);
+          for (const c of hosts[slice.key].elements) c.classList.add('fps-light');
         }
+        for (const c of hosts[slice.key].elements) {
+          if (c.parentNode !== frame || c.previousSibling !== after) frame.insertBefore(c, after ? after.nextSibling : frame.firstChild);
+          after = c;
+        }
+        next[slice.key] = { host: hosts[slice.key] };
+        return;
       }
-      next[key] = { g, strs };
-      after = g;
+      let svg = had && had.svg;
+      if (!svg) {
+        svg = document.createElementNS(NS, 'svg');
+        svg.setAttribute('preserveAspectRatio', 'none');
+        svg.setAttribute('class', `fps-slice fps-slice-${slice.key}`);
+        frame.insertBefore(svg, after ? after.nextSibling : frame.firstChild);
+      }
+      svg.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
+      const keys = slice.layers.concat(si === slices.length - 1 ? ['hits'] : []);
+      const lists = keys.map((k) => (k === 'hits' ? hitNodes : (scene.layers[k] || [])));
+      const groups = [['defs', PlanScene.defsFor(scene.layers.defs, lists)]].concat(keys.map((k, i) => [k, lists[i]]));
+      const was = (had && had.groups) || {};
+      const now = {};
+      let last = null;
+      for (const [key, nodes] of groups) {
+        let g = was[key] && was[key].g;
+        if (!g) {
+          g = key === 'defs' ? el('defs') : el('g', key === 'hits' ? { class: 'fps-hits' } : { 'pointer-events': 'none' });
+          svg.insertBefore(g, last ? last.nextSibling : svg.firstChild);
+        }
+        now[key] = { g, state: PlanScene.patchChildren(g, nodes, was[key] && was[key].state, toEl) };
+        last = g;
+      }
+      for (const key of Object.keys(was)) if (!now[key]) was[key].g.remove();
+      next[slice.key] = { svg, groups: now };
+      after = svg;
+    });
+    for (const key of Object.keys(prev)) {
+      if (next[key]) continue;
+      if (prev[key].svg) prev[key].svg.remove();
+      if (prev[key].host) {
+        for (const c of prev[key].host.elements) c.remove();
+        prev[key].host.release();
+        if (this._lightHosts && this._lightHosts[key] === prev[key].host) delete this._lightHosts[key];
+      }
     }
     this._painted = next;
 
     if (fresh) {
-      svg.addEventListener('pointerdown', (ev) => this.onPointerDown(ev));
-      svg.addEventListener('pointerup', (ev) => this.onPointerUp(ev));
-      svg.addEventListener('pointercancel', () => { this._press = null; });
+      stack.addEventListener('pointerdown', (ev) => this.onPointerDown(ev));
+      stack.addEventListener('pointerup', (ev) => this.onPointerUp(ev));
+      stack.addEventListener('pointercancel', () => { this._press = null; });
       if (this.tooltipsOn()) {
-        svg.addEventListener('pointermove', (ev) => this.onHover(ev));
-        svg.addEventListener('pointerleave', () => this.hideTip());
+        stack.addEventListener('pointermove', (ev) => this.onHover(ev));
+        stack.addEventListener('pointerleave', () => this.hideTip());
       }
-      if (this._movingTimer) svg.classList.add('fps-zooming');
+      if (this._movingTimer) stack.classList.add('fps-zooming');
+      this.applyStill(stack);
     }
 
-    this._svg = svg;
+    this._stack = stack;
+    this._frame = frame;
     this._extent = { w: scene.width, h: scene.height };
     /* Once per viewport: the listeners outlive any one paint, so a pinch is
      * never dropped by a lamp somewhere else reporting in. */
@@ -711,43 +887,95 @@ class FpsFloorplanCard extends HTMLElement {
       this.attachPanZoom(viewport);
     }
     this.applyView();
-    if (fresh) viewport.replaceChildren(svg);
+    if (fresh) viewport.replaceChildren(stack);
+    this.fitFrame();
+    this._light = scene.light || null;
+    this.paintLight();
   }
 
-  /* The night scrim as a bitmap.
+  /* The frame the slices share: the plan's own proportions, as large as fits
+   * the stack and centred in it. That is the whole stack unless a dashboard's
+   * CSS has sized it otherwise. Where the browser has no aspect-ratio, the
+   * stack's height is set from its width instead. */
+  fitFrame() {
+    const stack = this._stack, frame = this._frame, ext = this._extent;
+    if (!stack || !frame || !ext) return;
+    const w = stack.clientWidth, h0 = stack.clientHeight;
+    if (!w) return;
+    const ratio = ext.w / ext.h;
+    if (typeof CSS !== 'undefined' && CSS.supports && !CSS.supports('aspect-ratio', '1')) stack.style.height = `${(w / ratio).toFixed(2)}px`;
+    const h = h0 || w / ratio;
+    let fw = 100, fh = 100;
+    if (Math.abs(w / h - ratio) > 1e-3) {
+      if (w / h > ratio) fw = (100 * h * ratio) / w; else fh = (100 * w) / ratio / h;
+    }
+    const set = (k, v) => { const t = `${v.toFixed(4)}%`; if (frame.style[k] !== t) frame.style[k] = t; };
+    set('width', fw); set('height', fh); set('left', (100 - fw) / 2); set('top', (100 - fh) / 2);
+    this._frameBox = { l: (100 - fw) / 200, t: (100 - fh) / 200, w: fw / 100, h: fh / 100 };
+  }
+
+  /* Once the card has been resized and holds still: the frame fitted again
+   * and the light drawn for the new size if it must be. */
+  scheduleLight() {
+    clearTimeout(this._lightTimer);
+    this._lightTimer = setTimeout(() => { this._lightTimer = null; this.fitFrame(); this.paintLight(); }, 150);
+  }
+
+  /* Whether this browser can draw the light into a canvas. Asked once. */
+  canvasLight() {
+    if (this._canvasLight === undefined) {
+      let ok = false;
+      try {
+        ok = typeof LightCanvas !== 'undefined' && typeof document !== 'undefined'
+          && !!document.createElement('canvas').getContext('2d');
+      } catch (e) { ok = false; }
+      this._canvasLight = ok;
+    }
+    return this._canvasLight;
+  }
+
+  /* The light canvases, drawn when the light changed, or when the view has
+   * moved far enough that the last drawing no longer serves it.
    *
-   * In flat compositing the scrim's luminance mask — the dark cut by every lit
-   * lamp and held to its walls — is the one effect with no mask-free
-   * equivalent, so the scene also hands it back as a small self-contained SVG.
-   * That is drawn into a canvas off the page, once per lighting change, and the
-   * plan shows the bitmap: the page composites a picture, not a mask. Until the
-   * first bitmap exists the masked scrim is shown; after that the previous
-   * bitmap stays up while its replacement is drawn, so a lamp switching on
-   * never flashes the plan. If the browser cannot draw it, the masked scrim
-   * stays for good. */
-  scrimImage(scene) {
-    this._scrimBitmaps = this._scrimBitmaps || PlanScene.scrimBitmaps();
-    return this._scrimBitmaps.get(scene, () => { this._sig = null; this.render(); });
-  }
-
-  /* The old night stays, alone, until the new one is decoded; then one step
-   * swaps them. Two earlier shapes each flickered on a desktop GPU: replacing
-   * the image at once left the floor with NO night for the frames its decode
-   * took (a bright flash), and laying the new one over the old until it loaded
-   * stacked two translucent nights for those frames (a dark flash). The
-   * newest swap wins: one still decoding when a later one arrives is dropped,
-   * so the plan never steps back to an older night. */
-  swapScrim(g, next) {
-    const seq = (this._scrimSeq = (this._scrimSeq || 0) + 1);
-    let done = false;
-    const put = () => {
-      if (done) return;
-      done = true;
-      if (seq === this._scrimSeq) g.replaceChildren(next);
-    };
-    if (typeof next.decode === 'function') next.decode().then(put, put);
-    else put();
-    setTimeout(put, 1000);
+   * Drawn at half the resolution the plan is shown at — light is soft, and at
+   * a zone's edge the step lies inside the wall stroke — over the whole plan
+   * while that fits a pixel budget, else over what is visible and a margin,
+   * with a coarse whole-plan night under it. While a pinch runs, the stack's
+   * transform stretches what is there; once the view settles it is drawn
+   * again if it must be. Not drawn before the card has a size: a hidden first
+   * paint would guess one, and the resize that follows draws it. If the
+   * browser cannot give a canvas (WebKit past its canvas memory), the plan
+   * goes back to its SVG night for good. */
+  paintLight() {
+    const hosts = Object.values(this._lightHosts || {}), L = this._light;
+    if (!hosts.length || !this._frame) return;
+    if (!L) { for (const h of hosts) h.clear(); return; }
+    const cssW = this._frame.clientWidth;
+    if (!cssW) { this._lightWaiting = true; return; }
+    this._lightWaiting = false;
+    const v = this.view();
+    const dpr = Math.min(3, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+    /* What is on screen, in plan units: the view is in fractions of the
+     * stack, and the plan fills the frame inside it (fitFrame), which a
+     * dashboard's CSS may have letterboxed. */
+    const f = this._frameBox || { l: 0, t: 0, w: 1, h: 1 };
+    const cx = (sx) => Math.max(0, Math.min(L.width, ((sx - f.l) / f.w) * L.width));
+    const cy = (sy) => Math.max(0, Math.min(L.height, ((sy - f.t) / f.h) * L.height));
+    const visible = [cx(v.x), cy(v.y), cx(v.x + 1 / v.k), cy(v.y + 1 / v.k)];
+    const q = this.quality();
+    const o = { unitPx: (cssW / L.width) * v.k * dpr, fraction: q.fraction, maxPx: q.maxPx, rezoom: q.rezoom, soft: q.soft, fade: q.fade, visible };
+    const t = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const got = hosts.map((h) => h.paint(L, o));
+    if (got.includes('drawn')) {
+      this._lightMs = (this._lightMs || 0) + ((typeof performance !== 'undefined' ? performance.now() : Date.now()) - t);
+      this._lightDrawn = true;
+    }
+    if (got.includes('failed')) {
+      this._canvasLight = false;
+      this._scene = null;
+      this._sig = null;
+      Promise.resolve().then(() => this.render());
+    }
   }
 
   /* ------------------------------------------------------------ pan/zoom
@@ -874,7 +1102,7 @@ class FpsFloorplanCard extends HTMLElement {
       x: Math.max(0, Math.min(1 - span, v.x || 0)),
       y: Math.max(0, Math.min(1 - span, v.y || 0)),
     };
-    if (this._svg) this._svg.classList.toggle('fps-smooth', !!smooth);
+    if (this._stack) this._stack.classList.toggle('fps-smooth', !!smooth);
     this.markMoving(smooth ? 300 : 180);
     this.applyView();
     this.syncZoomControls();
@@ -892,14 +1120,19 @@ class FpsFloorplanCard extends HTMLElement {
   /* On the compositor while the view is changing; back to an ordinary, sharp
    * paint once it has held still for a moment. */
   markMoving(ms) {
-    if (!this._svg) return;
-    this._svg.classList.add('fps-zooming');
+    if (!this._stack) return;
+    this._stack.classList.add('fps-zooming');
     clearTimeout(this._movingTimer);
     this._movingTimer = setTimeout(() => {
       this._movingTimer = null;
-      if (this._svg) this._svg.classList.remove('fps-zooming', 'fps-smooth');
-      /* The state update held back while the view moved, drawn once now. */
+      if (this._stack) this._stack.classList.remove('fps-zooming', 'fps-smooth');
+      /* The state update held back while the view moved, drawn once now.
+       * Then the light canvas for the settled view, always: the held update
+       * may have been for something this floor does not show, and then
+       * render() draws nothing. When render() did draw it, this finds the
+       * canvas already serving the view and does nothing. */
       if (this._renderHeld) { this._renderHeld = false; this.render(); }
+      this.paintLight();
     }, ms);
   }
 
@@ -908,11 +1141,11 @@ class FpsFloorplanCard extends HTMLElement {
    * moment a zoom starts. The translate is a percentage of the SVG's own size,
    * which is why the view survives the card changing width with no re-clamp. */
   applyView() {
-    if (!this._svg || !this._root) return;
+    if (!this._stack || !this._root) return;
     const v = this.view();
     const zoomed = v.k > 1.001;
     const viewport = this._root.querySelector('.fps-plan');
-    this._svg.style.transform = `translate3d(${(-v.x * v.k * 100).toFixed(4)}%, ${(-v.y * v.k * 100).toFixed(4)}%, 0) scale(${v.k.toFixed(4)})`;
+    this._stack.style.transform = `translate3d(${(-v.x * v.k * 100).toFixed(4)}%, ${(-v.y * v.k * 100).toFixed(4)}%, 0) scale(${v.k.toFixed(4)})`;
     viewport.style.touchAction = zoomed ? 'none' : 'pan-y';
     viewport.classList.toggle('fps-pannable', zoomed);
   }

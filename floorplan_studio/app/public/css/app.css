@@ -15,8 +15,14 @@
   --danger: #c05a5a;
   --railBg: #f6f8fc;
   --radius: 10px;
-  --rail-w: 250px;
-  --insp-w: 310px;
+  /* The two side columns are narrow (190 / 260 px) up to 1280 px and grow
+     in a straight line to their full 250 / 310 px by 1520 px. They used to
+     jump from narrow to full at 1100 px, which made the plan SMALLER at
+     1180 px than at 1100 (620 px of canvas against 650) and opened a
+     1280 px laptop at under half size. A ramp has no width where widening
+     the window shrinks the plan. Slopes: 60 px and 50 px over 240 px. */
+  --rail-w: clamp(190px, calc(190px + (100vw - 1280px) * 0.25), 250px);
+  --insp-w: clamp(260px, calc(260px + (100vw - 1280px) * 0.2084), 310px);
   color-scheme: light dark;
 }
 
@@ -55,7 +61,7 @@ input.bad, textarea.bad { border-color: var(--danger, #d9534f); outline-color: v
   display: flex; align-items: center; gap: 14px;
   padding: 8px 12px; background: var(--panelBg);
   border-bottom: 1px solid var(--panelBorder);
-  min-height: 52px; flex: 0 0 auto; flex-wrap: wrap;
+  min-height: 52px; flex: 0 0 auto; flex-wrap: nowrap;
 }
 .brand { display: flex; align-items: center; gap: 8px; color: var(--accent); flex: 0 0 auto; }
 .brand .app-icon { display: block; flex: 0 0 auto; object-fit: contain; }
@@ -72,11 +78,18 @@ input.bad, textarea.bad { border-color: var(--danger, #d9534f); outline-color: v
    select never runs out of room, so `.floors` no longer needs `overflow-x`.
    Still `flex: 1` like before: this is what pushes `.topbar-actions` to the
    right edge of the bar, and its own content just left-aligns within it. */
-.floors { display: flex; gap: 6px; align-items: center; flex: 1; min-width: 0; }
+/* The floor picker keeps its own width: when it was the flexible item, a long
+   row of buttons beside it squeezed it under the save status. The flexible
+   gap is now `.tb-spacer`, between the commands and the status. */
+.floors { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
 #floorSelect { max-width: 160px; }
 
-.topbar-actions { display: flex; align-items: center; gap: 8px; flex: 0 1 auto; flex-wrap: wrap; }
-.save-state { font-size: 12px; color: var(--inkSoft); min-width: 74px; text-align: right; }
+.topbar-actions { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; flex-wrap: nowrap; }
+.tb-spacer { flex: 1 1 0; min-width: 4px; }
+.save-state {
+  font-size: 12px; color: var(--inkSoft); text-align: right;
+  flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .save-state.dirty { color: var(--danger); }
 
 .btn {
@@ -87,6 +100,61 @@ input.bad, textarea.bad { border-color: var(--danger, #d9534f); outline-color: v
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accentInk); font-weight: 600; }
 .btn.tiny { padding: 3px 7px; font-size: 12px; }
 .btn.danger { color: var(--danger); border-color: var(--danger); }
+/* Not `.ghost`: that name already belongs to the plan's dashed placement
+   preview, and its stroke-dasharray turned these icons into dotted lines. */
+.menu-btn { border-color: transparent; background: transparent; }
+.menu-btn:hover, .menu-btn[aria-expanded="true"] { border-color: var(--panelBorder); background: color-mix(in srgb, var(--accent) 8%, var(--panelBg)); }
+
+/* ---------- top bar groups and menus ---------- */
+
+/* A drawn 16 px icon beside a word. `.lbl` is the word; UINavigation.bind()
+   writes the label into it, and it is what the compact range below hides. */
+.btn:has(> .ico) { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ico { width: 16px; height: 16px; display: block; flex: 0 0 auto; }
+.tb-group {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border: 1px solid var(--panelBorder); border-radius: 9px; flex: 0 0 auto;
+}
+.tb-group .btn { border-color: transparent; padding: 4px 9px; }
+.tb-group .btn:hover { border-color: var(--accent); }
+.menu-title { display: none; }
+.tb-menu { position: relative; flex: 0 0 auto; }
+.caret { width: 0; height: 0; border: 4px solid transparent; border-top: 5px solid currentColor; border-bottom: 0; opacity: .55; }
+.menu-pop {
+  display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 45;
+  flex-direction: column; align-items: stretch; gap: 1px; min-width: 236px; padding: 6px;
+  background: var(--panelBg); border: 1px solid var(--panelBorder);
+  border-radius: var(--radius); box-shadow: 0 12px 34px rgba(12, 18, 30, .22);
+}
+.tb-menu.open .menu-pop { display: flex; }
+.menu-item {
+  display: flex; align-items: center; gap: 9px; width: 100%; padding: 7px 9px;
+  border: 0; border-radius: 6px; background: none; color: var(--ink);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.menu-item .ico { color: var(--inkSoft); }
+.menu-item:hover, .menu-item:focus-visible { background: color-mix(in srgb, var(--accent) 10%, var(--panelBg)); }
+.menu-pop label.inline { padding: 7px 9px; font-size: 13px; color: var(--ink); border-radius: 6px; }
+.menu-pop label.inline:hover { background: color-mix(in srgb, var(--accent) 10%, var(--panelBg)); }
+.menu-field { display: grid; gap: 5px; padding: 4px 9px 6px; font-size: 11px; color: var(--inkSoft); text-transform: uppercase; letter-spacing: .05em; }
+.menu-field select { text-transform: none; letter-spacing: 0; width: 100%; }
+.menu-sep { border: 0; border-top: 1px solid var(--panelBorder); margin: 4px 0; }
+
+/* Between the drawer layout and the width where every word fits, the House
+   group and Dashboard keep their icons and give up their words — visually
+   only: the word stays in the accessibility tree, so each button keeps its
+   name for a screen reader, and its title says it under the pointer. The bar
+   stays one row all the way down to the drawers. */
+@media (min-width: 901px) and (max-width: 1340px) {
+  .tb-group .lbl, #btnDashboard .lbl {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .tb-group .btn, #btnDashboard { padding-left: 8px; padding-right: 8px; }
+}
+@media (min-width: 901px) and (max-width: 1100px) {
+  .project-name { width: 11ch; }
+  .topbar { gap: 8px; }
+}
 .link { background: none; border: 0; color: var(--accent); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
 .inline { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--inkSoft); }
 select, input[type=text], input[type=number], input[type=search] {
@@ -127,19 +195,43 @@ select, input[type=text], input[type=number], input[type=search] {
 .rail-head h2, .inspector h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--inkSoft); margin: 6px 0; }
 .search { width: 100%; margin-bottom: 8px; }
 
-.library { display: flex; flex-direction: column; gap: 10px; }
-.lib-cat > h3 { font-size: 11px; color: var(--inkSoft); margin: 4px 2px; font-weight: 600; }
+.library { display: flex; flex-direction: column; gap: 6px; }
+/* `.lib-items` is still the two-column tile grid other pickers use (a room's
+   popup buttons); the device library itself is a one-column `.lib-list`. */
 .lib-items { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
+.lib-list { display: flex; flex-direction: column; gap: 2px; }
+.lib-head {
+  display: flex; align-items: center; gap: 5px; width: 100%; margin: 4px 0 2px; padding: 4px 2px;
+  border: 0; background: none; text-align: left; cursor: pointer;
+  font: inherit; font-size: 11.5px; font-weight: 600; color: var(--inkSoft);
+}
+.lib-head:disabled { cursor: default; }
+.lib-head svg { color: #c9a227; }
+.lib-caret { width: 10px; font-size: 10px; }
+.lib-count { margin-left: auto; font-weight: 400; font-size: 11px; }
+.lib-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .lib-item {
-  display: flex; align-items: center; gap: 6px; text-align: left;
-  padding: 6px 7px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 11.5px;
-  border: 1px solid var(--panelBorder); background: var(--panelBg); color: var(--ink);
+  display: flex; align-items: center; gap: 8px; text-align: left; min-height: 32px;
+  padding: 5px 7px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 12.5px;
+  border: 1px solid transparent; background: transparent; color: var(--ink);
   overflow: hidden;
 }
-.lib-item:hover { border-color: var(--accent); }
+.lib-items .lib-item { border-color: var(--panelBorder); background: var(--panelBg); font-size: 11.5px; padding: 6px 7px; }
+.lib-item:hover { border-color: var(--accent); background: var(--panelBg); }
 .lib-item[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panelBg)); font-weight: 600; }
 .lib-item svg { flex: 0 0 auto; }
-.lib-item .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The whole name, on a second line if it needs one — never an ellipsis. */
+.lib-list .lib-item .lbl { overflow-wrap: anywhere; line-height: 1.3; }
+.lib-items .lib-item .lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The star is quiet until wanted: shown on the starred, on hover and on
+   focus, and always on a touch screen, which has no hover to reveal it. */
+.lib-star {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 0; border-radius: 6px; background: none; color: var(--inkSoft); cursor: pointer; opacity: 0;
+}
+.lib-star.on { color: #c9a227; opacity: 1; }
+.lib-row:hover .lib-star, .lib-star:focus-visible { opacity: 1; }
+.lib-star:hover { color: #c9a227; }
 /* `cursor:pointer` above still applies while idle; grab/grabbing only need to
    win during an actual drag, which `:active` approximates well enough for a
    mouse. Touch has no concept of hover-before-drag anyway. */
@@ -162,7 +254,7 @@ select, input[type=text], input[type=number], input[type=search] {
 .canvas-wrap { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--appBg); }
 .canvas-scroll {
   flex: 1; min-height: 0; overflow: auto; position: relative; display: grid; place-items: center;
-  padding: 18px; padding-bottom: max(18px, env(safe-area-inset-bottom));
+  padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom));
 }
 /* A library button dragged over the plan — the same visual language as a
    focused input, so it reads as "drop is welcome here" without a new colour. */
@@ -174,7 +266,13 @@ select, input[type=text], input[type=number], input[type=search] {
  * app's own drag once the pointer leaves the text, which is why a drag begun
  * over blank canvas felt fine and one begun over a label or a room's own
  * text chip fought the browser for the gesture the whole way. */
-#canvas { display: block; box-shadow: 0 6px 26px rgba(20, 30, 50, 0.14); border-radius: 4px; touch-action: none; user-select: none; -webkit-user-select: none; }
+#canvas { display: block; position: relative; touch-action: none; user-select: none; -webkit-user-select: none; }
+/* The plan is a stack (canvas.js, ensureStack): the SVG below the light, the
+   light canvas, and #canvas on top, which alone takes the pointer. #canvas
+   sizes it; the other two sit exactly under it. */
+#canvasStack { position: relative; display: block; box-shadow: 0 6px 26px rgba(20, 30, 50, 0.14); border-radius: 4px; overflow: hidden; }
+#canvasStack > .canvas-under { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+#canvasStack > .canvas-light { position: absolute; pointer-events: none; }
 
 #canvas.tool-rect, #canvas.tool-poly, #canvas.tool-aperture, #canvas.tool-place { cursor: crosshair; }
 #canvas.tool-pan { cursor: grab; }
@@ -227,6 +325,9 @@ select, input[type=text], input[type=number], input[type=search] {
 .sunbox[hidden] { display: none; }
 .sunbox input[type=range] { width: 120px; }
 #sunReadout { color: var(--inkSoft); min-width: 130px; }
+/* "Now" pressed = the plan follows the clock; released = it is drawn at the
+   hour on the slider. Same pressed look as a tool, for the same meaning. */
+#timeNow[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panelBg)); font-weight: 600; }
 
 /* ---------- inspector ---------- */
 
@@ -342,14 +443,42 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
 
 .toast {
   position: fixed; bottom: calc(18px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; width: max-content;
   background: var(--ink); color: var(--panelBg); padding: 9px 15px; border-radius: 8px;
-  font-size: 13px; z-index: 60; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: 70vw;
+  font-size: 13px; line-height: 1.4; z-index: 60; box-shadow: 0 6px 20px rgba(0,0,0,.25); max-width: min(620px, 70vw);
 }
 .toast.err { background: var(--danger); color: #fff; }
-
-@media (max-width: 1100px) {
-  .workspace { grid-template-columns: 190px 1fr 260px; }
-  :root { --rail-w: 190px; --insp-w: 260px; }
+/* Hung off the status bar's top edge (see toast() in panels.js): above the
+   bar however many rows it has wrapped to, centred on the plan column, and
+   never over the rail or the inspector. */
+.statusbar { position: relative; }
+.statusbar .toast { position: absolute; bottom: calc(100% + 10px); max-width: calc(100% - 24px); }
+.toast-count { font-size: 11px; opacity: .8; }
+.toast-x {
+  flex: 0 0 auto; margin: -4px -6px -4px 0; padding: 2px 6px; border: 0; border-radius: 5px;
+  background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; opacity: .85;
+}
+.toast-x:hover { opacity: 1; background: rgba(255,255,255,.18); }
+@media (pointer: coarse) { .toast-x { padding: 8px 10px; margin: -8px -10px -8px 0; } }
+/* An open drawer is where somebody is working, so a toast must not land on
+   it. With room beside the drawer (a tablet: 330 px of drawer leaves 260 px
+   or more of plan) the toast centres itself on the plan that is left and
+   wraps to fit it. A phone has no such room — the drawer is 330 of 390 px —
+   so there the toast drops to the screen's bottom edge and the drawer gains padding as
+   tall as the toast (body.toast-on, --toast-h, set by toast() in
+   panels.js), which keeps everything in the drawer scrollable clear of it
+   rather than hidden under it. */
+@media (min-width: 590px) and (max-width: 900px) {
+  body.rail-open .statusbar .toast, body.insp-open .statusbar .toast { max-width: calc(100% - 330px - 24px); }
+  body.insp-open .statusbar .toast { left: calc((100% - 330px) / 2); }
+  body.rail-open .statusbar .toast { left: calc(330px + (100% - 330px) / 2); }
+}
+@media (max-width: 589px) {
+  body.rail-open .statusbar .toast, body.insp-open .statusbar .toast {
+    position: fixed; bottom: calc(12px + env(safe-area-inset-bottom));
+    left: 12px; right: 12px; width: auto; max-width: none; transform: none;
+  }
+  body.toast-on .rail, body.toast-on .inspector { padding-bottom: calc(var(--toast-h, 48px) + 24px); }
 }
 
 .tool-opts { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
@@ -384,13 +513,38 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
    selected state recolour the drawing rather than only its frame. */
 .variant-grid .variant svg { display: block; }
 
-/* The colour picker's swatches are the exception: they carry REAL colours
-   rather than `currentColor`, so the dimming that makes an unselected look
-   recede would be dimming the one thing you are being asked to judge. The
-   frame alone carries selection here, and every swatch stays at full
-   strength. */
-.variant-grid.schemes .variant { opacity: 1; }
-.variant-grid.schemes .variant:hover { border-color: var(--accent); }
+/* The colour picker. Closed it is one row — the item drawn in its current
+   colour, the name, and a button — so it costs one drawing and 50 px instead
+   of eighty drawings and 1400 px. Open, the chips are the same drawings at
+   26 px. They carry REAL colours rather than `currentColor`, so nothing here
+   dims an unselected chip the way the Look grid does: that would be dimming
+   the one thing being judged. The frame alone carries selection. */
+.colour-current {
+  display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin-bottom: 6px;
+  border: 1px solid var(--panelBorder); border-radius: 8px; background: var(--panelBg);
+}
+.colour-current svg { flex: 0 0 auto; display: block; }
+.colour-name { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.colour-name strong { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.colour-name span { font-size: 11px; color: var(--inkSoft); }
+.colour-picker { display: grid; gap: 7px; margin-bottom: 6px; }
+.colour-picker input[type=search] { width: 100%; }
+.chip-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip {
+  font: inherit; font-size: 11px; padding: 2px 8px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--panelBorder); background: var(--panelBg); color: var(--ink);
+}
+.chip:hover { border-color: var(--accent); }
+.chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accentInk); }
+.colour-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; }
+.colour-grid .empty { grid-column: 1 / -1; padding: 8px; }
+.colour-chip {
+  display: grid; place-items: center; padding: 3px 0; cursor: pointer;
+  border: 1px solid var(--panelBorder); border-radius: 7px; background: var(--panelBg);
+}
+.colour-chip svg { display: block; }
+.colour-chip:hover { border-color: var(--accent); }
+.colour-chip.on { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 
 /* Resize handles are squares so they read as different from the round rotate
    knob without needing a legend. */
@@ -558,7 +712,13 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
    below this width the rail and the inspector become drawers over the plan and
    the canvas gets the whole window. Nothing about them changes above it. */
 @media (max-width: 900px) {
-  .workspace { grid-template-columns: minmax(0, 1fr); }
+  /* `overflow: hidden` because a CLOSED drawer still exists, translated just
+     past the edge. A phone's browser counts that as page width and widens
+     its layout viewport to take it in (723 px on a 390 px phone), and
+     everything `position: fixed` — a toast, a dialog — is then placed
+     against that wider page, partly or wholly off the screen. Clipping the
+     workspace keeps the page exactly as wide as the screen. */
+  .workspace { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
   .drawer-btn { display: inline-flex; align-items: center; }
   /* `visibility` keeps a closed drawer out of the tab order instead of leaving
      it focusable just off screen. It is switched at 0s — instantly on the way
@@ -588,11 +748,34 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   }
   body.more-open .topbar-more { display: flex; }
   .topbar-more .btn { text-align: left; }
+  /* In the ⋯ panel the menus are not menus: their buttons go and their
+     contents lie open under a heading, so the panel is one list of File, View
+     and House — the same elements as the wide bar, rearranged. */
+  .topbar-more .menu-btn { display: none; }
+  .topbar-more .menu-title {
+    display: block; margin: 6px 2px 2px; font-size: 11px; font-weight: 600;
+    text-transform: uppercase; letter-spacing: .06em; color: var(--inkSoft);
+  }
+  .topbar-more .tb-menu, .topbar-more .menu-pop, .topbar-more .tb-group {
+    display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+    position: static; min-width: 0; padding: 0; border: 0; box-shadow: none; background: none;
+  }
+  .topbar-more .tb-group .btn, .topbar-more #btnDashboard { justify-content: flex-start; border-color: var(--panelBorder); }
+  .topbar-more .menu-sep { display: none; }
+  .topbar-more .menu-field { padding: 4px 2px; }
 
   /* The project name gives up its width first: it is the one control here
      whose value you can read in the browser tab. */
   .project-name { width: 8ch; }
+  .save-state { max-width: 14ch; }
   .statusbar { gap: 6px 10px; }
+}
+
+/* A phone is the one width where even the folded bar does not fit in a row:
+   the brand and floor take the first, the status and buttons the second. */
+@media (max-width: 540px) {
+  .topbar { flex-wrap: wrap; row-gap: 6px; }
+  .topbar-actions { flex: 1 1 100%; }
 }
 
 @media (max-width: 620px) {
@@ -616,7 +799,9 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   .quick-btn { min-width: 46px; height: 46px; }
   .tool { padding: 11px 4px; font-size: 12px; }
   .tool span svg { width: 22px; height: 22px; }
-  .lib-item { padding: 9px 8px; font-size: 12px; }
+  .lib-item { padding: 9px 8px; font-size: 13px; min-height: 44px; }
+  .lib-star { width: 44px; height: 44px; opacity: .6; }
+  .lib-head { padding: 9px 2px; }
   .link { padding: 6px 2px; font-size: 13px; }
   select, input[type=text], input[type=number], input[type=search], textarea { font-size: 16px; padding: 8px 9px; }
   input[type=checkbox], input[type=radio] { width: 20px; height: 20px; }
@@ -624,12 +809,14 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   .statusbar { padding: 8px 12px; gap: 10px 14px; }
   .entity-row { padding: 10px 9px; }
   .variant-grid .variant { padding: 9px 2px 7px; }
+  .colour-chip { padding: 8px 0; }
+  .chip { padding: 6px 11px; font-size: 12px; }
 }
 
 /* A tap must not be read as a possible double-tap-to-zoom, which is where the
    300 ms delay before every button press on a touch screen comes from, and a
    press must not leave a grey flash behind on Android's WebView. */
-.btn, .tool, .lib-item, .quick-btn, .help-btn, .variant-grid .variant, label.inline, select {
+.btn, .tool, .lib-item, .lib-star, .lib-head, .quick-btn, .help-btn, .variant-grid .variant, .colour-chip, .chip, label.inline, select {
   touch-action: manipulation; -webkit-tap-highlight-color: transparent;
 }
 

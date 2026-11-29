@@ -12,8 +12,9 @@
 const fs = require('fs');
 const fsp = fs.promises;
 const path = require('path');
+const { upgradeProject } = require('./project-upgrade');
 
-const VERSION = '0.0.1';
+const VERSION = '0.0.2';
 const DEFAULTS_DIR = path.join(__dirname, '..', 'defaults');
 const DATA_DIR = process.env.FPS_DATA_DIR || path.join(__dirname, '..', 'data');
 const registryListeners = new Set();
@@ -154,6 +155,9 @@ function writeAtomic(file, obj) {
  * rather than overwriting the user's own, which would throw their config away
  * to fix a gap. */
 function upgradeDoc(key, doc) {
+  /* The project has no shipped seed to fill from; its upgrades are shared with
+   * a dashboard reopened from Home Assistant, so they live in one place. */
+  if (key === 'project') return upgradeProject(doc);
   const seed = path.join(DEFAULTS_DIR, FILES[key]);
   if (!fs.existsSync(seed) || !doc || typeof doc !== 'object') return doc;
   let fresh;

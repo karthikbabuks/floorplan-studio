@@ -1075,12 +1075,25 @@ the way the old AK card's did, with the room's name and buttons staying in
 place while its tiles scroll. On a phone every control design opens as that
 sheet.
 
-On the dashboard the plan is drawn without the browser's blend modes and masks,
-which some desktop graphics drivers tear and blank while a page scrolls or
-zooms. Glows, lamp tints and daylight paint as plain washes, a little softer
-than in the editor, and the night's dark is drawn once into an image each time
-the lights change. Put `compositing: blend` on the plan card, or on the
-dashboard, to get the editor's full compositing back.
+On the dashboard and in the editor the plan is drawn without the browser's
+blend modes and masks, which some desktop graphics drivers tear and blank while
+a page scrolls or zooms. Daylight paints at full strength, which for near-white
+light looks the same as blending it; lamp tints are a little softer. The night,
+the lamps' light and the daylight are drawn into canvases under the plan's
+markers, redrawn only when the light changes. Put `compositing: blend` on the
+plan card, or on the dashboard, to multiply the night's tints and screen the
+daylight into the plan as the exported SVG does.
+
+How finely the light is drawn is the **drawing quality**: `auto` (the
+default), `low`, `balanced` or `high`, set for the whole dashboard under
+Generate dashboard → Drawing quality, or per card with `quality: low` in its
+YAML. Auto starts from what each device says about itself — Save-Data, two GB
+of memory or four cores is low, eight and eight is high — and steps down one
+level on a device where drawing the light runs over budget, judged over
+several renders you could see. The step holds on that device for a day, or
+until the dashboard is generated again; then it tries one level up. Low draws the light at a third of the screen's resolution, holds
+the plan still and refreshes the sun every five minutes; high draws it at full
+resolution. The editor has its own setting under View → Drawing quality.
 
 ## Devices
 

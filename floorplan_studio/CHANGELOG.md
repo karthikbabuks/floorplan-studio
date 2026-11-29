@@ -1,6 +1,76 @@
 # Changelog
 
-## Unreleased
+## 0.0.2
+
+Regenerate a dashboard to see these on it: an installed dashboard keeps the
+renderer it was generated with until it is generated again. Generating to a
+new path first, and comparing it with the one you use, is the safe way to look.
+
+### Light on a canvas, quick on a cheap tablet
+
+- The night, the lamps' light and daylight are now drawn on canvases between
+  the plan's layers. A lamp switching on changes the light in the same frame,
+  in a few milliseconds, where the night used to be redrawn as a picture and
+  arrive a second or more later. Floors, walls and furniture are not redrawn
+  when a light changes.
+- Each device draws at a quality it can keep up: low, balanced or high, picked
+  from the device and from how long its own light takes to draw. A slow device
+  steps down a level, and tries again a day later or after an update. Set
+  `quality:` on the plan card, or Drawing quality in the Dashboard dialog, to
+  choose it yourself.
+- The plan is built several times faster: finished floor patterns and room
+  geometry are kept between redraws, the card reuses the parts of the plan that
+  did not change, and animations stop while the card is off screen or the tab
+  is hidden.
+- The card's resource is about a quarter smaller: comments are left out of the
+  renderer it carries.
+- With `compositing: blend`, only the two light canvases are blended, rather
+  than hundreds of shapes.
+
+### Sun patches where the sun puts them
+
+- A patch of sun now runs along the sun's direction, from where the light over
+  the sill lands to where the light under the head does, starting at the inner
+  face of the wall. A window with a sill throws its patch away from the wall,
+  and a morning patch slants differently from an afternoon one. Skylights no
+  longer throw a patch in from a wall.
+- Daylight in the default look is at full strength, matching the blended look.
+- Hours, sunrise and sunset are in the house's own time zone, taken from Home
+  Assistant, so the editor's slider means the same hour wherever you open it.
+- A house that takes its sun from `sun.sun` can preview any hour on the slider.
+
+### Walls drawn once, joined at their corners
+
+- A wall two rooms share is drawn once, not once per room, and corners,
+  T-junctions, angled and curved walls join cleanly instead of leaving notches
+  and overlaps. Where a yard or driveway meets the house, only the house's wall
+  is drawn.
+- Rooms whose edges are within a fiftieth of a foot share a wall, and dragging
+  a room's corner snaps to its neighbours (hold Alt to place it freely).
+- The double wall style, door swings and sun patches follow angled walls.
+
+### An editor that is easier to work in
+
+- The top bar is grouped into File, View, House and Dashboard, with icons, on
+  one row.
+- The device library lists one type per row with its full name, with
+  favourites and the types you used last at the top.
+- The inspector shows position, size, rotation and the entity first; colour is
+  one row that opens a searchable picker.
+- The editor works in even, neutral light by default. Switch to Live beside the
+  time slider, or move the slider to preview an hour.
+- Messages sit above the status bar and clear of open drawers; Fit keeps the
+  plan filling its pane.
+- View → Benchmark this device times how this device draws two invented
+  houses, never your own plan, and shows which quality level it would get.
+
+### Reopening older dashboards
+
+- A dashboard deployed by an earlier version reopens in the editor and is shown
+  as this version draws it. The test suite reopens dashboards frozen as 0.0.1
+  installed them, so a change that breaks this fails before it ships.
+
+## 0.0.1
 
 ### Popup colours you can fix without a release
 

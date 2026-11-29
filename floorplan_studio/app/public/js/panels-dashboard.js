@@ -51,6 +51,14 @@ window.PanelsDashboard = (function () {
     const tabStyleIn = h('select', {},
       h('option', { value: 'icons', selected: d.tabStyle !== 'names' }, 'Icons'),
       h('option', { value: 'names', selected: d.tabStyle === 'names' }, 'Floor names'));
+    /* How much drawing the plan card does (quality.js). Saved into the project
+     * as it is chosen, so the next Generate bakes it in; a card's own
+     * `quality:` still wins. */
+    const qualityIn = h('select', {
+      onchange: (e) => Store.mutate(() => { d.quality = e.target.value === 'auto' ? undefined : e.target.value; }, 'dashboard quality'),
+    }, ...[['auto', 'Auto — each device picks, and steps down if it is slow'], ['low', 'Low — cheapest, for old wall tablets'],
+      ['balanced', 'Balanced'], ['high', 'High — sharpest light, for fast screens']]
+      .map(([v, label]) => h('option', { value: v, selected: (d.quality || 'auto') === v }, label)));
     const summary = h('div', { class: 'hint' }, 'Working out what would be installed…');
     const installBtn = h('button', { class: 'btn primary', disabled: true }, 'Generate dashboard');
     const status = h('p', { class: 'hint' }, '');
@@ -70,6 +78,8 @@ window.PanelsDashboard = (function () {
       field('URL path', pathIn, 'Appears in the address bar and the sidebar. Lower-case letters, digits and hyphens.'),
       field('Floor tabs', tabStyleIn,
         'Icons use each floor’s Dashboard icon. Floor names use the names you chose in the floor panel.'),
+      field('Drawing quality', qualityIn,
+        'How finely the plan card draws its light. Auto starts from what each device says about itself and steps down on one that turns out slow, trying again a day later. A card can set its own with quality: in its YAML.'),
       h('div', { class: 'field' },
         h('label', {}, 'Include'),
         h('label', { class: 'inline' }, houseChk, ' House card — name, weather, people, counts (repeated on every tab)'),

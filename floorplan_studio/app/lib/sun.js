@@ -107,20 +107,126 @@
     };
   }
 
-  /* Sunrise/sunset for the day, for the timeline scrubber. */
-  function dayEvents(lat, lon, date) {
-    const d = new Date(date || Date.now());
-    d.setHours(0, 0, 0, 0);
-    const out = { sunrise: null, sunset: null, solarNoon: null, maxElevation: -90 };
-    let prev = null;
-    for (let m = 0; m <= 1440; m += 4) {
-      const t = new Date(d.getTime() + m * 60000);
-      const p = position(lat, lon, t);
-      if (p.elevation > out.maxElevation) { out.maxElevation = p.elevation; out.solarNoon = t.toISOString(); }
-      if (prev && prev.elevation < 0 && p.elevation >= 0) out.sunrise = t.toISOString();
-      if (prev && prev.elevation >= 0 && p.elevation < 0) out.sunset = t.toISOString();
-      prev = p;
+  /* ------------------------------------------------------------ the house's clock
+   *
+   * A house's day is its own: sunrise, the slider's hours and the date on the
+   * dashboard are the house's, not those of whatever browser is showing it.
+   * Home Assistant knows the house's time zone (an IANA name); these read an
+   * instant's calendar fields in it and make an instant from them, with
+   * `Intl` and nothing else. No zone means the browser's own, as before. */
+  const FORMATS = new Map();
+  function validZone(tz) {
+    if (!tz || typeof tz !== 'string') return null;
+    if (FORMATS.has(tz)) return tz;
+    try {
+      /* hour12: false as well as hourCycle: an older Safari ignores
+       * hourCycle and read 15:00 as 3. */
+      const f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', hour12: false,
+        year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' });
+      /* An old WebView without formatToParts cannot read a zone's fields:
+       * no zone, so callers fall back to the device's own clock. */
+      if (typeof f.formatToParts !== 'function') return null;
+      FORMATS.set(tz, f);
+      return tz;
+    } catch (e) { return null; }
+  }
+
+  /* An instant's calendar fields in a zone: { y, m (1-12), d, h, mi, s }. */
+  function zoned(date, tz) {
+    const t = new Date(date === undefined ? Date.now() : date);
+    if (!validZone(tz)) {
+      return { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate(), h: t.getHours(), mi: t.getMinutes(), s: t.getSeconds() };
     }
+    const p = {};
+    for (const x of FORMATS.get(tz).formatToParts(t)) if (x.type !== 'literal') p[x.type] = +x.value;
+    return { y: p.year, m: p.month, d: p.day, h: p.hour % 24, mi: p.minute, s: p.second };
+  }
+
+  /* Minutes the zone is ahead of UTC at an instant. */
+  function offsetMin(t, tz) {
+    const p = zoned(t, tz);
+    return (Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi, p.s) - Math.floor(t.getTime() / 1000) * 1000) / 60000;
+  }
+
+  /* The instant a zone's clock reads y-m-d h:mi (m 1-12; days, hours and
+   * minutes may run over, as Date.UTC allows). The offset to apply is the
+   * one in force at the answer, not at a first guess, so both candidates are
+   * tried: wall minus the offset at the guess, and wall minus the offset at
+   * that. One that reads back as the wall time is the answer (an hour the
+   * clocks repeat has two; the second pass's, as before). Neither reading
+   * back means the time is in a gap a spring-forward skips, and it lands
+   * AFTER the gap — east of UTC and west alike: Santiago's or Havana's
+   * midnight that does not exist is 01:00, not the evening before. */
+  function zonedDate(y, m, d, h, mi, tz) {
+    if (!validZone(tz)) return new Date(y, m - 1, d, h || 0, mi || 0, 0, 0);
+    const wall = Date.UTC(y, m - 1, d, h || 0, mi || 0);
+    const a = wall - offsetMin(new Date(wall), tz) * 60000;
+    const b = wall - offsetMin(new Date(a), tz) * 60000;
+    const reads = (t) => { const p = zoned(new Date(t), tz); return Date.UTC(p.y, p.m - 1, p.d, p.h, p.mi) === wall; };
+    if (reads(b)) return new Date(b);
+    if (reads(a)) return new Date(a);
+    return new Date(Math.max(a, b));
+  }
+
+  /* Sunrise and sunset as NOAA and the almanacs count them: the sun's centre
+   * 0.833 degrees below the true horizon (refraction plus its semi-diameter).
+   * position() answers the APPARENT elevation, so that is the moment it
+   * answers -0.833 plus its own refraction there (-20.772 / tan(e) arcsec). */
+  const RISE = -0.833 + 20.772 / Math.tan(0.833 * RAD) / 3600;
+
+  /* Sunrise, sunset and solar noon for the house's day that `date` falls in,
+   * for the timeline scrubber: from the house's midnight to the next (a day
+   * the clocks change is 23 or 25 hours), scanned every four minutes and each
+   * crossing then found by bisection to a few seconds. */
+  /* The day's events depend only on the place and the house's date, and the
+   * editor asks for them on every repaint of the sun readout and every move
+   * of the slider: kept, a few dozen days at most. */
+  const DAYS = new Map();
+  const DAYS_MAX = 48;
+  function dayEvents(lat, lon, date, tz) {
+    const p = zoned(date === undefined ? Date.now() : date, tz);
+    const key = `${lat}|${lon}|${validZone(tz) || ''}|${p.y}-${p.m}-${p.d}`;
+    const kept = DAYS.get(key);
+    if (kept) return Object.assign({}, kept);
+    const out = dayEventsOf(lat, lon, p, tz);
+    DAYS.set(key, out);
+    if (DAYS.size > DAYS_MAX) DAYS.delete(DAYS.keys().next().value);
+    return Object.assign({}, out);
+  }
+
+  function dayEventsOf(lat, lon, p, tz) {
+    const start = zonedDate(p.y, p.m, p.d, 0, 0, tz).getTime();
+    const end = zonedDate(p.y, p.m, p.d + 1, 0, 0, tz).getTime();
+    const elev = (t) => position(lat, lon, new Date(t)).elevation;
+    const out = { sunrise: null, sunset: null, solarNoon: null, maxElevation: -90 };
+    const STEP = 4 * 60000;
+    const cross = (t0, t1, rising) => {
+      for (let k = 0; k < 7; k++) {          // 240 s -> under 2 s
+        const mid = (t0 + t1) / 2;
+        if ((elev(mid) >= RISE) === rising) t1 = mid; else t0 = mid;
+      }
+      return new Date(Math.round(t1 / 1000) * 1000).toISOString();
+    };
+    let prevT = null, prevE = null, bestT = start;
+    for (let t = start; t <= end; t = Math.min(end, t + STEP)) {
+      const e = elev(t);
+      if (e > out.maxElevation) { out.maxElevation = e; bestT = t; }
+      if (prevT !== null) {
+        if (prevE < RISE && e >= RISE && !out.sunrise) out.sunrise = cross(prevT, t, true);
+        if (prevE >= RISE && e < RISE) out.sunset = cross(prevT, t, false);
+      }
+      prevT = t; prevE = e;
+      if (t === end) break;
+    }
+    /* Noon: the highest point, narrowed from the scan's step by golden section. */
+    let lo = Math.max(start, bestT - STEP), hi = Math.min(end, bestT + STEP);
+    for (let k = 0; k < 18; k++) {
+      const m1 = lo + (hi - lo) * 0.382, m2 = lo + (hi - lo) * 0.618;
+      if (elev(m1) < elev(m2)) lo = m1; else hi = m2;
+    }
+    const noon = (lo + hi) / 2;
+    out.solarNoon = new Date(Math.round(noon / 1000) * 1000).toISOString();
+    out.maxElevation = Math.max(out.maxElevation, elev(noon));
     return out;
   }
 
@@ -139,7 +245,12 @@
      * plan cares about how much light gets THROUGH a window, and a high sun
      * enters a vertical opening at a poor angle. */
     extinction: { riseAt: -6, peakFrom: 18, peakTo: 30, falloff: 0.55 },
-    /* How far a beam is drawn: head height / tan(elevation), capped. */
+    /* Sun patches. A patch runs from sill / tan(elevation) to
+     * head / tan(elevation) along the light; each opening's own sill and
+     * height come first, then its type's, and `headFt` is the head for
+     * anything that says neither (a glass wall, a railing's open side).
+     * `maxFt` caps the far end, `minElevation` is the lowest sun drawn, and
+     * `spreadDeg` is how soft the far edge is. */
     beam: { headFt: 6.5, maxFt: 18, minElevation: 4, spreadDeg: 6 },
     /* `outdoor` is the sky fraction a room with no roof gets — see
      * roomDaylight(). 1 is open sky; lower it for a space that is open above
@@ -239,11 +350,17 @@
   }
 
   /* Resolve "what is the sun doing right now" for a scope (house or floor). */
-  function scene(cfg, states, when) {
+  function scene(cfg, states, when, opts) {
     if (!cfg.enabled) return null;
 
     let elevation, azimuth;
-    if (cfg.source === 'entity') {
+    /* Home Assistant's sun.sun says where the sun is NOW. Asked about another
+     * moment — the editor previewing an hour — it has nothing to say, so the
+     * house's own location answers when it has one (and the editor asks the
+     * server, which knows Home Assistant's, when it has not). */
+    const { lat: pLat, lon: pLon } = cfg.location || {};
+    const preview = !!(opts && opts.preview) && typeof pLat === 'number' && typeof pLon === 'number';
+    if (cfg.source === 'entity' && !preview) {
       const st = states && states[cfg.sunEntity];
       if (!st || !st.attributes) return null;
       elevation = num(st.attributes.elevation, NaN);
@@ -280,6 +397,14 @@
     };
   }
 
+  /* The way sunlight travels across the plan, as a unit vector in screen
+   * coordinates (y down): away from the sun's bearing. `screenAngle` 0 is the
+   * sun straight up the screen, so its light travels straight down. */
+  function sunTravel(sc) {
+    const a = num(sc && sc.screenAngle, 0) * RAD;
+    return [-Math.sin(a), Math.cos(a)];
+  }
+
   /* How much daylight reaches a room, from its own openings.
    *
    * `openings` are the resolved boundary segments that let light through, each
@@ -291,6 +416,9 @@
     const area = Math.max(1, roomArea(room));
     let glazed = 0;
     const beams = [];
+    const dir = sunTravel(sc);
+    const tanE = Math.tan(num(sc.elevation, 0) * RAD);
+    const lowest = num(cfg.beam.minElevation, 4);
 
     for (const op of openings) {
       const trans = clamp(num(op.transmission, 1), 0, 1);
@@ -298,18 +426,32 @@
       const openArea = num(op.width, 0) * num(op.height, 3.5);
       glazed += openArea * trans;
 
-      // A beam is only drawn for an opening whose outward normal actually faces
-      // the sun. cos(angle between them) <= 0 means the sun is behind the wall.
-      if (sc.beamLength > 0 && op.normalDeg !== undefined) {
-        const delta = ((sc.screenAngle - op.normalDeg + 540) % 360) - 180;
-        const facing = Math.cos(delta * RAD);
+      /* A sun patch is where the light through the opening lands on the
+       * floor. The ray over the sill lands `sill / tan(elevation)` in, the ray
+       * under the head `head / tan(elevation)` in, both along the direction
+       * the light travels on the plan — so a patch is a parallelogram that
+       * starts away from the wall when the window has a sill, and slants with
+       * the sun rather than coming straight in. Only an aperture that says
+       * which way is in (`inward`) casts one, and only when the light is
+       * travelling into the room: the sun behind the wall gives nothing. */
+      if (op.inward && num(sc.elevation, 0) > lowest && tanE > 0) {
+        const facing = dir[0] * op.inward[0] + dir[1] * op.inward[1];
         if (facing > 0.08) {
-          beams.push({
-            at: op.at, width: op.width, normalDeg: op.normalDeg,
-            length: sc.beamLength * facing,
-            strength: clamp(sc.day * trans * facing, 0, 1),
-            spreadDeg: cfg.beam.spreadDeg,
-          });
+          const sill = Math.max(0, num(op.sillFt, 0));
+          const head = Math.max(sill, num(op.headFt, cfg.beam.headFt));
+          const nearFt = sill / tanE;
+          const farFt = Math.min(cfg.beam.maxFt, head / tanE);
+          if (farFt - nearFt > 0.05) {
+            beams.push({
+              at: op.at, width: op.width, inward: op.inward, dir, facing,
+              faceFt: Math.max(0, num(op.faceFt, 0)), nearFt, farFt,
+              /* The far edge is the head's shadow, which no real window draws
+               * sharp: frames, curtains and the sky's own spread soften it.
+               * `spreadDeg` is that softness as an angle seen from the glass. */
+              fadeFt: Math.min(0.5 * (farFt - nearFt), 2 * farFt * Math.tan(clamp(num(cfg.beam.spreadDeg, 6), 0, 45) * RAD)),
+              strength: clamp(sc.day * trans * facing, 0, 1),
+            });
+          }
         }
       }
     }
@@ -412,5 +554,5 @@
     return Math.abs(a / 2);
   }
 
-  return { DEFAULTS, position, dayEvents, mergeConfig, scene, skyStrength, roomDaylight, skyShare, sideLight, roomArea, compassLetters };
+  return { DEFAULTS, position, dayEvents, zoned, zonedDate, validZone, mergeConfig, scene, skyStrength, roomDaylight, sunTravel, skyShare, sideLight, roomArea, compassLetters };
 }));

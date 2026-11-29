@@ -26,7 +26,7 @@ dialog.
 
 Every key, button and gesture — including what to do on a tablet with no
 keyboard — is in **Mouse, trackpad and touch**, linked below, and in the editor
-under **⌨** in the top bar or by pressing **`?`**. That list is generated from
+under **View → Keyboard shortcuts** in the top bar or by pressing **`?`**. That list is generated from
 what the editor actually binds, so it is the one to trust.
 
 ## Zoom
