@@ -296,6 +296,16 @@
 
   /* ---------------------------------------------------------------- a room */
 
+  /* Mix light before the display curve. Averaging encoded sRGB values
+   * makes overlapping colours too dark. One small table keeps the expensive
+   * part out of the lamp loop. The inverse runs once per room. */
+  const LINEAR = Array.from({ length: 256 }, (_, i) => {
+    const v = i / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  const linear = (v) => LINEAR[clamp(Math.round(v), 0, 255)];
+  const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+
   /* Everything lighting a room, summed.
    *
    * `lamps` is the list of {item, type, state, on, output, colour} for the
@@ -325,7 +335,12 @@
       const out = l.output || lampOutput(l.item, l.type, l.state, c);
       lumens += out.lumens;
       const rgb = parseColour(l.colour) || parseColour(kelvinColour(out.kelvin));
-      if (rgb) { r += rgb[0] * out.lumens; g += rgb[1] * out.lumens; b += rgb[2] * out.lumens; weight += out.lumens; }
+      if (rgb) {
+        r += linear(rgb[0]) * out.lumens;
+        g += linear(rgb[1]) * out.lumens;
+        b += linear(rgb[2]) * out.lumens;
+        weight += out.lumens;
+      }
     }
 
     /* How much of what lands on the floor comes back up. `reflectance` is the
@@ -338,7 +353,7 @@
 
     return {
       lumens, fc, level, on: lit.size, total: seen.size,
-      colour: weight > 0 ? `rgb(${Math.round(r / weight)},${Math.round(g / weight)},${Math.round(b / weight)})` : null,
+      colour: weight > 0 ? `rgb(${srgb(r / weight)},${srgb(g / weight)},${srgb(b / weight)})` : null,
     };
   }
 

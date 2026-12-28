@@ -69,6 +69,52 @@ module.exports = function (ok) {
 
   /* ---- a window on each wall of a square room, the sun 25° off square ---- */
   const room = { id: 'r', name: 'R', shape: 'rect', rect: [10, 10, 16, 16] };
+  {
+    const cfg = Sun.mergeConfig({ enabled: true, source: 'entity',
+      weather: { entity: 'weather.test', factors: { cloudy: 0.6 } },
+      solarSensor: { entity: 'sensor.power', peakW: 5000 } },
+    { weather: { factors: { rainy: 0.3 } } });
+    const sky = (weather, power) => Sun.scene(cfg, {
+      'sun.sun': { attributes: { elevation: 30, azimuth: 0 } },
+      'weather.test': { state: weather }, 'sensor.power': power,
+    });
+    const clear = sky('sunny'), cloudy = sky('cloudy');
+    ok('one weather override preserves other floor, house and stock factors',
+      clear.weather === 1 && cloudy.weather === 0.6 && sky('rainy').weather === 0.3);
+    const power = (state, unit) => sky('sunny', { state, attributes: { unit_of_measurement: unit } });
+    ok('solar power in kilowatts matches watts and energy totals do not dim the sky',
+      power('3', 'kW').solar === 0.6 && power('3000', 'W').day === power('3', 'kW').day
+        && power('3000').solar === 0.6 && power('3', 'kWh').solar === null);
+    const op = { width: 4, height: 4, inward: [0, 1] };
+    const side = (sc, transmission) => Sun.sideLight({ ...op, transmission }, sc, cfg, room).strength;
+    const patch = (sc) => Sun.roomDaylight(room, [op], sc, cfg).beams[0].strength;
+    ok('blinds and cloudy skies both attenuate side light, even at peak daylight',
+      side(clear, 1) > side(clear, 0.5) && side(clear, 0.5) > side(clear, 0.1)
+      && side(clear, 0) === 0 && side(clear, 1) > side(cloudy, 1));
+    ok('cloud weakens the direct patch faster than the diffuse sky',
+      patch(cloudy) / patch(clear) < side(cloudy, 1) / side(clear, 1) && patch(cloudy) > 0);
+  }
+
+  /* A two-foot yard beyond a north-facing window. At 45 degrees, the
+   * shadow of a six-foot wall ends four feet inside the room. */
+  {
+    const yard = { id: 'yard', name: 'Yard', shape: 'rect', rect: [10, 8, 16, 2], outdoor: true };
+    const through = (type, elevation, azimuth = 0) => {
+      const p = plan([room, yard], [{ id: 'o', type: 'window', room: 'r', wall: 'n', at: 15, w: 4 }],
+        { enabled: true, source: 'entity' }, [{ room: 'yard', wall: 'n', type }]);
+      const states = { 'sun.sun': { attributes: { elevation, azimuth } } };
+      const s = scene.build(p, p.floors[0], lib, theme, { boundaries, flooring, states, light: 'both' });
+      return { svg: patchesOf(s, 'r'), data: s.light.day.items.filter((it) => it.kind === 'patch' && it.room === 'r') };
+    };
+    const full = through('open_edge', 45), part = through('compound_wall', 45), dark = through('wall_exterior', 45);
+    const ft = (s) => cornersOf(s.svg[0])[0][1];
+    ok('the shadow across the courtyard clips the near edge of the patch in SVG and canvas',
+      Math.abs(ft(part) - 14) < 1e-6 && ft(part) > ft(full) && Math.abs(part.data[0].pts[0][1] / PPF - 14) < 1e-6);
+    ok('a taller wall blocks the direct patch completely and high sun clears a low wall',
+      !dark.svg.length && !dark.data.length && ft(through('compound_wall', 70)) === ft(through('open_edge', 70)));
+    ok('the shadow follows the actual sun bearing, and glass never acts as an opaque wall',
+      ft(through('compound_wall', 45, 30)) < ft(part) && ft(through('glass_full', 45)) === ft(full));
+  }
   const win = boundaries.openingTypes.window.props;          // sill 2.5, h 4
   const WALLS = {
     n: { out: 0, at: 15, ends: (at, w) => [[at, 10], [at + w, 10]] },
@@ -135,6 +181,10 @@ module.exports = function (ok) {
     const len = Math.hypot(edge.b[0] - edge.a[0], edge.b[1] - edge.a[1]);
     const along = (t) => [edge.a[0] + (edge.b[0] - edge.a[0]) * t / len, edge.a[1] + (edge.b[1] - edge.a[1]) * t / len];
     const want = expected(s, slant, edge, along(6), along(10), 6, 10, screenDeg, win.sill, win.sill + win.h);
+    const side = s.layers.daylight.find((n) => n.day && n.day.kind === 'soft').children[0].day;
+    ok('diffuse light starts at both ends of a sloping window and travels normal to it',
+      [6, 10].every((t, i) => near(side.pts[i].map((v) => v / PPF), along(t)))
+        && Math.abs((side.to[0] - side.from[0]) + k * (side.to[1] - side.from[1])) < 1e-6);
     const got = patchesOf(s, 'r');
     const pts = got.length === 1 ? cornersOf(got[0]) : [];
     ok('a window on a 30° wall faces 30° off the compass', Math.abs(out - 30) < 1e-9, out.toFixed(3));

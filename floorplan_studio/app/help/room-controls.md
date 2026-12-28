@@ -30,6 +30,23 @@ same rule.
 That is correct, and it reads exactly like a broken filter for the first second
 after a dashboard loads. The editor says so where it happens.
 
+The popup uses the room heading to shorten light, device and scene labels.
+If two labels would become identical, the popup keeps their full names and
+shows the entity ids when needed. Long actions wrap so their endings remain
+visible. Hover to see the original name.
+
+## Fixture groups
+
+Tap a group to switch its available lights on. If some are already on, the tap
+switches on the remaining lights. When all available lights are on, tapping
+switches them off. The count reflects confirmed states. **Pending** means the
+card is waiting for an update from Home Assistant. **Unconfirmed** means
+the request failed or the state did not arrive in time. A late confirmation
+clears the message. This alone cannot tell you whether a radio command was
+lost. A relay and a light in the
+same group receive separate commands for their domains. The room's **All off**
+button still switches the whole room off.
+
 ## Presets
 
 A preset is a ready-made popup for a kind of room — the set of sections a

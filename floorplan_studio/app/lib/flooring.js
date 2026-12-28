@@ -81,14 +81,26 @@
       const w = P.S(Math.max(0.05, num(o.plankWidth, 0.3)));
       const l = Math.min(w * 64, P.S(Math.max(0.1, num(o.plankLength, 1.5))));
       const base = o.color || '#b9986c', kids = [];
-      for (let row = -Math.ceil(l / w); row < 2; row++) {
+      /* A single board per repeat makes every spine read as a stripe.
+       * Repeat the tones on the same pitch as the geometry so boards
+       * crossing the tile boundary retain their grain and colour. */
+      const rows = 6, rnd = prng(id + ':mitre');
+      const tones = Array.from({ length: 2 * rows }, () => (rnd() - 0.5) * 0.16);
+      for (let row = -Math.ceil(l / w); row < rows; row++) {
         const y = row * w;
-        for (const [points, tone] of [
-          [`0,${y} ${l},${y + l} ${l},${y + l + w} 0,${y + w}`, 0.04],
-          [`${l},${y + l} ${2 * l},${y} ${2 * l},${y + w} ${l},${y + l + w}`, -0.04],
-        ]) kids.push({ tag: 'polygon', attrs: { points, fill: shade(base, tone), stroke: shade(base, -0.24), 'stroke-width': num(o.jointPx, 0.6) } });
+        for (const side of [0, 1]) {
+          const x = side ? 2 * l : 0;
+          const tone = tones[2 * ((row % rows + rows) % rows) + side] + (side ? -0.04 : 0.04);
+          const points = `${x},${y} ${l},${y + l} ${l},${y + l + w} ${x},${y + w}`;
+          kids.push({ tag: 'polygon', attrs: { points, fill: shade(base, tone), stroke: shade(base, -0.24), 'stroke-width': num(o.jointPx, 0.6) } });
+          const g = y + (0.48 + tone * 2) * w;
+          kids.push({ tag: 'polygon', attrs: {
+            points: `${x},${g} ${(x + l) / 2},${g + l / 2 - w * 0.1} ${l},${g + l} ${(x + l) / 2},${g + l / 2 + w * 0.08}`,
+            fill: shade(base, tone - 0.12), opacity: 0.62,
+          } });
+        }
       }
-      return pattern(id, o, 2 * l, w, kids);
+      return pattern(id, o, 2 * l, rows * w, kids);
     },
 
     /* Three strips per block, with neighbouring blocks turned a quarter turn. */
@@ -171,7 +183,7 @@
       const base = o.color || '#e8ddcd';
       const rnd = prng(id + ':plank');
       const rows = 4;
-      const grain = Math.max(0, Math.round(num(o.grain, 0)));
+      const grain = Math.min(48, Math.max(0, Math.round(num(o.grain, 0))));
       const kids = [{ tag: 'rect', attrs: { x: 0, y: 0, width: l, height: w * rows, fill: base } }];
       for (let r = 0; r < rows; r++) {
         const y = r * w;
@@ -188,13 +200,16 @@
           kids.push({
             tag: 'path',
             attrs: {
-              d: `M 0 ${gy} Q ${l * 0.5} ${gy + bow} ${l} ${gy}`,
+              d: `M 0 ${gy} C ${l * 0.16} ${gy + bow} ${l * 0.33} ${gy - bow} ${l * 0.52} ${gy}`
+                + ` S ${l * 0.84} ${gy - bow} ${l} ${gy}`,
               fill: 'none', stroke: shade(face, -0.14 - rnd() * 0.12),
               'stroke-width': 0.5 + rnd() * 0.7, opacity: 0.5 + rnd() * 0.35,
             },
           });
         }
         kids.push({ tag: 'line', attrs: { x1: 0, y1: y, x2: l, y2: y, stroke: shade(base, -num(o.jointDepth, 0.22)), 'stroke-width': num(o.jointPx, 0.8) } });
+        if (grain) kids.push({ tag: 'line', attrs: { x1: 0, y1: y + 0.8, x2: l, y2: y + 0.8,
+          stroke: shade(face, 0.38), 'stroke-width': 0.6, opacity: 0.6 } });
         // staggered butt joint, a different offset per row
         const off = ((r * 0.37 + rnd() * 0.1) % 1) * l;
         kids.push({ tag: 'line', attrs: { x1: off, y1: y, x2: off, y2: y + w, stroke: shade(base, -num(o.jointDepth, 0.22)), 'stroke-width': num(o.jointPx, 0.8) } });
@@ -421,6 +436,33 @@
     return nodes;
   }
 
+  /* At low quality keep the material and its scale without thousands of
+   * tiny DOM nodes. Batch the grain into four tones in one repeating tile.
+   * Large-scale patterning (boards, tile joints, veins) remains intact. */
+  function coarseGrain(id, o, P, gen) {
+    const turf = gen === 'grass', fine = gen === 'speckle';
+    const base = o.color || ({ grass: '#56853d', soil: '#6b4a35', gravel: '#d8d4cb', speckle: '#d8d8d2' })[gen];
+    const scale = gen === 'gravel' ? Math.max(0.3, Math.min(6, num(o.stoneScale, 1))) : 1;
+    const size = P.S(2 * scale), rnd = prng(id + ':grain');
+    const kids = [{ tag: 'rect', attrs: { width: size, height: size, fill: shade(base, turf || gen === 'gravel' ? -0.14 : -0.03) } }];
+    const count = Math.round(Math.min(48, Math.max(6, num(o.density, 130) / 6)));
+    for (const tone of [-0.28, -0.12, 0.09, 0.2]) {
+      let d = '';
+      for (let i = 0; i < count; i++) {
+        const x = rnd() * size, y = rnd() * size;
+        const r = size * (fine ? 0.014 : turf ? 0.085 : 0.045) * (0.45 + rnd());
+        wrapTile(x, y, r, size, (cx, cy) => {
+          d += turf ? `M${px2(cx)} ${px2(cy)}l${px2(r * 0.22)} ${px2(-r)}` : 'M' + lump(() => 0.5, cx, cy, r, 6) + 'Z';
+        });
+      }
+      const col = shade(base, tone);
+      kids.push({ tag: 'path', attrs: turf
+        ? { d, fill: 'none', stroke: col, 'stroke-width': size * 0.026, opacity: 0.8 }
+        : { d, fill: col, opacity: 0.78 } });
+    }
+    return { ...pattern(id, o, size, size, kids), nodes: [] };
+  }
+
   const FIELD = {
     /* Marble veining. Continuous across the whole floor and clipped per room,
      * so a vein crossing a doorway does not break at the threshold.
@@ -639,7 +681,7 @@
       const rnd = prng(id + ':terrazzo');
       const nodes = [];
       const { x0, y0, x1, y1 } = ctx.bounds;
-      const n = Math.round(num(o.density, 90) * ((x1 - x0) * (y1 - y0)) / 900);
+      const n = Math.min(ctx.lowDetail ? 120 : 10000, Math.round(num(o.density, 90) * ((x1 - x0) * (y1 - y0)) / 900));
       const palette = o.chips || [shade(o.color || '#eceae4', -0.5), shade(o.color || '#eceae4', -0.25), '#b8a68c'];
       for (let i = 0; i < n; i++) {
         const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
@@ -969,7 +1011,7 @@
         /* A tile is drawn in its own pattern space and never reads the room;
          * a field is drawn across the room's own bounds. */
         const b = FIELD[gen] && ctx.bounds;
-        mk = gen + '|' + id + '|' + pk + '|' + (b ? [b.x0, b.y0, b.x1, b.y1].join(',') : '') + '|' + optsKey;
+        mk = gen + (ctx.lowDetail ? '|low|' : '|') + id + '|' + pk + '|' + (b ? [b.x0, b.y0, b.x1, b.y1].join(',') : '') + '|' + optsKey;
         const hit = memoGet(mk);
         if (hit) return hit;
       }
@@ -980,7 +1022,8 @@
       return mk ? memoSet(mk, out) : out;
     }
     if (FIELD[gen]) {
-      const r = FIELD[gen](id, o, P, ctx);
+      const r = ctx.lowDetail && ['grass', 'gravel', 'soil', 'speckle'].includes(gen)
+        ? coarseGrain(id, o, P, gen) : FIELD[gen](id, o, P, ctx);
       /* A field generator may bring its own BASE rather than take a flat
        * colour. A marble-look tile is the case that needed it: it is a tile
        * pattern with veining drawn over the top, and neither half is the whole

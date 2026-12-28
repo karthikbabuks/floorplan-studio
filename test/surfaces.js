@@ -23,8 +23,15 @@ module.exports = function (ok) {
   const defs = result => result.layers.defs.filter(n => n.tag === 'pattern');
   const clips = result => result.layers.defs.filter(n => String(n.attrs?.id).startsWith('fpsTread-'));
   const original = draw().layers;
+  // This straight, uncut flight has a frame and risers. The extra paths
+  // carry only the tread finish and rails, below the original linework.
+  const riser = original.furniture.findIndex(n => n.tag === 'line');
+  const relief = original.furniture.slice(1, riser);
+  ok('stair relief uses batched paths below the risers', relief.length > 0 && relief.length <= 9
+    && relief.every(n => n.tag === 'path') && relief.some(n => n.attrs.fill === 'url(#fpsSurface)'));
+  const structure = [original.furniture[0], ...original.furniture.slice(riser)];
   const digest = require('node:crypto').createHash('sha256')
-    .update(JSON.stringify([original.furniture, original.flooring, original.flooringField])).digest('hex');
+    .update(JSON.stringify([structure, original.flooring, original.flooringField])).digest('hex');
   /* Recorded from the pre-surfaces renderer, not from the implementation under
    * test. The walls are no longer in it: they are drawn joined now, one body
    * per paint (test/walls.js checks their geometry), so their bytes changed on

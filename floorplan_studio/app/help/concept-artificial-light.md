@@ -13,6 +13,28 @@ At night the plan darkens under a **scrim**, and every lamp that is on takes the
 dark away round itself. How much, and how far, is worked out from the lamp —
 not a radius somebody picked.
 
+## Reading fixture symbols
+
+Fan lights, string lights, step lights, floodlights, pool lights and emergency
+lights each have their own symbol. A light that is **off** still has a known
+state. **Unavailable** means Home Assistant cannot report whether it is on.
+Check the entity before treating that room as dark.
+
+For long fittings, look for the sockets on a tube, the individual LEDs on a
+strip, the row of lenses along a wall washer or the mounting plate on a mirror
+light. These details help you identify the fitting even when it is switched off.
+
+## What changes on a live dashboard
+
+Switch on a lamp and its light changes immediately. The dashboard reuses the
+last daylight calculation while the sky and opening transmissions stay the
+same. Move a blind halfway and the model uses that position. In the editor,
+moving a wall or window recalculates the drawing as you work.
+
+When lamps in a room have different colours, the model mixes their light
+according to how many lumens each contributes. Dim a warm lamp next to a
+bright cool one and the room's reflected light shifts towards the cooler lamp.
+
 ## One lamp
 
 ```

@@ -51,12 +51,8 @@ const appApi = require('./lib/app-api');
 const PORT = Number(process.env.FPS_PORT || process.env.PORT || 8099);
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
-/* Import upload ceilings. Ten megabytes is far more than a floor plan needs —
- * the largest real house this has been run against is a 5-floor, 55-room
- * project well under one — so the limit exists to bound what a single request
- * can make this process parse, not to ration anything a person will notice.
- * The file count is capped separately because a thousand tiny files costs
- * parse time the byte ceiling alone would let through. */
+/* Limit request size and file count independently. Even tiny files carry
+ * parsing and allocation overhead. */
 const IMPORT_MAX_MB = 10;
 const IMPORT_MAX_BYTES = IMPORT_MAX_MB * 1024 * 1024;
 const IMPORT_MAX_FILES = 64;
@@ -227,9 +223,7 @@ async function handleApi(req, res, pathname, query) {
       /* The revision this save was built on — the `savedAt` the editor last
        * had. If the project was written since (an MCP tool call, another tab)
        * the save is refused with the current project, and the editor merges
-       * instead of overwriting. Without this an editor that had missed a change
-       * wrote its stale copy over it: the viewing deck's solar array was turned
-       * back three times on 2026-09-13. A save naming no base is accepted as
+       * instead of overwriting. A save naming no base is accepted as
        * before. */
       const base = String(req.headers['x-fps-base'] || '').slice(0, 64) || null;
       try {

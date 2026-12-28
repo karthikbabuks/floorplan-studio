@@ -4,24 +4,37 @@ Draw your home's floor plan in the browser, bind rooms and devices to Home
 Assistant entities, and generate a live Lovelace dashboard from the same
 renderer that drew the plan.
 
-> **Alpha, version 0.0.2 — tested on a real home, and ready to try.** The
-> editor, the MCP endpoint, the dashboard installer and the cards it generates
-> have run end to end on a real Home Assistant OS installation. Its stage is
-> `experimental` on purpose: one home is one home, and release packaging is
-> still being finished.
->
-> Expect rough edges, and generate to a **new** dashboard path rather than over
-> one you rely on. You can try the generated dashboard first in the
-> [live demo](https://karthikbabuks.github.io/floorplan-studio/demo/); the
-> repository root says exactly where the testing has reached.
+> **Experimental alpha · 0.1.0**
+> [Try the demo](https://karthikbabuks.github.io/floorplan-studio/demo/) with
+> an invented house before installing. Use a new dashboard path for a first test.
+
+## What's new in 0.1.0
+
+**Fixture overhaul.** All 20 lighting types distinguish on, off and unavailable.
+Fan, string, step, flood, pool and emergency lights have their own symbols.
+Tubes, LED strips, wall washers and mirror lights show their fittings.
+[Compare fixture states](https://karthikbabuks.github.io/floorplan-studio/light.html#fig-fixture-states).
+
+- Find rooms and devices in **On plan**. Filter by **Unbound** to finish wiring a floor.
+- See partial blind and gate positions, jammed locks and updated appliance and
+  furniture drawings. Smart plug badges show outlet power on 56 appliance types.
+- Fold the house overview, read longer scene names and see which lighting
+  groups are waiting for confirmation.
+- Courtyard walls can shade windows. Lamp changes reuse daylight calculations,
+  and Low detail simplifies textures and shadows on slower devices.
+- Preview MCP edits and check for changes before saving or installing a dashboard.
+
+After updating, preview and regenerate each dashboard to use the new renderer.
+See the [release notes](CHANGELOG.md) and
+[visual guide](https://karthikbabuks.github.io/floorplan-studio/#study-title).
 
 ## What it does
 
 - Multi-floor plans with rectangular and polygonal rooms, doors,
   windows, openings, walls and railings.
-- A 261-entry library of devices, fixtures and furniture, each drawn as the
+- A 261-entry library of devices, lights, furniture and controls, each drawn as the
   object it is rather than as a labelled dot.
-- 178 floor finishes on every horizontal surface — room floors, stair treads and
+- 181 floor finishes on every horizontal surface — room floors, stair treads and
   landings, and the tops of walls.
 - Entity binding, with live state drawn on the plan — including templated value
   labels, per-gang wall switches, daylight and artificial-light modelling.

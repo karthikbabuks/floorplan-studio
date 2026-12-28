@@ -6,6 +6,7 @@
  * of numbers for them:
  *
  *              low            balanced         high
+ *   detail     simplified     full            full
  *   light      0.33 x shown   0.5 x shown      1 x shown (pixel ratio <= 2)
  *   at most    0.5 MP         1.5 MP           4 MP
  *   redrawn    never on zoom  zoom > 1.5x      zoom > 1.25x
@@ -26,9 +27,8 @@
  * written by `record`): a step-down holds for a day and for one build of the
  * dashboard, after which auto tries one level up again (`capOf`).
  *
- * Then the device's own timings decide, through a `sampler`: only what the
- * level controls is judged — the light canvases' paint, not the scene build
- * or the DOM patch, which no level makes cheaper — over the median of the
+ * Then the device's own timings decide. The `sampler` watches the recurring
+ * light canvas paint cost over the median of the
  * first several warm renders a person could see, then a rolling window, each
  * against the current level's light budget. Over it, one level down. Nothing
  * steps up within a session, so it cannot loop.

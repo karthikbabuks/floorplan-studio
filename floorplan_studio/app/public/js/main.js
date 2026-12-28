@@ -175,10 +175,13 @@
       if (!$('modal').hidden) { Panels.closeModal(); return; }
       if (closeOverlays()) return;
       Canvas.cancelPoly();
-      if (S.armed) Store.arm(null);
+      if (S.armed || S.tool === 'aperture') Store.arm(null);
       else Store.select(null);
     },
-    multi: () => Store.setMultiSelect(!S.view.multiSelect),
+    multi: () => {
+      if (S.tool !== 'select') Store.setTool('select');
+      Store.setMultiSelect(!S.view.multiSelect);
+    },
 
     'nudge-left': (ev) => Canvas.nudgePosition(-step(ev), 0),
     'nudge-right': (ev) => Canvas.nudgePosition(step(ev), 0),
@@ -278,6 +281,7 @@
   }
 
   function syncQuickBar() {
+    $('btnMulti').setAttribute('aria-pressed', String(S.view.multiSelect));
     for (const btn of $('quickBar').querySelectorAll('.quick-btn')) {
       const a = InputActions.byId(btn.dataset.action);
       if (!a) continue;
@@ -304,6 +308,10 @@
       $(btn).setAttribute('aria-expanded', String(on));
     }
     $('scrim').hidden = !which;
+    if (which === 'more-open') {
+      $('topbarMore').scrollTop = 0;
+      $('btnDashboard').focus({ preventScroll: true });
+    }
   }
 
   function toggleOverlay(which) {
@@ -315,7 +323,11 @@
   function closeOverlays() {
     if (closeMenus()) return true;
     const open = OVERLAYS.some(([cls]) => document.body.classList.contains(cls));
-    if (open) setOverlay(null);
+    if (open) {
+      const trigger = OVERLAYS.find(([cls]) => document.body.classList.contains(cls))[1];
+      setOverlay(null);
+      $(trigger).focus();
+    }
     return open;
   }
 
@@ -372,7 +384,7 @@
       Store.mutate(() => { S.project.name = e.target.value; }, 'rename project');
     });
 
-    document.querySelectorAll('.tool').forEach((btn) => {
+    document.querySelectorAll('.tool[data-tool]').forEach((btn) => {
       btn.addEventListener('click', () => Store.setTool(btn.dataset.tool));
     });
 
@@ -383,7 +395,9 @@
     });
     $('btnAddFloor').addEventListener('click', () => Panels.addFloor());
 
-    $('libSearch').addEventListener('input', () => Panels.renderLibrary());
+    Panels.bindBrowser();
+    $('btnMulti').addEventListener('click', () => runAction('multi'));
+    $('btnStopPlacing').addEventListener('click', () => runAction('tool-select'));
     $('btnEditLibrary').addEventListener('click', () => Panels.editLibrary());
     $('btnNotes').addEventListener('click', () => runAction('notes'));
     $('btnSun').addEventListener('click', () => PanelsExtra.sunDialog());
@@ -534,7 +548,7 @@
     $('btnMore').addEventListener('click', () => toggleOverlay('more-open'));
     $('scrim').addEventListener('click', () => setOverlay(null));
     /* Picking a tool or a type is the end of what the rail was open for. */
-    $('tools').addEventListener('click', () => setOverlay(null));
+    $('tools').addEventListener('click', ev => { if (ev.target.closest('.tool')) setOverlay(null); });
     /* Only picking a TYPE closes the drawer — a star or a category header is
      * still working in the list. */
     $('libraryList').addEventListener('click', (ev) => { if (ev.target.closest('.lib-item')) setOverlay(null); });
@@ -546,7 +560,19 @@
      * open would then be a panel floating over its own permanent copy. */
     try {
       const wide = window.matchMedia('(min-width: 901px)');
-      const onWide = (e) => { if (e.matches) setOverlay(null); };
+      const onWide = (e) => {
+        // Keep Tab order identical to the visual order. On phones the
+        // dashboard and house controls lead, ahead of the long View panel.
+        const menu = $('topbarMore'), group = menu.querySelector('.tb-group');
+        if (e.matches) {
+          setOverlay(null);
+          menu.append(group, $('btnDashboard'));
+        } else {
+          closeMenus();
+          menu.prepend($('btnDashboard'), group);
+        }
+      };
+      onWide(wide);
       if (wide.addEventListener) wide.addEventListener('change', onWide);
       else if (wide.addListener) wide.addListener(onWide);
     } catch (e) { /* no matchMedia: the drawers simply never appear */ }
@@ -564,7 +590,9 @@
       /* Esc is the one key that works from inside a dialog and from inside a
        * text field: it is how you back out of both. */
       if (action && action.anywhere) { ev.preventDefault(); runAction(action.id, ev); return; }
-      if (!$('modal').hidden || typing || !action) return;
+      if (!$('modal').hidden || typing || !action || ev.defaultPrevented) return;
+      // Enter on a focused button activates it. It must not finish a polygon.
+      if (ev.key === 'Enter' && ev.target.closest?.('button, summary')) return;
       /* Ctrl/Cmd+D bookmarks the page, Ctrl+0 resets browser zoom, Delete goes
        * back a page on some setups: in an editor every one of those is the
        * wrong answer, so a matched action always wins the key. */
@@ -611,16 +639,21 @@
     const own = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return null; } })();
     $('timeLabel').title = S.timeZone && S.timeZone !== own ? `House time (${S.timeZone})` : 'Time of day';
     const sc = SunModel.scene(cfg, Store.previewStates(S.states), S.when, { preview: !!S.when });
-    $('sunReadout').textContent = sc
+    const readout = $('sunReadout');
+    readout.textContent = sc
       ? `☀ ${sc.elevation.toFixed(0)}° az ${sc.azimuth.toFixed(0)}° · ${Math.round(sc.day * 100)}%`
       : 'no location set';
+    readout.title = readout.textContent;
+    readout.dataset.daylight = sc ? Math.round(sc.day * 100) + '%' : '—';
   }
 
   function syncTools() {
-    document.querySelectorAll('.tool').forEach((b) => {
+    document.querySelectorAll('.tool[data-tool]').forEach((b) => {
       b.setAttribute('aria-pressed', String(b.dataset.tool === S.tool && !S.armed));
     });
     $('openingOpts').hidden = S.tool !== 'aperture';
+    $('placementBar').hidden = !S.armed && S.tool !== 'aperture';
+    $('placeHint').textContent = S.armed ? 'Placing ' + (S.library.types[S.armed.typeKey]?.label || S.armed.typeKey) : '';
 
     // SVGElement.className is a read-only SVGAnimatedString, not a string —
     // assigning to it throws. Attribute setter is the only way in.
@@ -707,11 +740,20 @@
         $('guidesToggle').checked = (S.project.guides || {}).enabled !== false;
         $('guidesUnits').value = (S.project.guides || {}).units || 'ft';
       }
-      if (reason === 'project' || reason === 'floor' || reason === 'remote') { Canvas.paint(); Panels.renderInspector(); }
-      if (reason === 'floor') Canvas.refit();
-      if (reason === 'floor' || reason === 'remote') Panels.renderFloors();
-      if (reason === 'selection') { Canvas.drawSelection(); Panels.renderInspector(); }
-      if (reason === 'tool') { syncTools(); Panels.renderLibrary(); }
+      if (reason === 'project' || reason === 'floor' || reason === 'remote') {
+        Canvas.paint();
+        Panels.renderInspector();
+        Panels.renderFloors();
+        Panels.renderPlanList();
+        if (reason === 'floor') Canvas.refit();
+      }
+      if (reason === 'selection') {
+        Canvas.drawSelection();
+        Panels.renderInspector();
+        $('advancedMode').checked = S.advanced;
+        Panels.syncPlanSelection();
+      }
+      if (reason === 'tool') { syncTools(); Panels.syncLibrary(); }
       if (reason === 'view') $('zoomLabel').textContent = Math.round(S.view.zoom * 100) + '%';
       /* Undo, Delete and the nudges are only live when there is something to
        * undo or something selected, and every one of those changes with an
@@ -752,7 +794,7 @@
       const res = await API.entities();
       S.entities = res.entities || [];
       S.people = res.people || [];
-      if (res.error) Panels.toast(`Entity list unavailable (${res.error}) — you can still type entity ids.`, true);
+      if (res.error && S.meta.haConfigured) Panels.toast(`Entity list unavailable (${res.error}) — you can still type entity ids.`, true);
     } catch { /* handled above */ }
     loadStates();
     setInterval(() => { if (S.view.live) loadStates(); }, 30000);
@@ -782,8 +824,7 @@
     });
     /* Bring this tab level with the project on the server. Replaced outright
      * when nothing here is unsaved; MERGED when something is — this used to
-     * only toast, and the next save then wrote the stale copy over the change
-     * (an assistant's rotation of the viewing deck's array, three times). A
+     * only toast, and the next save then wrote the stale copy over the change. A
      * note being typed is anchored to what is on screen, so that one waits; the
      * next save's refusal merges it then. */
     const catchUp = () => {

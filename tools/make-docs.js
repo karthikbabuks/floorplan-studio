@@ -95,7 +95,7 @@ function svgWrap(nodes, w, h, extraClass) {
  * draws its marker, a furniture shape draws its outline, and anything with only
  * a named icon draws that. A type with none of the three gets nothing rather
  * than a placeholder — a wrong icon is worse than an absent one. */
-function typeGlyph(type, look) {
+function typeGlyph(type, look, typeKey) {
   const r = (type && type.render) || {};
   const d = Object.assign({}, (type && type.defaults) || {}, look ? { variant: look } : {});
   const size = look && type.kind === 'furniture' && Shapes.furnitureVariantSize(r.shape, look);
@@ -103,7 +103,7 @@ function typeGlyph(type, look) {
   try {
     if (r.family) {
       const variant = d.variant || (Shapes.variantsOf(r.family) || [])[0] || 'default';
-      const nodes = Shapes.marker(r.family, variant, Object.assign({}, GLYPH_CTX, { cx: 22, cy: 22, R: 13, p: d }));
+      const nodes = Shapes.marker(r.family, variant, Object.assign({}, GLYPH_CTX, { cx: 22, cy: 22, R: 13, p: d, device: typeKey }));
       return nodes && nodes.length ? svgWrap(nodes, 44, 44) : '';
     }
     if (r.shape && Shapes.FURNITURE[r.shape]) {
@@ -113,6 +113,7 @@ function typeGlyph(type, look) {
       const h = Number(d.h) > 0 ? Number(d.h) : 2;
       const s = Math.min(40 / w, 30 / h);
       const nodes = Shapes.furniture(r.shape, Object.assign({}, GLYPH_CTX, {
+        furnitureType: typeKey?.replace(/^furniture\./, ''),
         X: (44 - w * s) / 2, Y: (34 - h * s) / 2, W: w * s, H: h * s, p: d, P: { S: (ft) => ft * s },
       }));
       return nodes && nodes.length ? svgWrap(nodes, 44, 34) : '';
@@ -321,6 +322,26 @@ a{color:var(--accent)}
 .pill .glyph{color:var(--accent)}
 .shot{margin:2rem 0 .5rem;padding:.55rem;overflow:hidden}
 .shot img{display:block;width:100%;height:auto;border-radius:11px}
+.sun-study{margin:1.5rem 0;padding:clamp(.75rem,2vw,1.5rem);display:grid;gap:1.15rem;align-items:center}
+.sun-study h2{margin:0;font-size:1.4rem;letter-spacing:-.02em}
+.sun-study p{margin:.5rem 0 1rem;color:var(--soft);font-size:.93rem}
+.sun-study fieldset{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem;border:0;padding:0;margin:0;min-width:0}
+.sun-study legend{font-size:.82rem;font-weight:650;margin-bottom:.5rem}
+.sun-study label{position:relative;cursor:pointer}
+.sun-study input{position:absolute;opacity:0}
+.sun-study span{display:grid;place-items:center;min-height:44px;font-size:.85rem;
+  font-weight:650;border-radius:.6rem;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sun-study input:checked+span{background:var(--ink);color:var(--solid)}
+.sun-study input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.sun-study figure{display:none;margin:0;grid-column:1/-1;padding-top:.35rem}
+.sun-study label:has(input:checked)+figure{display:block;grid-row:2}
+.sun-study img{display:block;width:100%;height:auto;border-radius:.65rem}
+.sun-study figcaption{min-height:3.6em;font-size:.86rem;color:var(--soft);margin:.5rem 0 0}
+@media(min-width:740px){.sun-study{grid-template-columns:2fr 3fr}}
+@supports not selector(label:has(input:checked)){
+  .sun-study label,.sun-study legend{display:none}
+  .sun-study figure{display:block}
+}
 
 h2.sec{font-size:.78rem;text-transform:uppercase;letter-spacing:.11em;color:var(--soft);
   margin:3rem 0 .9rem;font-weight:700}
@@ -484,7 +505,10 @@ footer{margin-top:4rem;padding:1.2rem 0 0;border-top:1px solid var(--line2);colo
    A light plan on a light ground in both themes, because the plan's
    materials are real colours and do not invert. Each panel links to its full
    drawing; the grid decides the columns from each figure's own minimum. */
+.fig,#study-title{scroll-margin-top:4.5rem}
 .fig{margin:1.2rem 0 1.5rem;padding:.75rem;border:1px solid var(--line2);border-radius:14px;background:var(--glass2)}
+#fig-fixture-states{display:flex;flex-direction:column}
+#fig-fixture-states figcaption{order:-1;margin:0 0 .7rem;font-weight:600}
 .fig-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fig-min,11rem)),1fr));gap:.7rem;align-items:start}
 .fig-cell{display:flex;flex-direction:column;gap:.35rem;min-width:0;color:var(--soft);text-decoration:none;font-size:.8rem;line-height:1.35}
 .fig-cell img{display:block;width:100%;height:auto;border-radius:9px;border:1px solid var(--line2);background:#f4f1ec}
@@ -696,6 +720,13 @@ for (const c of help.categories()) {
     </a>`).join('');
 
   const stat = (icon, text) => `<span class="pill">${svgWrap(Shapes.icon(icon, 7, 7, 'currentColor', 0.8), 14, 14)}${esc(text)}</span>`;
+  const hours = figureSet.rendered.find(({ fig }) => fig.id === 'daylight-hours').fig.cells;
+  const study = hours.map(({ label }, i) => {
+    const [hour, caption] = label.split(' — ');
+    return `<label><input type="radio" name="sun-hour" value="${hour}" aria-describedby="hour-${i}"${i === 2 ? ' checked' : ''}><span>${hour}</span></label>
+      <figure><img src="figures/daylight-hours-${i + 1}.svg" width="528" height="297" alt="${esc(label)}">
+        <figcaption id="hour-${i}">${esc(caption[0].toUpperCase() + caption.slice(1))}.</figcaption></figure>`;
+  }).join('');
 
   files['index.html'] = page('Help', `
 <div class="wrap">
@@ -707,7 +738,7 @@ for (const c of help.categories()) {
     <div class="pills">
       <a class="pill pill-cta" href="demo/index.html">Try the live demo</a>
       ${stat('list', Object.keys(library.types).length + ' placeable types')}
-      ${stat('bulb', 'daylight and lamp modelling')}
+      <a class="pill" href="light.html#fig-fixture-states">${svgWrap(Shapes.icon('bulb', 7, 7, 'currentColor', 0.8), 14, 14)}Compare fixture states</a>
       ${stat('contact', Object.keys(boundaries.types).length + ' wall treatments, ' + Object.keys(flooring.types).length + ' floor finishes')}
       ${stat('sparkle', 'no build step, no dependencies')}
     </div>
@@ -721,6 +752,14 @@ for (const c of help.categories()) {
     </figure>
   </section>
 
+  <section class="sun-study glass" aria-labelledby="study-title">
+    <div>
+      <h2 id="study-title">Where will the sun land?</h2>
+      <p>Change the hour in the demo living room. Watch the patch from the west window stretch across the floor as the sun drops. All lamps stay off.</p>
+      <a href="light.html#fig-daylight-hours">Explore daylight and shadows →</a>
+    </div>
+    <fieldset><legend>Time at the house</legend>${study}</fieldset>
+  </section>
   <h2 class="sec">Start reading</h2>
   <div class="cards">${cards}
     <a class="card glass" href="library.html">
@@ -780,10 +819,10 @@ files['materials.html'] = page('Material gallery', require('./make-material-gall
       const search = [t.typeKey, t.title, g, 'variant look settings', ...(type.props || []).map((p) => p.key + ' ' + p.label)].concat(looks.map((o) => (o && o.value !== undefined ? o.value : o)))
         .join(' ').toLowerCase();
       return `<article class="type glass" id="${esc(t.id)}" data-search="${esc(search)}">
-        <div class="type-heading">${typeGlyph(type)}<div><h3><a class="heading-link" href="#${esc(t.id)}">${esc(t.title)}</a></h3><div class="key">${esc(t.typeKey)}</div></div></div>
+        <div class="type-heading">${typeGlyph(type, null, t.typeKey)}<div><h3><a class="heading-link" href="#${esc(t.id)}">${esc(t.title)}</a></h3><div class="key">${esc(t.typeKey)}</div></div></div>
         <p class="type-path">${esc(t.navigation[0].placement.join(' → '))}</p>
         <details><summary>How to use${looks.length ? ' · ' + looks.length + ' looks' : ''} · Settings</summary>
-          ${looks.length ? `<div class="look-gallery" aria-label="Look previews">${looks.map((look) => `<div class="look-swatch">${typeGlyph(type, look)}<span>${esc(look)}</span></div>`).join('')}</div>` : ''}
+          ${looks.length ? `<div class="look-gallery" aria-label="Look previews">${looks.map((look) => `<div class="look-swatch">${typeGlyph(type, look, t.typeKey)}<span>${esc(look)}</span></div>`).join('')}</div>` : ''}
           <div class="body">${help.toHtml(help.topicBody(t))}</div>
           ${t.see.length ? '<div class="related">Read next: ' + t.see.map((id) => all.find((x) => x.id === id)).filter(Boolean).map((x) => '<a href="' + topicUrl(x) + '">' + esc(x.title) + '</a>').join(' · ') + '</div>' : ''}
         </details>
@@ -870,7 +909,7 @@ if (check) {
   }
   console.log('docs/ matches the help corpus.');
 } else {
-  const glyphs = derivedTopics.filter((t) => typeGlyph(library.types[t.typeKey])).length;
+  const glyphs = derivedTopics.filter((t) => typeGlyph(library.types[t.typeKey], null, t.typeKey)).length;
   console.log(`Docs site: ${Object.keys(files).length} files, `
     + `${authoredTopics.length} written topics + ${derivedTopics.length} generated, `
     + `${glyphs} type glyphs drawn from shapes.js`);

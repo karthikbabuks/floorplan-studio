@@ -187,6 +187,7 @@ class FpsHouseCard extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._sig = null;
+    this._collapsed = false;
   }
 
   static getStubConfig() { return { type: 'custom:fps-house-card' }; }
@@ -199,7 +200,7 @@ class FpsHouseCard extends HTMLElement {
 
   /* Two rows of chips at most. Claiming more pushes the plan below the fold on
    * a phone, which is the one thing this card must not do. */
-  getCardSize() { return 2; }
+  getCardSize() { return this._collapsed ? 1 : 2; }
 
   set hass(hass) { this._hass = hass; this.render(); }
 
@@ -235,12 +236,13 @@ class FpsHouseCard extends HTMLElement {
     const states = this._hass.states || {};
     const cfg = this.cfg();
     const ids = this.watched(cfg, states);
+    const wx = cfg.weather && states[cfg.weather];
     /* The date is part of what is drawn, so it is part of the signature: a
      * card left open overnight would otherwise keep yesterday's until
      * something in the house changed. A person's picture too, which Home
      * Assistant can swap without the state moving. */
     const zone = fpsHouseZone(this._hass);
-    const sig = fpsShortDate(new Date(), zone) + '|' + ids.map((id) => {
+    const sig = fpsShortDate(new Date(), zone) + '|' + (wx?.attributes?.temperature ?? '') + '|' + ids.map((id) => {
       const st = states[id] || {};
       return id + '=' + (st.state || '?') + (id.startsWith('person.') ? '@' + ((st.attributes || {}).entity_picture || '') : '');
     }).join('|');
@@ -255,6 +257,7 @@ class FpsHouseCard extends HTMLElement {
       this._built = true;
     }
     fpsApplyTheme(this, this._config);
+    const restoreToggle = this.shadowRoot.activeElement?.classList.contains('fps-house-head');
     this._root.replaceChildren();
 
     /* The glass is on the SHELL, not on the whole card: the people sit beside
@@ -264,13 +267,15 @@ class FpsHouseCard extends HTMLElement {
     const shell = fpsEl('div', 'fps-card fps-house-shell');
 
     /* --- the fixed half: which house, which day, what it is like outside --- */
+    const line = fpsEl('div', 'fps-house-line');
     const head = fpsEl('button', 'fps-house-head');
     head.type = 'button';
     head.appendChild(fpsEl('span', 'fps-house-title', cfg.title || FPS_DATA.project.name || 'Home'));
     if (cfg.showDate !== false) head.appendChild(fpsEl('span', 'fps-house-date', '· ' + fpsShortDate(new Date(), zone)));
-    const wx = cfg.weather && states[cfg.weather];
+    line.appendChild(head);
     if (wx) {
-      const w = fpsEl('span', 'fps-house-wx');
+      const w = fpsEl('button', 'fps-house-wx');
+      w.type = 'button';
       const glyph = (cfg.weatherIcons || {})[wx.state];
       w.appendChild(glyph ? fpsEl('span', 'fps-glyph', glyph) : fpsIcon(this.skyIcon(wx.state), 'currentColor', 17));
       if (cfg.weatherText) w.appendChild(fpsEl('span', 'fps-wx-state', String(wx.state).replace(/[-_]/g, ' ')));
@@ -278,11 +283,11 @@ class FpsHouseCard extends HTMLElement {
       if (cfg.showTemperature !== false && t !== undefined && t !== null) {
         w.appendChild(fpsEl('span', 'fps-wx-temp', Math.round(t) + (wx.attributes.temperature_unit || '°')));
       }
-      head.appendChild(w);
-      head.title = `Weather: ${String(wx.state).replace(/[-_]/g, ' ')} — tap for details`;
+      line.appendChild(w);
+      w.addEventListener('click', () => this.moreInfo(cfg.weather));
+      w.title = `Weather: ${String(wx.state).replace(/[-_]/g, ' ')} — tap for details`;
     }
-    head.addEventListener('click', () => this.moreInfo(cfg.weather));
-    shell.appendChild(head);
+    shell.appendChild(line);
 
     /* --- what is on: counts, as a line of text ---
      *
@@ -400,6 +405,29 @@ class FpsHouseCard extends HTMLElement {
       }
       this._root.appendChild(row);
     }
+
+    /* Keep this choice on the card, never in the project. A state update
+     * rebuilds the contents but must not open a bubble the viewer closed. */
+    const canFold = !!(countRow.children.length || chips.children.length || people.length);
+    head.disabled = !canFold;
+    const syncFold = () => {
+      this._root.classList.toggle('collapsed', canFold && this._collapsed);
+      if (!canFold) return;
+      head.setAttribute('aria-expanded', String(!this._collapsed));
+      head.title = this._collapsed ? 'Tap to expand house overview' : 'Tap to collapse house overview';
+      head.setAttribute('aria-label', head.textContent + ' — ' + head.title);
+    };
+    syncFold();
+    if (restoreToggle && canFold) head.focus({ preventScroll: true });
+    if (canFold) shell.addEventListener('click', ev => {
+      /* The padding is forgiving on touch. Weather, count, reading and
+       * shortcut buttons retain their own one-tap actions. */
+      const button = ev.target.closest('button');
+      if (button && button !== head) return;
+      this._collapsed = !this._collapsed;
+      syncFold();
+      window.dispatchEvent(new Event('fps-house-resize'));
+    });
   }
 
   /* Weather states are Home Assistant's own vocabulary, so the mapping is fixed
@@ -411,10 +439,9 @@ class FpsHouseCard extends HTMLElement {
     if (/snow/.test(s)) return 'snowflake';
     if (/lightning/.test(s)) return 'energy';
     if (/wind/.test(s)) return 'fanBlades';
-    if (/fog/.test(s)) return 'dot';
-    if (/clear-night/.test(s)) return 'dot';
-    if (/sunny|clear/.test(s)) return 'bulb';
-    return 'dot';
+    if (/clear-night/.test(s)) return 'moon';
+    if (/sunny|clear/.test(s)) return 'sun';
+    return 'cloud';
   }
 
   run(shortcut) {
@@ -579,9 +606,8 @@ class FpsFloorCard extends HTMLElement {
    * layout and reserves the snapshot's height while its lower edge follows the
    * viewport. The stack is still its containing block, so the card cannot
    * escape past the end of the dashboard. */
-  /* Opt-in (`sticky: true`) since 2026-09-13. Docked by default, it covered the
-   * bottom of the plan on a phone; the old AK card let the snapshot scroll and
-   * kept the whole floor in view instead, which is what was asked for. */
+  /* Keep the summary in normal flow on phones so it cannot cover the
+   * bottom of the plan. Cards can opt in to docking with `sticky: true`. */
   dockSummary(summary = this._config && this.style() !== 'breakdown') {
     if (!summary || !this._config || this._config.sticky !== true) {
       this.releaseSummary();

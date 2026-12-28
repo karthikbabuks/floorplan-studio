@@ -286,6 +286,33 @@ module.exports = function (ok) {
 
   /* ---- the host: base, blend, failure, memory ---- */
   {
+    const made = [];
+    const host = LC.host(() => {
+      const c = mockCanvas('memory' + made.length, 0, 0);
+      made.push(c);
+      return c;
+    });
+    const fieldGroup = { hold: 'mask', zone: 'z', shapes: [field()] };
+    const L = base({ compositing: 'blend', zones: { z: { solid: [sq(0, 0, 100)], lobes: [] } },
+      cuts: [fieldGroup], tints: [fieldGroup] });
+    const whole = { unitPx: 1, fraction: 1, maxPx: 1e5 };
+    const zoom = { ...whole, unitPx: 4, visible: [0, 0, 70, 50] };
+    const pixels = () => made.reduce((sum, c) => sum + c.width * c.height, 0);
+    host.paint({ ...L, night: null, tints: [] }, whole);
+    ok('neutral daylight allocates no night or tint pixels', pixels() === 0);
+    host.paint(L, zoom);
+    const held = pixels();
+    host.reset();
+    host.paint({ ...L, tints: [] }, whole);
+    const main = host.canvases.main;
+    ok('zooming out and turning off tints releases the base, tint and their scratch buffers',
+      held > 0 && main.width === 400 && made.filter((c) => c.width && c.height).length === 3
+        && !host.canvases.base.width && !host.canvases.tint.width);
+    host.paint({ ...L, night: null, tints: [] }, whole);
+    ok('switching to neutral daylight returns every night pixel, then the same lights can redraw',
+      pixels() === 0 && host.paint(L, zoom) === 'drawn' && pixels() === held);
+  }
+  {
     const zone = { solid: [sq(10, 10, 100)], lobes: [] };
     const L = base({ width: 1000, height: 800, zones: { z: zone }, rooms: { r: sq(0, 0, 50) },
       cuts: [{ hold: 'mask', zone: 'z', shapes: [field()] }],

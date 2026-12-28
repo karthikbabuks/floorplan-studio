@@ -4,14 +4,14 @@
 
 ### Draw your home. Bind it to Home Assistant. Get a live dashboard.
 
-An interactive top-down floor-plan editor and dashboard generator, delivered as
-a custom Home Assistant app. The plan you draw and the dashboard you ship are the
-same renderer — not a design tool that exports to something else.
+Draw rooms and place fixtures in your browser. Connect them to Home Assistant
+entities and generate a dashboard with a live plan for each floor. The editor
+and dashboard use the same renderer.
 
 [![Add repository to your Home Assistant instance](https://my.home-assistant.io/badges/supervisor_store.svg)](https://my.home-assistant.io/redirect/supervisor_store/?repository_url=https%3A%2F%2Fgithub.com%2Fkarthikbabuks%2Ffloorplan-studio)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![App version](https://img.shields.io/badge/app-0.0.2-informational.svg)](floorplan_studio/CHANGELOG.md)
+[![App version](https://img.shields.io/badge/app-0.1.0-informational.svg)](floorplan_studio/CHANGELOG.md)
 [![Stage](https://img.shields.io/badge/stage-alpha-orange.svg)](#status)
 [![Tested](https://img.shields.io/badge/tested-on%20a%20real%20Home%20Assistant-2ea44f.svg)](#status)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](THIRD_PARTY_NOTICES.md)
@@ -25,42 +25,75 @@ same renderer — not a design tool that exports to something else.
 
 <a href="https://karthikbabuks.github.io/floorplan-studio/demo/"><img src="./docs/hero.webp" alt="The generated dashboard for an invented single-storey house, on a desktop window and a phone at once, through one day. Daylight sweeps the plan from dawn to dusk while the house card shows solar rising and people leaving and coming home; a lamp is tapped on and lights its room; on the phone a room's popup slides up and a Movie night scene dims the living room on both screens; the plan zooms in like a map; at night a Goodnight button puts the house to bed." width="960"></a>
 
-<sub>The dashboard Floorplan Studio generates, filmed from the
-<a href="https://karthikbabuks.github.io/floorplan-studio/demo/">live demo</a>: an
-invented house through one day, a desktop and a phone sharing one house. Every
-tap runs the real card's own code; the captions, clock and cursor are the only
-things added. <a href="./docs/hero.mp4">Watch it as a sharper video</a>.</sub>
+<sub>Watch the same fictional house on a desktop and phone. Follow the sun, switch a lamp on and run a scene from the room controls. <a href="./docs/hero.mp4">Watch the video</a>.</sub>
 
 </div>
 
----
+## What's new in 0.1.0
+
+### Fixture overhaul
+
+Fan lights, string lights, step lights, floodlights, pool lights and emergency
+lights now have distinct symbols. Across all **20 lighting types**, you can
+tell an unlit fitting from one that Home Assistant can't reach. Look for the
+sockets on a tube, the LEDs on a strip and the mounting plate on a mirror light.
+
+Each example shows **on → off → unavailable** from left to right.
+
+| String lights | Floodlight | Pool light |
+|:---:|:---:|:---:|
+| ![String lights on, off and unavailable](docs/figures/fixture-states-1.svg) | ![Floodlight on, off and unavailable](docs/figures/fixture-states-2.svg) | ![Pool light on, off and unavailable](docs/figures/fixture-states-3.svg) |
+
+[Compare all six symbols](https://karthikbabuks.github.io/floorplan-studio/light.html#fig-fixture-states)
+
+Appliances and furniture also have more detail, from washer drums to basin
+rims. Blinds and gates show partial positions. Locks distinguish a jam from
+an unknown state. **Smart plug** lets 56 appliance types show outlet power
+separately from whether the appliance is running.
+
+### Editor and room controls
+
+**Find a device.** Open **On plan**, search by room, name or entity ID, and
+choose a result to bring it into view. **Unbound** shows which items still
+need a connection. Use **Jump to…** in a long inspector to reach a setting.
+
+**Make room on a phone.** Tap the house name or date to fold the overview.
+Weather stays visible. Automatic room labels grow where space allows, and
+long action names wrap so you can read the difference between similar scenes.
+
+**Control a group.** Tap a partially lit group to turn on the remaining
+available lights. **Pending** means the card is waiting for confirmation.
+**Unconfirmed** means the request failed or timed out. Once all available
+lights are on, tap again to turn them off.
+
+| Start with one light on | First tap | Second tap |
+|:---:|:---:|:---:|
+| ![One of three downlights lit](docs/figures/fixture-group-1.svg) | ![All three downlights lit](docs/figures/fixture-group-2.svg) | ![All three downlights off](docs/figures/fixture-group-3.svg) |
+
+### Lighting, performance and automation
+
+- **Light and shade.** Courtyard walls can block direct sun. Cloud cover softens
+  bright patches. A brighter lamp contributes more to the room's colour.
+- **Faster redraws.** Changing a lamp reuses daylight and wall calculations.
+  Low detail simplifies surface textures and shadows while preserving tap targets.
+- **MCP previews.** Rehearse edits before saving. A revision check catches
+  intervening edits, and a dashboard preview can verify the destination and
+  distinguish missing entities from unavailable ones.
+
+[Compare four hours of daylight](https://karthikbabuks.github.io/floorplan-studio/#study-title) ·
+[Read the smart plug badges](https://karthikbabuks.github.io/floorplan-studio/library-guide.html#fig-outlet-state) ·
+[Full release notes](floorplan_studio/CHANGELOG.md)
 
 ## Status
 
-> **Alpha — tested on a real home, and ready to try.** App version 0.0.2.
-> Floorplan Studio runs on a real Home Assistant OS installation: a
-> multi-storey home with close to two hundred bound entities, drawn in the
-> editor, generated into a dashboard and used from desktop browsers and the
-> Android companion app. The editor behind Ingress, the MCP endpoint and its
-> Home Assistant token check, the dashboard installer with its ownership stamps
-> and backups, and the three dashboard cards have all been exercised there —
-> not only in the test suite — and what that turned up has been fixed.
->
-> It is still an alpha, and `experimental` in Home Assistant's own terms. One
-> home is one home: other installations, browsers and ways of drawing a house
-> will find things that one did not, and workflows may change before 1.0.
-> **Install it and draw your house** — and generate to a new dashboard path
-> rather than over one you rely on.
->
-> (Home Assistant's own `stage:` field offers `stable`, `experimental` or
-> `deprecated` — no "alpha" — so `config.yaml` declares `experimental`, which is
-> the closest of the three. The two words describe the same thing.)
+**0.1.0 is an experimental alpha.** The editor, dashboard generation and touch
+controls have been tested with Home Assistant OS. For a first installation,
+use a new dashboard path and keep a copy of your project.
 
-| | |
-|---|---|
-| ✅ **Proven on a real installation** | The Ingress editor; MCP over IPv4 and IPv6 with Home Assistant tokens; generating a dashboard, and regenerating it in place with a backup first; the house, plan and floor cards on a desktop GPU and on a phone |
-| 🧪 **Covered by the suite, lighter real-world use** | Reopening a dashboard from its embedded project; MCP over TLS; legacy import; the headless `/app-api` (off by default) |
-| ⏳ **Not done yet** | Multi-architecture release builds and image signing; a complain-mode AppArmor audit; a second real home |
+**Upgrading an existing dashboard?** Update the app, open the saved project,
+then preview and regenerate the dashboard. Refresh the dashboard page. Each
+export includes its own renderer, so an app update alone leaves the existing
+dashboard unchanged.
 
 ## Try it before you install it
 
@@ -76,7 +109,7 @@ does is what your dashboard does.
 |  | |
 |---|---|
 | 🗺️ **The plan, live** | Lamps pool light where they hang and by their wattage, fans turn at their real speed, doors read open from their contact sensors, blinds sit where their cover reports, and daylight falls through each window from the real position of the sun. |
-| 🏠 **The house card** | Who is home, what is on and the readings that matter — solar, battery, a water tank — in one bar, with chips that exist only while something is happening (the washer mid-cycle) and your own scene buttons. One bar on a wide screen, a rail beside the plan on a tablet, a row on a phone. |
+| 🏠 **The house card** | Who is home, what is on and the readings that matter — solar, battery, a water tank — in one bar, with chips that exist only while something is happening (the washer mid-cycle) and your own scene buttons. The bubble starts expanded. Tap the underlined house name or date to collapse it and tap again to expand. Weather stays tappable. |
 | 🚪 **A popup for every room** | Tap a room's name for its brightness, a button per fixture type, each light and device, and the scenes and scripts named after that room — found by name, so the one you add next month joins by itself. On a phone it rises as a bottom sheet. |
 | 📝 **A snapshot per floor** | One sentence under each plan — *7 of 20 lights on · 1 of 4 fans running · no motion detected · clear night* — and every phrase opens what it counted. |
 | 👆 **Taps that answer at once** | A tap paints its result immediately and pulses until Home Assistant confirms it; optional retries for a mesh that swallows commands. A text label bound to a light can never switch it. |
@@ -89,8 +122,8 @@ does is what your dashboard does.
 |  | |
 |---|---|
 | 🏠 **Multi-floor plans** | Rectangular, polygonal and curved rooms, doors, windows, openings, gates, walls, railings and boundary segments. |
-| 🛋️ **A library that looks like the thing** | 261 devices, fixtures and furniture, each drawn as the object it is — a bed has pillows, a hob has burners, a 3-gang wall switch has three rockers — rather than a labelled dot. |
-| 🪵 **Floors with character** | 178 stock finishes across 14 material groups: grained timber, herringbone, mitred chevron, basket parquet, marble, terrazzo, hexagonal and patterned cement tiles, woven fibres, concrete, resilient flooring and outdoor paving. Edit the pattern, palette, scale and reflectance. The same finishes paint every horizontal surface — room floors, stair treads and landings, and the tops of walls. |
+| 🛋️ **A library that looks like the thing** | The 261-entry library includes lights, devices, furniture and controls. Beds have pillows, hobs show their burners and three-gang switches have three rockers. |
+| 🪵 **Floors with character** | 181 stock finishes across 15 material groups: grained timber, herringbone, mitred chevron, basket parquet, marble, terrazzo, hexagonal and patterned cement tiles, woven fibres, concrete, resilient flooring and outdoor paving. Edit the pattern, palette, scale and reflectance. The same finishes paint every horizontal surface — room floors, stair treads and landings, and the tops of walls. |
 | 🎨 **Materials for every item** | 80 colour schemes for metal finishes, timber, upholstery, stone, paint, natural fibres and foliage. Apply colours independently of shape, or create project-owned schemes that travel with your exported plan. |
 | 🔌 **Bound to your entities** | Pick an entity per marker, or type one offline. A fan's built-in light is part of the fan; each gang of a wall switch reads its own entity; a text label prints any state or attribute. |
 | ☀️ **Daylight and lamps modelled** | Real solar position for your coordinates, light through each opening by what it lets through, artificial light from wattage and lumens, and a night that each lit lamp cuts into. |
@@ -216,10 +249,10 @@ Ignored paths are part of the boundary, not repository clutter:
 
 - `floorplan_studio/app/data/` is runtime state mounted at `/data` in Home
   Assistant and may contain a user's plan;
-- `fixtures/` is the developer's real-house fixture, while the committed
-  `test/house/` and the demo house are entirely synthetic;
-- `repo-memory/` holds private working context and a comparison with a separate
-  system, not public product documentation;
+- `fixtures/` holds optional local projects. The committed `test/house/` and
+  demo house are entirely synthetic;
+- `repo-memory/`, `exports/` and `backups/` keep working notes, generated
+  dashboards and backups local;
 - `.env*`, keys/certificates, caches, logs and editor metadata are local or
   sensitive by definition. `.env.example` is the deliberate exception.
 
@@ -303,6 +336,7 @@ Two checks need something the repository deliberately does not carry:
   the day a real one lands beside it. Create them and the test runs:
 
   ```bash
+  mkdir -p test/fixtures-tls
   openssl req -x509 -newkey rsa:2048 -nodes -keyout test/fixtures-tls/test-key.pem -out test/fixtures-tls/test-cert.pem -days 3650 -subj "/CN=localhost"
   ```
 
@@ -311,21 +345,21 @@ Two checks need something the repository deliberately does not carry:
 
 ### Testing against your own home
 
-Once you have drawn your real plan there is a third, optional section that runs
-against it: does the validator accept it, does every library type it uses still
-resolve, does every floor render without warnings, can a dashboard and a card be
-built from it. That is the check worth having, because it exercises a building
-nobody designed the renderer around.
+To test an exported plan privately, put one `*.project.json` file in the
+ignored `fixtures/` directory, or point `FPS_MY_HOUSE` at a directory outside
+the checkout. The suite checks that the plan loads, that its types resolve,
+that each floor renders and that the dashboard builds.
 
-Drop a `*.project.json` into `fixtures/` — gitignored precisely so a real home
-can live there and never be committed — or point `FPS_MY_HOUSE` elsewhere. It
-reports counts, and names a floor or a type on failure, never a room: pasting
-the output into an issue does not paste your home into it.
+```bash
+git check-ignore -v fixtures/my-house.project.json
+npm test
+git diff --cached --name-only
+```
 
-Passing the suite validates the data model, renderer, card builder, safety
-guards, and browser-client primitives. It does not replace testing on a real
-Home Assistant — which is why the table under [Status](#status) says which parts
-have had that.
+Use the first command with your actual filename before copying the export.
+Keep plans, dashboard bundles and screenshots private. They can reveal room
+layouts, entity IDs and location data. Review test output before sharing it.
+Use the synthetic demo for documentation and bug reports.
 
 ## Delivery
 
@@ -341,12 +375,6 @@ Node.js 24 supplies the stable global `WebSocket` used by the Lovelace writer.
 The image supports `amd64` and `aarch64`, including Raspberry Pi 3/4/5 and Zero
 2 W installations running 64-bit Home Assistant OS. Legacy 32-bit `armv7` is not
 supported by the Node 24 distroless runtime.
-
-This is an **alpha you can use**, not a stable public app. It has been proven
-on one home, not on many; release builds, signing and the AppArmor audit below
-are still to come. Install it as an experimental app, and generate to a new
-dashboard path rather than over one you depend on, so an alpha never stands
-between you and your own house.
 
 ## Driving the editor with an AI (MCP)
 
@@ -400,6 +428,12 @@ Assistant and is **only advertised when the app option
 `mcp_allow_dashboard_install` is turned on** (off by default) — an AI can draw
 and edit freely from the moment it connects, but cannot touch a live dashboard
 until a human opts in.
+
+For project edits, try `dryRun: true` and pass the returned revision as
+`ifRevision` when saving. For an authorized dashboard installation, call
+`preview_dashboard` with `checkTarget: true`, review the target and entity
+report, then pass its `previewId` with the same options to `install_dashboard`.
+If the project or destination changes, preview again.
 
 **Binding is not guesswork.** `list_entities` hands a model the house's real
 entity catalogue — the identifiers Home Assistant dashboards bind to, rather
@@ -614,7 +648,7 @@ So the app cannot unlock your door, and the dashboard it generates can — to
 whatever extent the person viewing it already could. Both statements are
 intended.
 
-## Before public publication
+## Before a stable release
 
 The app carries the required metadata, Node.js 24 image labels,
 Ingress lifecycle/watchdog settings, option translations, presentation assets,
@@ -651,9 +685,6 @@ together.
   one.
 - every release must keep `config.yaml`, the runtime-reported version, and
   `CHANGELOG.md` in sync.
-
-The separate hand-generated dashboard has its own lifecycle and is not assigned
-a Floorplan Studio version.
 
 ## Documentation map
 

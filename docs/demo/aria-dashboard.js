@@ -37,6 +37,85 @@ nodes.push({ tag: 'circle', attrs: { cx: x + Math.cos(a) * r * 0.53, cy: y + Mat
 }
 nodes.push({ tag: 'circle', attrs: { cx: x, cy: y, r: r * 0.28, fill: fill === 'transparent' ? fill : '#f5cf61' } });
 }
+function canopy(c, variant) {
+const rnd = c.random || (() => 0.5);
+const n = [], pine = variant === 'pine';
+const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const transform = `translate(${cx} ${cy}) scale(${c.W / 200} ${c.H / 200})`;
+const path = (d, fill, opacity, extra) => n.push({ tag: 'path', attrs: { d, transform, fill, opacity, ...extra } });
+const pt = (x, y, r, a) => `${Math.round(x + r * Math.cos(a))} ${Math.round(y + r * Math.sin(a))}`;
+const spray = (x, y, r, lobes) => {
+const turn = rnd() * 6.28, step = 2 * Math.PI / lobes;
+const start = pt(x, y, r * 0.77, turn);
+let d = 'M' + start;
+for (let i = 0; i < lobes; i++) {
+const a = turn + i * step;
+const tip = pt(x, y, r * (0.89 + rnd() * 0.11), a + step * 0.56);
+const next = i + 1 === lobes ? start : pt(x, y, r * (0.65 + rnd() * 0.2), a + step);
+d += pine ? 'L' + tip + ' ' + next : 'Q' + tip + ' ' + next;
+}
+return d + 'Z';
+};
+const base = spray(0, 0, 100, pine ? 38 : 24);
+if (c.relief) path(base, '#152816', 0.22, { transform: transform + ' translate(6 9)', stroke: '#152816', 'stroke-width': 6 });
+path(base, c.fill, 1, { stroke: c.line, 'stroke-width': 2 });
+path(base, c.relief ? 'url(#fpsCrown)' : c.line, c.relief ? 1 : 0.28);
+if (pine) {
+for (const [radius, count] of [[94, 16], [68, 13], [42, 9]]) {
+let branches = '', edges = '';
+for (let i = 0; i < count; i++) {
+const a = (i + rnd() * 0.48) * 2 * Math.PI / count, len = radius * (0.82 + 0.18 * rnd());
+const tip = pt(0, 0, len, a), left = pt(0, 0, len * 0.42, a - 0.45);
+branches += 'M0 0L' + left + ' ' + tip + ' ' + pt(0, 0, len * 0.42, a + 0.45) + 'Z';
+edges += 'M0 0L' + left + ' ' + tip + 'Z';
+}
+path(branches, c.line, 0.68);
+path(edges, '#c8df9e', 0.42);
+}
+return n;
+}
+const count = { broadleaf: 8, spreading: 11, columnar: 5, fruit: 7, weeping: 9 }[variant] || 6;
+let shade = '', tips = '', glints = '';
+for (let i = 0; i < count; i++) {
+const a = i * 2 * Math.PI / count + rnd() * 0.25;
+const r = (variant === 'spreading' ? 29 : 37) + rnd() * 6;
+const x = variant === 'columnar' ? 0 : Math.cos(a) * (94 - r);
+const y = variant === 'columnar' ? i * 26 - 52 : Math.sin(a) * (94 - r);
+shade += spray(x, y, r, 9);
+tips += spray(x - 4, y - 6, r * 0.76, 9);
+if (c.relief) for (let j = 0; j < 5; j++) {
+const u = pt(x - 7, y - 9, rnd() * r * 0.68, rnd() * 6.28);
+glints += 'M' + u + 'q1 -6 8 -5q-2 6 -8 5Z';
+}
+}
+path(shade, c.fill, 0.85);
+path(tips, '#dded8e', 0.22);
+path(spray(-6, -9, 56, 16), c.fill, 1);
+if (c.relief) {
+path(base, 'url(#fpsCrown)', 0.94);
+path(glints, '#fffbbc', 0.38);
+}
+if (variant === 'weeping') {
+let tendrils = '';
+for (let i = 0; i < 24; i++) {
+const a = i * Math.PI / 12;
+tendrils += 'M' + pt(0, 0, 18, a) + 'Q' + pt(0, 0, 62, a + 0.24) + ' ' + pt(0, 0, 87, a);
+}
+path(tendrils, 'none', 0.55, { stroke: c.line, 'stroke-width': 2 });
+}
+if (variant === 'fruit' || variant === 'flowering') {
+const fruit = variant === 'fruit', value = c.p.fruitColor;
+const color = schemeColour(typeof value === 'string' && value.startsWith('@') ? (c.t || {})[value.slice(1)] : value, '#e6a33a');
+const r = Math.min(c.W, c.H) / 2;
+for (let i = 0; i < (fruit ? 13 : 7); i++) {
+const a = i * 2.4, rr = 0.24 + i % 3 * 0.2;
+const x = cx + Math.cos(a) * rr * c.W / 2, y = cy + Math.sin(a) * rr * c.H / 2;
+if (fruit) n.push({ tag: 'circle', attrs: { cx: x, cy: y, r: r * 0.055, fill: color, stroke: c.line, 'stroke-width': 0.7 } });
+else blossom(n, x, y, r * 0.1, blossomColour(c));
+}
+}
+return n;
+}
 function gardenLook(c, tree) {
 const v = c.p.variant, n = [];
 const X = x => c.X + (x + 1) * c.W / 2;
@@ -61,33 +140,6 @@ d += ` Q ${p[0]} ${p[1]} ${(p[0] + q[0]) / 2} ${(p[1] + q[1]) / 2}`;
 }
 path(d + ' Z', fill, opacity);
 };
-if (tree && ['broadleaf', 'spreading', 'fruit', 'weeping', 'columnar'].includes(v)) {
-crown(0, 0, 0.98, 0.98);
-if (v === 'weeping') {
-for (let i = 0; i < 24; i++) {
-const a = i * Math.PI / 12;
-path(`M ${X(Math.cos(a) * 0.18)} ${Y(Math.sin(a) * 0.18)} Q ${X(Math.cos(a + 0.24) * 0.62)} ${Y(Math.sin(a + 0.24) * 0.62)} ${X(Math.cos(a) * 0.87)} ${Y(Math.sin(a) * 0.87)}`, 'none', 0.65);
-}
-} else if (v === 'columnar') {
-for (let i = 0; i < 5; i++) crown(0, -0.52 + i * 0.26, 0.63, 0.25, i, c.fill, 0.65);
-} else {
-const count = v === 'spreading' ? 9 : 5;
-for (let i = 0; i < count; i++) {
-const a = i * 2.4, r = v === 'spreading' ? 0.53 : 0.39;
-crown(Math.cos(a) * r, Math.sin(a) * r, 0.34, 0.31, i, c.fill, 0.7);
-}
-if (v === 'fruit') {
-const value = c.p.fruitColor;
-const color = schemeColour(typeof value === 'string' && value.startsWith('@') ? (c.t || {})[value.slice(1)] : value, '#e6a33a');
-for (let i = 0; i < 13; i++) {
-const a = i * 2.4, rr = 0.27 + i % 3 * 0.2;
-circle(Math.cos(a) * rr, Math.sin(a) * rr, 0.055, color);
-}
-}
-}
-circle(0, 0, 0.065, c.line, 0.65);
-return n;
-}
 if (tree && v === 'bare') {
 for (let i = 0; i < 9; i++) {
 const a = i * 2 * Math.PI / 9, dx = Math.cos(a), dy = Math.sin(a);
@@ -175,37 +227,115 @@ return null;
 function frame(c, extra) {
 return Object.assign({ x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }, extra || {});
 }
+const hasFinish = c => c.relief && c.fill && c.fill !== 'none' && c.fill !== 'transparent';
+const chromeFinish = 'url(#fpsChrome)';
+const bowlFinish = 'url(#fpsBowl)';
+function bathTap(n, c, x, y, reach, r) {
+n.push(
+mk('circle', { cx: x, cy: y, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.6 }),
+mk('rect', { x: x - r * 0.52, y: Math.min(y, y + reach) - r * 0.32,
+width: r * 1.04, height: Math.abs(reach) + r * 0.64, rx: r * 0.3,
+fill: chromeFinish, stroke: '#425667', 'stroke-width': r * 0.09 }),
+mk('circle', { cx: x, cy: y, r: r * 0.59, fill: '#eff8ff', opacity: 0.75 })
+);
+}
+function bathWaste(n, c, cx, cy, r) {
+n.push(
+mk('circle', { cx, cy, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.5 }),
+mk('circle', { cx, cy, r: r * 0.51, fill: '#384b5a', opacity: 0.82 })
+);
+}
+function bathScreen(n, c, d) {
+const width = Math.min(c.W, c.H) * 0.042;
+const edge = (stroke, weight, opacity) => mk('path', { d, fill: 'none', stroke,
+'stroke-width': width * weight, 'stroke-linecap': 'round', opacity });
+n.push(edge(c.line, 1.32, 0.8), edge('#78c7df', 1, 0.84), edge('#f6ffff', 0.38, 0.9));
+}
+function bathRose(n, c, cx, cy, r, wallX) {
+n.push(
+mk('line', { x1: wallX, y1: cy, x2: cx, y2: cy, stroke: '#849ba8', 'stroke-width': r * 0.52 }),
+mk('circle', { cx, cy, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.7 }),
+mk('circle', { cx, cy, r: r * 0.75, fill: '#e7f2f6', opacity: 0.77 }),
+mk('circle', { cx, cy, r: r * 0.51, fill: 'none', stroke: '#516978', 'stroke-width': r * 0.17,
+'stroke-linecap': 'round', 'stroke-dasharray': [r * 0.04, r * 0.36].join(' ') })
+);
+}
+const sofaSeats = c => Math.max(1, Math.min(32, Math.round(num(c.p.seats, (c.p.w || 6) / 2.2))));
+function furniturePanel(c, x, y, w, h, fill, extra) {
+const u = Math.min(c.W, c.H);
+return mk('rect', { x: c.X + c.W * x, y: c.Y + c.H * y, width: c.W * w, height: c.H * h,
+rx: u * 0.05, fill, stroke: c.line, 'stroke-width': Math.min(1, u * 0.04), ...extra });
+}
+function kitchenGlass(n, c, x, y, w, h) {
+const glass = furniturePanel(c, x, y, w, h, hasFinish(c) ? '#263a47' : 'none');
+n.push(glass);
+if (hasFinish(c)) {
+n.push(mk('rect', { ...glass.attrs, fill: 'url(#fpsLens)', stroke: 'none', opacity: 0.72 }));
+const { x: left, y: top, width, height } = glass.attrs;
+n.push(mk('path', { d: `M${left + width * 0.37} ${top}h${width * 0.22}l${-width * 0.32} ${height}h${-width * 0.2}Z`,
+fill: '#eefbff', opacity: 0.13 }));
+}
+}
+function kitchenBowl(n, c, x, y, width, height) {
+const u = Math.min(width, height), cx = x + width / 2;
+const rim = { x, y, width, height, rx: u * 0.16, stroke: c.line, 'stroke-width': Math.min(1, u * 0.045) };
+if (!hasFinish(c)) {
+n.push(mk('rect', { ...rim, fill: 'none' }), dot(c, cx, y + height * 0.57, u * 0.07, c.line),
+mk('path', { d: `M${cx} ${y - u * 0.12}v${u * 0.34}`, stroke: c.line, 'stroke-width': u * 0.085, 'stroke-linecap': 'round' }));
+return;
+}
+const bowl = { x: x + u * 0.05, y: y + u * 0.05, width: width - u * 0.1,
+height: height - u * 0.1, rx: u * 0.12, stroke: 'none' };
+n.push(mk('rect', { ...rim, fill: chromeFinish }),
+mk('rect', { ...bowl, fill: '#e7f0f3' }), mk('rect', { ...bowl, fill: bowlFinish }));
+bathWaste(n, c, cx, y + height * 0.59, u * 0.095);
+bathTap(n, c, cx, y - u * 0.105, u * 0.36, u * 0.094);
+}
+function leisureParts(c, turn = false) {
+const transform = turn
+? `translate(${c.X + c.W} ${c.Y}) rotate(90) scale(${c.H / 100} ${c.W / 100})`
+: `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+const path = (d, fill, stroke = 'none', width = 0, opacity = 1) => mk('path', {
+d, transform, fill, stroke, 'stroke-width': width, opacity, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+});
+const line = (d, stroke, width, opacity) => path(d, 'none', stroke, width, opacity);
+const rect = (x, y, width, height, rx, fill, stroke = 'none') => mk('rect', {
+x, y, width, height, rx, transform, fill, stroke, 'stroke-width': 1.6,
+});
+const circle = (x, y, radius, fill, stroke = 'none') => mk('circle', {
+cx: c.X + c.W * (turn ? 100 - y : x) / 100, cy: c.Y + c.H * (turn ? x : y) / 100,
+r: Math.min(c.W, c.H) * radius / 100, fill, stroke, 'stroke-width': 0.7,
+});
+return { path, line, rect, circle };
+}
 const FURNITURE = {
 rect: (c) => [{ tag: 'rect', attrs: frame(c, { rx: num(c.p.radius, 0) }) }],
 bed(c) {
 const faces = c.p.faces || 's';
 const vertical = faces === 'n' || faces === 's';
-const pillowDepth = c.P.S(1.35);
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 4 }) }];
-let px = c.X, py = c.Y, pw = c.W, ph = pillowDepth;
-if (faces === 's') py = c.Y + c.H - pillowDepth;
-if (faces === 'e') { px = c.X + c.W - pillowDepth; pw = pillowDepth; ph = c.H; }
-if (faces === 'w') { pw = pillowDepth; ph = c.H; }
-const foldAt = 0.42;
-if (vertical) {
-const fy = faces === 's' ? c.Y + c.H * foldAt : c.Y + c.H * (1 - foldAt);
-n.push({ tag: 'line', attrs: { x1: c.X, y1: fy, x2: c.X + c.W, y2: fy, stroke: c.line, 'stroke-width': 1 } });
-} else {
-const fx = faces === 'e' ? c.X + c.W * foldAt : c.X + c.W * (1 - foldAt);
-n.push({ tag: 'line', attrs: { x1: fx, y1: c.Y, x2: fx, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1 } });
+const w = vertical ? c.W : c.H, h = vertical ? c.H : c.W;
+const angle = { n: 0, w: -90, e: 90, s: 180 }[faces] || 0;
+const transform = `translate(${c.X + c.W / 2} ${c.Y + c.H / 2}) rotate(${angle}) translate(${-w / 2} ${-h / 2})`;
+const fabric = (x, y, width, height, fill, opacity) => n.push({ tag: 'rect', attrs: {
+x, y, width, height, transform, rx: Math.min(width, height) * 0.15, fill, opacity,
+} });
+const pillows = w < c.P.S(4.2) ? 1 : 2;
+const pw = w * 0.9 / pillows;
+for (let i = 0; i < pillows; i++) {
+const x = w * 0.05 + i * pw;
+fabric(x, h * 0.06, pw * 0.96, h * 0.19, c.line, 0.46);
+if (c.relief) {
+fabric(x, h * 0.04, pw * 0.96, h * 0.19, '#fffdf7', 0.74);
+fabric(x, h * 0.04, pw * 0.96, h * 0.19, 'url(#fpsCushion)', 0.9);
 }
-const single = (c.p.w || 6) < 4.2;
-const inset = c.P.S(0.28);
-if (single) {
-n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: pw - inset * 2, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-} else if (vertical) {
-const half = (pw - inset * 3) / 2;
-n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: half, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-n.push({ tag: 'rect', attrs: { x: px + inset * 2 + half, y: py + inset, width: half, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-} else {
-const half = (ph - inset * 3) / 2;
-n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: pw - inset * 2, height: half, rx: 3, fill: c.line, opacity: 0.4 } });
-n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset * 2 + half, width: pw - inset * 2, height: half, rx: 3, fill: c.line, opacity: 0.4 } });
+}
+fabric(0, h * 0.27, w, h * 0.12, c.line, 0.36);
+if (c.relief) {
+fabric(0, h * 0.27, w, h * 0.73, 'url(#fpsCushion)', 0.7);
+fabric(0, h * 0.26, w, h * 0.11, 'url(#fpsFold)', 0.95);
+fabric(0, h * 0.72, w, h * 0.2, c.line, 0.54);
+fabric(0, h * 0.72, w, h * 0.2, 'url(#fpsFold)', 0.68);
 }
 return n;
 },
@@ -230,7 +360,7 @@ sofa(c) {
 const v = c.p.variant || 'straight';
 const back = Math.min(c.H * 0.3, c.P.S(0.7));
 const arm = Math.min(c.W * 0.14, c.P.S(0.7));
-const seats = Math.max(1, Math.round(num(c.p.seats, (c.p.w || 6) / 2.2)));
+const seats = sofaSeats(c);
 const pad = (x, y, w, h, o, rx) => ({ tag: 'rect', attrs: { x, y, width: w, height: h, rx: rx === undefined ? 3 : rx, fill: c.line, opacity: o } });
 if (v === 'curved') {
 const bow = Math.min(c.H * 0.34, c.P.S(0.9));
@@ -285,21 +415,36 @@ return [
 sectional(c) {
 const v = c.p.variant || 'l_left';
 const back = Math.min(c.H * 0.22, c.P.S(0.7));
-const returnW = Math.max(c.W * 0.3, c.P.S(2));
+const returnW = Math.min(c.W * 0.4, Math.max(c.W * 0.3, c.P.S(2)));
 const runY = c.Y + c.H * 0.48;
 const armW = Math.min(returnW * 0.28, back);
-const seats = Math.max(2, Math.round(num(c.p.seats, 4)));
-const pad = (x, y, w, h, o) => ({ tag: 'rect', attrs: { x, y, width: w, height: h, rx: 3, fill: c.line, opacity: o } });
+const seats = Math.min(32, Math.max(2, Math.round(num(c.p.seats, 4))));
+const detailed = hasFinish(c);
+const pad = (x, y, w, h, o) => ({ tag: 'rect', attrs: { x, y, width: w, height: h,
+rx: Math.min(w, h) * 0.23, fill: detailed ? 'url(#fpsFold)' : c.line, opacity: detailed ? 1 : o,
+stroke: detailed ? c.line : 'none', 'stroke-width': 0.65 } });
+const upholstered = n => {
+if (!detailed) return n;
+const modular = v === 'modular', left = !modular && v !== 'l_right', right = v === 'u_shaped' || v === 'l_right';
+const cushion = (x, width, height) => n.push(mk('rect', { x, y: c.Y + back, width, height,
+rx: Math.min(width, height) * 0.17, fill: 'url(#fpsCushion)', stroke: c.line, 'stroke-width': 0.65 }));
+if (left && v !== 'chaise') cushion(c.X + armW, returnW - armW, c.H - back);
+if (right) cushion(c.X + c.W - returnW, returnW - armW, c.H - back);
+const count = Math.max(1, seats - Number(left) - Number(right));
+const width = (c.W - (Number(left) + Number(right)) * returnW) / count;
+for (let i = 0; i < count; i++) cushion(c.X + (left ? returnW : 0) + width * i, width, (modular ? c.H : runY - c.Y) - back);
+return n;
+};
 const seam = (x, y1, y2) => ({ tag: 'line', attrs: { x1: x, y1, x2: x, y2, stroke: c.line, 'stroke-width': 1 } });
 const shell = (d) => ({ tag: 'path', attrs: { d, fill: c.fill, stroke: c.line, 'stroke-width': 1.2, 'stroke-linejoin': 'round' } });
 if (v === 'modular') {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
 for (let i = 0; i < seats; i++) {
 const x = c.X + (c.W * i) / seats;
-n.push(pad(x + 1.5, c.Y + 1.5, Math.max(1, c.W / seats - 3), Math.max(1, back - 1.5), 0.3));
+n.push(pad(x, c.Y, c.W / seats, back, 0.3));
 if (i) n.push(seam(x, c.Y, c.Y + c.H));
 }
-return n;
+return upholstered(n);
 }
 if (v === 'u_shaped') {
 const d = `M ${c.X} ${c.Y} H ${c.X + c.W} V ${c.Y + c.H} H ${c.X + c.W - returnW} V ${runY} H ${c.X + returnW} V ${c.Y + c.H} H ${c.X} Z`;
@@ -308,16 +453,16 @@ pad(c.X, c.Y, armW, c.H, 0.26), pad(c.X + c.W - armW, c.Y, armW, c.H, 0.26),
 seam(c.X + returnW, c.Y + back, runY), seam(c.X + c.W - returnW, c.Y + back, runY)];
 const middle = Math.max(1, seats - 2);
 for (let i = 1; i < middle; i++) n.push(seam(c.X + returnW + ((c.W - returnW * 2) * i) / middle, c.Y + back, runY));
-return n;
+return upholstered(n);
 }
 if (v === 'chaise') {
 const d = `M ${c.X} ${c.Y} H ${c.X + c.W} V ${runY} H ${c.X + returnW} V ${c.Y + c.H} H ${c.X} Z`;
-const g = c.P.S(0.12);
+const g = Math.min(c.P.S(0.12), returnW * 0.1, back * 0.2);
 const n = [shell(d), pad(c.X, c.Y, c.W, back, 0.3), pad(c.X + c.W - armW, c.Y, armW, runY - c.Y, 0.26),
-{ tag: 'rect', attrs: { x: c.X + g, y: c.Y + back + g, width: Math.max(1, returnW - g * 2), height: Math.max(1, c.H - back - g * 2), rx: 4, fill: 'none', stroke: c.line, 'stroke-width': 1 } }];
+{ tag: 'rect', attrs: { x: c.X + g, y: c.Y + back + g, width: returnW - g * 2, height: c.H - back - g * 2, rx: 4, fill: detailed ? 'url(#fpsCushion)' : 'none', stroke: c.line, 'stroke-width': 1 } }];
 const onArm = Math.max(1, seats - 1);
 for (let i = 1; i < onArm; i++) n.push(seam(c.X + returnW + ((c.W - returnW) * i) / onArm, c.Y + back, runY));
-return n;
+return upholstered(n);
 }
 const rightHanded = v === 'l_right';
 const fx = (x) => (rightHanded ? c.X + c.W - (x - c.X) : x);
@@ -332,7 +477,7 @@ seam(fx(c.X + returnW), c.Y + back, runY),
 ];
 const onArm = Math.max(1, seats - 1);
 for (let i = 1; i < onArm; i++) n.push(seam(fx(c.X + returnW + ((c.W - returnW) * i) / onArm), c.Y + back, runY));
-return n;
+return upholstered(n);
 },
 recliner(c) {
 const v = c.p.variant || 'single';
@@ -359,11 +504,29 @@ return n;
 },
 table_dining(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
-const seat = c.P.S(num(c.p.seatSize, 1.15)), gap = c.P.S(0.18);
+const seat = c.P.S(Math.max(0, num(c.p.seatSize, 1.15))), gap = c.P.S(0.18);
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+if (detailed) {
+const edge = u * 0.065;
+n.push(mk('rect', { x: c.X + edge, y: c.Y + edge, width: c.W - edge * 2, height: c.H - edge * 2,
+rx: edge * 0.48, fill: 'none', stroke: c.line, 'stroke-width': 0.85, opacity: 0.5 }));
+for (const x of [0, 1]) for (const y of [0, 1]) n.push(mk('line', {
+x1: c.X + x * c.W, y1: c.Y + y * c.H, x2: c.X + x * c.W + edge * (1 - 2 * x),
+y2: c.Y + y * c.H + edge * (1 - 2 * y), stroke: c.line, opacity: 0.5 }));
+}
 const along = (len) => Math.max(1, Math.floor(len / (seat + gap)));
 const nx = c.p.seatsX !== undefined ? Math.max(0, num(c.p.seatsX, 0)) : along(c.W);
 const ny = c.p.seatsY !== undefined ? Math.max(0, num(c.p.seatsY, 0)) : along(c.H);
-const chair = (x, y, w, hh) => n.push({ tag: 'rect', attrs: { x, y, width: w, height: hh, rx: 3, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+const chair = (x, y, w, hh) => {
+const shell = { x, y, width: w, height: hh, rx: seat * 0.16 };
+n.push(mk('rect', { ...shell, fill: c.fill, stroke: c.line, 'stroke-width': 1 }));
+if (detailed) {
+n.push(mk('rect', { ...shell, fill: 'url(#fpsCushion)' }));
+const side = w < hh;
+n.push(mk('rect', { x: x + (side && x > c.X ? w * 0.7 : 0), y: y + (!side && y > c.Y ? hh * 0.7 : 0),
+width: side ? w * 0.3 : w, height: side ? hh : hh * 0.3, rx: seat * 0.09, fill: c.line, opacity: 0.63 }));
+}
+};
 for (let i = 0; i < nx; i++) {
 const x = c.X + (c.W * (i + 0.5)) / nx - seat / 2;
 chair(x, c.Y - seat * 0.62, seat, seat * 0.55);
@@ -384,11 +547,22 @@ const seats = Math.max(0, Math.round(num(c.p.seats, 4)));
 for (let i = 0; i < seats; i++) {
 const a = (i / seats) * Math.PI * 2 - Math.PI / 2;
 const sx = cx + Math.cos(a) * (r + c.P.S(0.5)), sy = cy + Math.sin(a) * (r + c.P.S(0.5));
-n.push({ tag: 'circle', attrs: { cx: sx, cy: sy, r: c.P.S(0.5), fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+n.push({ tag: 'circle', attrs: { cx: sx, cy: sy, r: c.P.S(0.5), fill: c.fill, stroke: c.line, 'stroke-width': 1 } });
 }
 return n;
 },
 trampoline(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { circle } = leisureParts(c);
+const r = Math.min(c.W, c.H) / 2;
+return [
+circle(50, 50, 50, c.fill, c.line), circle(50, 50, 50, 'url(#fpsCushion)'),
+mk('circle', { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r: r * 0.84, fill: 'none',
+stroke: c.line, 'stroke-width': r * 0.17, 'stroke-dasharray': `${r * 0.045} ${r * 0.12}` }),
+circle(50, 50, 39, '#283442', c.line), circle(50, 50, 39, 'url(#fpsBowl)'),
+circle(50, 50, 33, 'none', '#bbc5c9'), circle(50, 50, 5, 'none', '#efb47a'),
+];
+}
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
 const n = [
 { tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 2.4 } },
@@ -401,6 +575,25 @@ n.push({ tag: 'line', attrs: { x1: cx + Math.cos(a) * r * 0.79, y1: cy + Math.si
 return n;
 },
 fire_pit(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const r = Math.min(c.W, c.H) / 2, cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const transform = `translate(${cx} ${cy}) scale(${r / 100})`;
+const disc = (r, fill, stroke = 'none', width = 0) => mk('circle', { transform, r, fill, stroke, 'stroke-width': width });
+let joints = '';
+for (let i = 0; i < 14; i++) {
+const a = i * Math.PI / 7;
+joints += `M${Math.round(68 * Math.cos(a))} ${Math.round(68 * Math.sin(a))}L${Math.round(99 * Math.cos(a))} ${Math.round(99 * Math.sin(a))}`;
+}
+return [
+disc(98, c.fill, c.line, 4), disc(98, 'url(#fpsCushion)'),
+mk('path', { transform, d: joints, stroke: c.line, 'stroke-width': 4, opacity: 0.8 }),
+disc(69, '#32282a', c.line, 4), disc(63, 'url(#fpsBowl)'),
+mk('path', { transform, d: 'M-45 -28L45 28M-45 28L45 -28', stroke: '#241a18', 'stroke-width': 18 }),
+mk('path', { transform, d: 'M-45 -31L45 25M-45 25L45 -31', stroke: '#a56640', 'stroke-width': 9 }),
+mk('path', { transform, d: 'M-20 35Q-44 15 -24 -18Q-25 -1 -14 0Q1 -16 -6 -50Q15 -38 21 -8L31 -21Q50 32 8 39Z', fill: '#f16b2e' }),
+mk('path', { transform, d: 'M-12 32Q-21 16 3 -13Q4 2 16 11Q22 28 5 36Z', fill: '#ffe28b' }),
+];
+}
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
 const n = [{ tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.8 } }, { tag: 'circle', attrs: { cx, cy, r: r * 0.58, fill: c.line, opacity: 0.18, stroke: c.line, 'stroke-width': 1 } }];
 for (let i = 0; i < 8; i++) {
@@ -412,9 +605,17 @@ return n;
 },
 parasol(c) {
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
-const n = [{ tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.5 } }];
-for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; n.push({ tag: 'line', attrs: { x1: cx, y1: cy, x2: cx + Math.cos(a) * r, y2: cy + Math.sin(a) * r, stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } }); }
-n.push({ tag: 'circle', attrs: { cx, cy, r: Math.max(2, r * 0.08), fill: c.line } });
+const panel = 'M0 0L-38 -92Q0 -82 38 -92Z';
+const n = [];
+for (let i = 0; i < 8; i++) {
+const transform = `translate(${cx} ${cy}) rotate(${i * 45}) scale(${r / 100})`;
+n.push(mk('path', { d: panel, transform, fill: c.fill, stroke: c.line, 'stroke-width': 1.8 }));
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+n.push(mk('path', { d: panel, transform, fill: i % 2 ? '#fff9ea' : 'url(#fpsFold)', opacity: i % 2 ? 0.64 : 0.84 }));
+n.push(mk('path', { d: 'M0 0L-38 -92Q-32 -89 -26 -89Z', transform, fill: '#2b1f24', opacity: 0.14 }));
+}
+}
+n.push(mk('circle', { cx, cy, r: r * 0.085, fill: c.relief ? 'url(#fpsChrome)' : c.line, stroke: c.line, 'stroke-width': 0.8 }));
 return n;
 },
 statue(c) {
@@ -426,6 +627,18 @@ return [
 ];
 },
 bird_bath(c) {
+if (c.relief) {
+const r = Math.min(c.W, c.H) / 2, cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const transform = `translate(${cx} ${cy}) scale(${r / 100})`;
+return [
+mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1 }),
+mk('circle', { cx, cy, r, fill: 'url(#fpsCushion)' }),
+mk('circle', { cx, cy, r: r * 0.79, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1 }),
+mk('circle', { cx, cy, r: r * 0.79, fill: 'url(#fpsWater)' }),
+mk('path', { transform, d: 'M-62 2A62 62 0 0 1 -8 -62M-37 4q16 -12 32 0t32 0M-17 22q16 -12 32 0t32 0',
+fill: 'none', stroke: '#fff', opacity: 0.84, 'stroke-width': 6, 'stroke-linecap': 'round' }),
+];
+}
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
 return [
 { tag: 'circle', attrs: { cx, cy, r, fill: c.t.coolTint, stroke: c.line, 'stroke-width': 1.5 } },
@@ -441,6 +654,15 @@ const n = [
 { tag: 'rect', attrs: { x: px, y: py, width: pw, height: ph, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
 { tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H + c.P.S(0.7), r: c.P.S(0.55), fill: 'none', stroke: c.line, 'stroke-width': 1 } },
 ];
+if (hasFinish(c)) {
+n.push(furniturePanel(c, 0, 0.91, 1, 0.09, 'url(#fpsFold)', { stroke: 'none' }),
+mk('circle', { ...n[2].attrs, fill: c.fill }), mk('circle', { ...n[2].attrs, fill: 'url(#fpsCushion)' }));
+for (let i = 0; i < drawers; i++) {
+const w = pw / drawers;
+n.push(mk('rect', { x: px + w * i, y: py, width: w, height: ph, fill: 'url(#fpsFold)' }),
+mk('rect', { x: px + w * (i + 0.24), y: py + ph * 0.78, width: w * 0.52, height: ph * 0.07, fill: c.line }));
+}
+}
 for (let i = 1; i < drawers; i++) {
 const x = px + (pw * i) / drawers;
 n.push({ tag: 'line', attrs: { x1: x, y1: py, x2: x, y2: py + ph, stroke: c.line, 'stroke-width': 0.8, opacity: 0.75 } });
@@ -449,6 +671,16 @@ return n;
 },
 ironing_board(c) {
 const cx = c.X + c.W / 2;
+if (hasFinish(c)) {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 200} ${c.H / 80})`;
+const path = (d, fill, extra) => mk('path', { d, fill, transform, ...extra });
+return [path('M5 31Q29 0 73 0H184Q200 0 200 16V64Q200 80 184 80H73Q29 80 5 49Q-5 40 5 31Z',
+c.fill, { stroke: c.line, 'stroke-width': 2 }),
+path('M9 34Q31 5 73 5H161V75H73Q31 75 9 46Q3 40 9 34Z', 'url(#fpsCushion)',
+{ stroke: c.line, 'stroke-dasharray': '4 3' }),
+furniturePanel(c, 0.83, 0.1, 0.14, 0.8, chromeFinish),
+path('M177 18V62M183 18V62', 'none', { stroke: c.line, 'stroke-width': 3 })];
+}
 return [
 { tag: 'path', attrs: { d: `M ${c.X + c.W * 0.14} ${c.Y} H ${c.X + c.W * 0.86} Q ${c.X + c.W} ${c.Y} ${c.X + c.W} ${c.Y + c.H * 0.16} V ${c.Y + c.H * 0.84} Q ${c.X + c.W} ${c.Y + c.H} ${c.X + c.W * 0.86} ${c.Y + c.H} H ${c.X + c.W * 0.14} L ${c.X} ${c.Y + c.H / 2} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
 { tag: 'line', attrs: { x1: cx - c.W * 0.22, y1: c.Y + c.H * 0.22, x2: cx + c.W * 0.22, y2: c.Y + c.H * 0.78, stroke: c.line, 'stroke-width': 1, opacity: 0.55 } },
@@ -456,24 +688,30 @@ return [
 ];
 },
 chair(c) {
-const variant = c.p.variant || 'dining';
+const variant = c.p.variant || 'dining', detailed = hasFinish(c);
+const u = Math.min(c.W, c.H), cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
 if (variant === 'stool') {
-const r = Math.min(c.W, c.H) / 2;
-return [{ tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } }, { tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r: r * 0.58, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } }];
+return [mk('circle', { cx, cy, r: u / 2, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }),
+mk('circle', { cx, cy, r: u * 0.42, fill: detailed ? 'url(#fpsCushion)' : 'none', stroke: c.line, 'stroke-width': 0.9 })];
 }
-if (variant === 'office') {
-const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) * 0.12;
-const n = [
-{ tag: 'rect', attrs: frame(c, { rx: 5 }) },
-{ tag: 'rect', attrs: { x: c.X + c.W * 0.08, y: c.Y, width: c.W * 0.84, height: c.H * 0.28, rx: 3, fill: c.line, opacity: 0.3 } },
-];
-for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; n.push({ tag: 'line', attrs: { x1: cx, y1: cy, x2: cx + Math.cos(a) * c.W * 0.46, y2: cy + Math.sin(a) * c.H * 0.46, stroke: c.line, 'stroke-width': 0.9 } }); n.push({ tag: 'circle', attrs: { cx: cx + Math.cos(a) * c.W * 0.46, cy: cy + Math.sin(a) * c.H * 0.46, r, fill: c.line, opacity: 0.55 } }); }
+const office = variant === 'office';
+const n = [mk('rect', frame(c, { rx: u * 0.24 }))];
+if (office) {
+for (let i = 0; i < 5; i++) {
+const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+const x = cx + Math.cos(a) * c.W * 0.44, y = cy + Math.sin(a) * c.H * 0.44;
+n.push(mk('line', { x1: cx, y1: cy, x2: x, y2: y, stroke: c.line, 'stroke-width': u * 0.05 }),
+dot(c, x, y, u * 0.06, c.line));
+}
+}
+const seat = furniturePanel(c, 0.11, 0.2, 0.78, 0.69, c.fill, { rx: u * 0.18 });
+n.push(seat);
+if (detailed) n.push(mk('rect', { ...seat.attrs, fill: 'url(#fpsCushion)', stroke: 'none' }));
+if (office) for (const x of [0, 0.88]) n.push(furniturePanel(c, x, 0.32, 0.12, 0.4, c.line));
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+n.push(mk('path', { transform, d: 'M4 24Q1 0 50 0T96 24Q95 34 87 30Q50 14 13 30Q5 34 4 24Z',
+fill: detailed ? 'url(#fpsFold)' : c.line, stroke: c.line, 'stroke-width': 3, opacity: detailed ? 1 : 0.65 }));
 return n;
-}
-return [
-{ tag: 'rect', attrs: frame(c, { rx: 3 }) },
-{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H * 0.26, rx: 2, fill: c.line, opacity: 0.3 } },
-];
 },
 wardrobe(c) {
 const n = [{ tag: 'rect', attrs: frame(c) }];
@@ -486,6 +724,11 @@ else n.push({ tag: 'line', attrs: { x1: c.X + c.W * t, y1: c.Y, x2: c.X + c.W * 
 }
 for (let i = 0; i < leaves; i++) {
 const t = (i + 0.85) / leaves;
+if (hasFinish(c)) {
+const a = (i + 0.08) / leaves, b = 0.84 / leaves;
+n.push(vertical ? furniturePanel(c, 0.09, a, 0.82, b, 'url(#fpsFold)', { opacity: 0.68 })
+: furniturePanel(c, a, 0.09, b, 0.82, 'url(#fpsFold)', { opacity: 0.68 }));
+}
 if (vertical) n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.72, y1: c.Y + c.H * t, x2: c.X + c.W * 0.72, y2: c.Y + c.H * (t - 0.12), stroke: c.line, 'stroke-width': 1.8 } });
 else n.push({ tag: 'line', attrs: { x1: c.X + c.W * t, y1: c.Y + c.H * 0.72, x2: c.X + c.W * (t - 0.12), y2: c.Y + c.H * 0.72, stroke: c.line, 'stroke-width': 1.8 } });
 }
@@ -495,6 +738,28 @@ bookshelf(c) {
 const n = [{ tag: 'rect', attrs: frame(c) }];
 const vertical = c.H > c.W;
 const shelves = Math.max(1, Math.round(num(c.p.shelves, (vertical ? c.p.h || 4 : c.p.w || 4) / 1.1)));
+if (hasFinish(c) && c.furnitureType === 'shoe_rack') {
+for (let i = 0; i < shelves; i++) {
+const transform = vertical
+? `translate(${c.X + c.W} ${c.Y + i * c.H / shelves}) rotate(90) scale(${c.H / shelves / 100} ${c.W / 100})`
+: `translate(${c.X + i * c.W / shelves} ${c.Y}) scale(${c.W / shelves / 100} ${c.H / 100})`;
+n.push(mk('path', { transform, fill: ['#774633', '#284354', '#a46645'][i % 3],
+d: 'M14 68C14 45 1 13 26 10S44 44 44 68Q44 89 29 89T14 68ZM86 68C86 45 99 13 74 10S56 44 56 68Q56 89 71 89T86 68Z' }),
+mk('path', { transform, fill: '#151923', d: 'M20 63Q29 47 38 63V72Q29 92 20 72ZM62 63Q71 47 80 63V72Q71 92 62 72Z' }),
+mk('path', { transform, d: 'M18 37H38M20 46H38M62 37H82M62 46H80', stroke: '#fff5d9', 'stroke-width': 4 }));
+}
+} else if (hasFinish(c)) {
+const colours = ['#994c38', '#2d5c6a', '#c09550', '#465543'];
+const groups = colours.map(() => '');
+for (let i = 0; i < shelves; i++) for (let j = 0; j < 4; j++) {
+const a = (i + 0.07 + 0.21 * j) / shelves, b = 0.18 / shelves;
+const length = 0.47 + ((i + 3 * j) % 5) * 0.072;
+const x = c.X + c.W * (vertical ? 0.88 - length : a), y = c.Y + c.H * (vertical ? a : 0.88 - length);
+const w = c.W * (vertical ? length : b), h = c.H * (vertical ? b : length);
+groups[(i + j) % 4] += `M${x} ${y}h${w}v${h}h${-w}Z`;
+}
+groups.forEach((d, i) => n.push(mk('path', { d, fill: colours[i], opacity: 0.84 })));
+}
 for (let i = 1; i < shelves; i++) {
 const t = i / shelves;
 if (vertical) n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * t, x2: c.X + c.W, y2: c.Y + c.H * t, stroke: c.line, 'stroke-width': 0.9 } });
@@ -503,56 +768,79 @@ else n.push({ tag: 'line', attrs: { x1: c.X + c.W * t, y1: c.Y, x2: c.X + c.W * 
 return n;
 },
 fridge(c) {
-const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-const split = num(c.p.freezerAt, 0.34);
-n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * split, x2: c.X + c.W, y2: c.Y + c.H * split, stroke: c.line, 'stroke-width': 1.1 } });
-if (c.p.doors !== 1) {
-n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.5, y1: c.Y + c.H * split, x2: c.X + c.W * 0.5, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.1 } });
+const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.065 }))];
+const split = Math.max(0.05, Math.min(0.95, num(c.p.freezerAt, 0.34)));
+const single = c.p.doors === 1;
+const panel = (x, y, w, h) => n.push(furniturePanel(c, x, y, w, h,
+detailed ? 'url(#fpsFold)' : 'none', { rx: u * 0.055, 'stroke-width': Math.min(0.85, u * 0.03) }));
+panel(0, 0, 1, split);
+panel(0, split, single ? 1 : 0.5, 1 - split);
+if (!single) panel(0.5, split, 0.5, 1 - split);
+const grip = detailed ? chromeFinish : c.line;
+n.push(furniturePanel(c, 0.28, split * 0.63, 0.44, split * 0.17, grip));
+for (const x of single ? [0.08] : [0.38, 0.55]) {
+n.push(furniturePanel(c, x, split + (1 - split) * 0.14, 0.07, (1 - split) * 0.49, grip));
 }
-n.push({ tag: 'rect', attrs: { x: c.X + c.W * 0.46, y: c.Y + c.H * (split + 0.08), width: c.W * 0.08, height: c.H * 0.2, rx: 1.5, fill: c.line, opacity: 0.5 } });
 return n;
 },
 hob(c) {
-const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-const r = Math.min(c.W, c.H) * 0.17;
-const burners = Math.max(1, Math.round(num(c.p.burners, 4)));
-const layout = burners <= 2
-? [[0.5, 0.29], [0.5, 0.71]].slice(0, burners)
-: [[0.29, 0.29], [0.71, 0.29], [0.29, 0.71], [0.71, 0.71], [0.5, 0.5], [0.5, 0.08]].slice(0, burners);
-for (const [fx, fy] of layout) {
-n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
-n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: r * 0.4, fill: c.line, opacity: 0.35 } });
+const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.07 }))];
+const count = Math.min(6, Math.max(1, Math.round(num(c.p.burners, 4))));
+const layouts = [
+[[0.5, 0.5]],
+[[0.5, 0.26], [0.5, 0.74]],
+[[0.25, 0.26], [0.25, 0.74], [0.74, 0.5]],
+[[0.26, 0.26], [0.74, 0.26], [0.26, 0.74], [0.74, 0.74]],
+[[0.21, 0.24], [0.79, 0.24], [0.21, 0.76], [0.79, 0.76], [0.5, 0.5]],
+[[0.18, 0.26], [0.5, 0.26], [0.82, 0.26], [0.18, 0.74], [0.5, 0.74], [0.82, 0.74]],
+];
+if (detailed) n.push(furniturePanel(c, 0.025, 0.025, 0.95, 0.95, 'url(#fpsSurface)', { stroke: 'none' }));
+let grate = '';
+for (let [fx, fy] of layouts[count - 1]) {
+if ((count === 2 && c.W > c.H) || (count === 6 && c.H > c.W)) [fx, fy] = [fy, fx];
+const cx = c.X + c.W * fx, cy = c.Y + c.H * fy;
+const r = u * (count === 1 ? 0.32 : count >= 5 ? 0.125 : 0.18);
+n.push(mk('circle', { cx, cy, r, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': r * 0.16 }),
+mk('circle', { cx, cy, r: r * 0.43, fill: detailed ? '#202936' : c.line,
+stroke: detailed ? '#a5bbc6' : 'none', 'stroke-width': r * 0.12 }));
+if (detailed) for (const a of [-1, 1]) {
+grate += `M${cx + a * r * 0.68} ${cy}h${a * r * 0.46}M${cx} ${cy + a * r * 0.68}v${a * r * 0.46}`;
 }
+}
+if (detailed) n.push(mk('path', { d: grate, stroke: '#27323d', 'stroke-linecap': 'round', 'stroke-width': u * 0.033 }));
 return n;
 },
 counter(c) {
-const n = [{ tag: 'rect', attrs: frame(c) }];
+const n = [mk('rect', frame(c))];
+if (hasFinish(c)) n.push(furniturePanel(c, 0, 0.92, 1, 0.08, 'url(#fpsFold)', { rx: 0, stroke: 'none' }));
 if (c.p.sink !== false) {
 const sw = Math.min(c.W * 0.3, c.P.S(1.8)), sh = Math.min(c.H * 0.62, c.P.S(1.4));
-const sx = c.X + c.W * num(c.p.sinkAt, 0.5) - sw / 2, sy = c.Y + (c.H - sh) / 2;
-n.push({ tag: 'rect', attrs: { x: sx, y: sy, width: sw, height: sh, rx: 3, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-n.push({ tag: 'circle', attrs: { cx: sx + sw / 2, cy: sy + sh * 0.5, r: 1.6, fill: c.line, opacity: 0.6 } });
+const sx = Math.max(0, Math.min(c.W - sw, c.W * num(c.p.sinkAt, 0.5) - sw / 2));
+kitchenBowl(n, c, c.X + sx, c.Y + (c.H - sh) / 2, sw, sh);
 }
 return n;
 },
 sink(c) {
-const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-return [
-{ tag: 'rect', attrs: frame(c, { rx: 4 }) },
-{ tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.08, rx: c.W * 0.34, ry: c.H * 0.3, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } },
-{ tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.16, r: 1.8, fill: c.line, opacity: 0.6 } },
-];
+const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.11 }))];
+kitchenBowl(n, c, c.X + c.W * 0.08, c.Y + c.H * 0.22, c.W * 0.84, c.H * 0.69);
+return n;
 },
 wc(c) {
 const variant = c.p.variant || 'close_coupled';
 const cx = c.X + c.W / 2;
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
 const n = [];
 if (variant === 'squat') {
 n.push({ tag: 'rect', attrs: frame(c, { rx: 3 }) });
-n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * 0.5, rx: c.W * 0.2, ry: c.H * 0.34, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * 0.5, rx: c.W * 0.2, ry: c.H * 0.34, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.2 } });
 n.push({ tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.5, r: Math.max(1.4, Math.min(c.W, c.H) * 0.07), fill: c.line, opacity: 0.55 } });
 for (const side of [0.16, 0.84]) {
 n.push({ tag: 'rect', attrs: { x: c.X + c.W * side - c.W * 0.09, y: c.Y + c.H * 0.28, width: c.W * 0.18, height: c.H * 0.44, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } });
+if (detailed) n.push(mk('line', { x1: c.X + c.W * side, x2: c.X + c.W * side,
+y1: c.Y + c.H * 0.33, y2: c.Y + c.H * 0.69, stroke: c.line, opacity: 0.74,
+'stroke-width': c.W * 0.12, 'stroke-dasharray': [c.H * 0.022, c.H * 0.044].join(' ') }));
 }
 return n;
 }
@@ -564,62 +852,108 @@ n.push({ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H * 0.16, r
 n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.16, y1: c.Y + c.H * 0.08, x2: c.X + c.W * 0.84, y2: c.Y + c.H * 0.08, stroke: c.line, 'stroke-width': 1.6, 'stroke-linecap': 'round' } });
 }
 const bowlY = variant === 'close_coupled' ? 0.62 : 0.56;
-n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * bowlY, rx: c.W * 0.38, ry: c.H * 0.32, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * bowlY, rx: c.W * 0.24, ry: c.H * 0.2, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } });
+const cy = c.Y + c.H * bowlY;
+if (detailed) {
+const back = variant === 'close_coupled' ? 0.26 : variant === 'back_to_wall' ? 0.16 : 0.08;
+if (variant === 'close_coupled') {
+n.push(mk('ellipse', { cx, cy: c.Y + c.H * 0.13, rx: u * 0.105, ry: u * 0.069,
+fill: chromeFinish, stroke: c.line, 'stroke-width': 0.55 }));
+}
+n.push(mk('rect', { x: cx - c.W * 0.32, y: c.Y + back * c.H,
+width: c.W * 0.64, height: (bowlY - back) * c.H, rx: u * 0.067,
+fill: c.fill, stroke: c.line, 'stroke-width': 0.9 }));
+for (const side of [-1, 1]) {
+n.push(mk('rect', { x: cx + side * c.W * 0.2 - u * 0.05, y: cy - c.H * 0.322,
+width: u * 0.1, height: c.H * 0.092, rx: u * 0.026, fill: chromeFinish }));
+}
+}
+const seat = { cx, cy, rx: c.W * 0.38, ry: c.H * 0.32 };
+n.push(mk('ellipse', { ...seat, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
+if (detailed) n.push(mk('ellipse', { ...seat, fill: 'url(#fpsLens)', opacity: 0.72 }));
+n.push(mk('ellipse', { cx, cy, rx: c.W * 0.24, ry: c.H * 0.2,
+fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 0.9 }));
+if (detailed) n.push(mk('ellipse', { cx, cy: cy - c.H * 0.05,
+rx: c.W * 0.135, ry: c.H * 0.088, fill: '#81cbe0', opacity: 0.36 }));
 return n;
 },
 bidet(c) {
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-return [
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+const n = [
 { tag: 'ellipse', attrs: { cx, cy, rx: c.W * 0.47, ry: c.H * 0.47, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
-{ tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.3, ry: c.H * 0.28, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } },
-{ tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.13, r: Math.max(1.5, Math.min(c.W, c.H) * 0.06), fill: c.line } },
+{ tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.3, ry: c.H * 0.28, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 0.9 } },
 ];
+if (detailed) {
+bathTap(n, c, cx, c.Y + c.H * 0.15, c.H * 0.2, u * 0.08);
+bathWaste(n, c, cx, cy + c.H * 0.04, u * 0.056);
+} else n.push(mk('circle', { cx, cy: c.Y + c.H * 0.13, r: Math.max(1.5, u * 0.06), fill: c.line }));
+return n;
 },
 basin(c) {
 const variant = c.p.variant || 'counter_top';
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
 const n = [];
-const tap = { tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.18, r: 1.6, fill: c.line, opacity: 0.6 } };
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+const finish = (centre, radius) => {
+if (detailed) {
+n.push(mk('ellipse', { cx, cy: centre, rx: c.W * radius, ry: c.H * 0.24,
+fill: bowlFinish, stroke: c.line, 'stroke-width': 0.66 }));
+bathWaste(n, c, cx, centre + c.H * 0.045, u * 0.061);
+const tapY = c.Y + c.H * (variant === 'wall_hung' ? 0.274 : 0.167);
+bathTap(n, c, cx, tapY, centre - tapY - c.H * 0.135, u * 0.078);
+} else n.push(mk('circle', { cx, cy: c.Y + c.H * 0.18, r: 1.6, fill: c.line, opacity: 0.6 }));
+return n;
+};
 if (variant === 'pedestal') {
 n.push({ tag: 'rect', attrs: { x: cx - c.W * 0.14, y: cy, width: c.W * 0.28, height: c.H * 0.5, rx: 2, fill: c.fill, stroke: c.line, 'stroke-width': 0.9, opacity: 0.75 } });
 n.push({ tag: 'ellipse', attrs: { cx, cy: cy - c.H * 0.04, rx: c.W * 0.46, ry: c.H * 0.4, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push(tap);
-return n;
+return finish(cy - c.H * 0.01, 0.356);
 }
 if (variant === 'wall_hung') {
 n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.1, y1: c.Y + c.H * 0.1, x2: c.X + c.W * 0.9, y2: c.Y + c.H * 0.1, stroke: c.line, 'stroke-width': 1.6, 'stroke-linecap': 'round' } });
 n.push({ tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.44, ry: c.H * 0.38, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push(tap);
-return n;
+return finish(cy + c.H * 0.09, 0.343);
 }
 n.push({ tag: 'rect', attrs: frame(c, { rx: 4 }) });
 const under = variant === 'under_counter';
 n.push({
 tag: 'ellipse',
 attrs: {
-cx, cy: cy + c.H * 0.06, rx: c.W * 0.36, ry: c.H * 0.32, fill: 'none',
+cx, cy: cy + c.H * 0.06, rx: c.W * 0.36, ry: c.H * 0.32, fill: detailed && !under ? c.fill : 'none',
 stroke: c.line, 'stroke-width': 1.1,
 'stroke-dasharray': under ? '3 2' : null,
 opacity: under ? 0.75 : 1,
 },
 });
-n.push(tap);
-return n;
+return finish(cy + c.H * 0.06, under ? 0.325 : 0.302);
 },
 shower(c) {
 const variant = c.p.variant || 'square';
 const n = [];
-const drainR = Math.min(c.W, c.H) * 0.11;
-const drain = (dx, dy) => ({ tag: 'circle', attrs: { cx: dx, cy: dy, r: drainR, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+const drainR = u * 0.11;
+const x = f => c.X + f * c.W, y = f => c.Y + f * c.H;
+const drain = (cx, cy) => {
+if (!detailed) {
+n.push(mk('circle', { cx, cy, r: drainR, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }));
+return;
+}
+bathWaste(n, c, cx, cy, drainR * 0.72);
+n.push(mk('circle', { cx, cy, r: drainR * 0.25, fill: '#c5d8df' }));
+};
 if (variant === 'quadrant') {
 n.push({ tag: 'path', attrs: { d: `M ${c.X} ${c.Y} L ${c.X + c.W} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.25} A ${c.W * 0.75} ${c.H * 0.75} 0 0 1 ${c.X + c.W * 0.25} ${c.Y + c.H} L ${c.X} ${c.Y + c.H} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push(drain(c.X + c.W * 0.3, c.Y + c.H * 0.3));
+if (detailed) {
+n.push(mk('path', { d: n[0].attrs.d, fill: bowlFinish, opacity: 0.78 }));
+bathScreen(n, c, `M ${x(0.96)} ${y(0.25)} A ${c.W * 0.71} ${c.H * 0.71} 0 0 1 ${x(0.25)} ${y(0.96)}`);
+bathRose(n, c, x(0.18), y(0.62), u * 0.103, x(0));
+}
+drain(x(0.3), y(0.3));
 return n;
 }
 if (variant === 'wet_room') {
 n.push({ tag: 'rect', attrs: frame(c, { rx: 2, fill: 'none', 'stroke-dasharray': '4 3', opacity: 0.6 }) });
-n.push(drain(c.X + c.W / 2, c.Y + c.H / 2));
+drain(x(0.5), y(0.5));
 for (const a of [0, 90, 180, 270]) {
 const r = a * Math.PI / 180;
 const ox = Math.cos(r), oy = Math.sin(r);
@@ -629,43 +963,86 @@ return n;
 }
 if (variant === 'walk_in') {
 n.push({ tag: 'path', attrs: { d: `M ${c.X + c.W} ${c.Y} L ${c.X} ${c.Y} L ${c.X} ${c.Y + c.H} L ${c.X + c.W} ${c.Y + c.H}`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push({ tag: 'line', attrs: { x1: c.X + c.W, y1: c.Y, x2: c.X + c.W, y2: c.Y + c.H * 0.55, stroke: c.line, 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 } });
-n.push({ tag: 'rect', attrs: { x: c.X + c.W * 0.1, y: c.Y + c.H * 0.44, width: c.W * 0.8, height: c.H * 0.12, rx: 1.5, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+if (detailed) {
+n.push(mk('path', { d: n[0].attrs.d, fill: bowlFinish, opacity: 0.55 }));
+bathScreen(n, c, `M ${x(0.97)} ${y(0.03)} V ${y(0.55)}`);
+bathRose(n, c, x(0.15), y(0.24), u * 0.104, x(0));
+} else n.push(mk('line', { x1: x(1), y1: y(0), x2: x(1), y2: y(0.55), stroke: c.line,
+'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 }));
+n.push(mk('rect', { x: x(0.1), y: y(0.44), width: c.W * 0.8, height: c.H * 0.12, rx: 1.5,
+fill: detailed ? chromeFinish : 'none', stroke: c.line, 'stroke-width': 1.2 }));
+if (detailed) n.push(mk('line', { x1: x(0.125), y1: y(0.5), x2: x(0.875), y2: y(0.5),
+stroke: '#465968', 'stroke-width': u * 0.057, 'stroke-dasharray': [u * 0.02, u * 0.024].join(' ') }));
 return n;
 }
 n.push({ tag: 'rect', attrs: frame(c, { rx: 2 }) });
+if (detailed) n.push(mk('rect', { x: x(0.043), y: y(0.043), width: c.W * 0.914,
+height: c.H * 0.914, rx: u * 0.08, fill: bowlFinish, opacity: 0.83 }));
 n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y, x2: c.X + c.W, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
 n.push({ tag: 'line', attrs: { x1: c.X + c.W, y1: c.Y, x2: c.X, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
-n.push(drain(c.X + c.W / 2, c.Y + c.H / 2));
+drain(x(0.5), y(0.5));
+if (detailed) {
+bathScreen(n, c, `M ${x(0.043)} ${y(0.96)} H ${x(0.957)}`);
+bathRose(n, c, x(0.186), y(0.5), u * 0.106, x(0));
+}
 return n;
 },
 bathtub(c) {
 const variant = c.p.variant || 'alcove';
-const inset = Math.min(c.W, c.H) * 0.12;
+const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+const inset = u * 0.12;
+const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
 const n = [];
-const waste = (wx, wy) => ({ tag: 'circle', attrs: { cx: wx, cy: wy, r: 1.8, fill: c.line, opacity: 0.55 } });
+const waste = (x, y) => {
+if (detailed) bathWaste(n, c, x, y, u * 0.044);
+else n.push(mk('circle', { cx: x, cy: y, r: 1.8, fill: c.line, opacity: 0.55 }));
+};
 if (variant === 'corner') {
 n.push({ tag: 'path', attrs: { d: `M ${c.X} ${c.Y + c.H} L ${c.X} ${c.Y} L ${c.X + c.W} ${c.Y} A ${c.W} ${c.H} 0 0 1 ${c.X} ${c.Y + c.H} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-n.push({ tag: 'path', attrs: { d: `M ${c.X + inset} ${c.Y + c.H - inset} L ${c.X + inset} ${c.Y + inset} L ${c.X + c.W - inset} ${c.Y + inset} A ${c.W - inset * 2} ${c.H - inset * 2} 0 0 1 ${c.X + inset} ${c.Y + c.H - inset} Z`, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-n.push(waste(c.X + c.W * 0.24, c.Y + c.H * 0.24));
+n.push({ tag: 'path', attrs: { d: `M ${c.X + inset} ${c.Y + c.H - inset} L ${c.X + inset} ${c.Y + inset} L ${c.X + c.W - inset} ${c.Y + inset} A ${c.W - inset * 2} ${c.H - inset * 2} 0 0 1 ${c.X + inset} ${c.Y + c.H - inset} Z`, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.1 } });
+if (detailed) {
+bathTap(n, c, c.X + c.W * 0.24, c.Y + inset / 2, u * 0.114, u * 0.046);
+}
+waste(c.X + c.W * 0.24, c.Y + c.H * 0.24);
 return n;
 }
 if (variant === 'freestanding') {
 n.push({ tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W * 0.46, ry: c.H * 0.46, fill: c.fill, stroke: c.line, 'stroke-width': 1.3 } });
-n.push({ tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W * 0.37, ry: c.H * 0.36, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
-n.push(waste(c.X + c.W * 0.5, c.Y + c.H * 0.74));
+n.push(mk('ellipse', { cx, cy, rx: c.W * 0.37, ry: c.H * 0.36,
+fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1 }));
+if (detailed) {
+n.push(mk('ellipse', { cx, cy, rx: c.W * 0.3, ry: c.H * 0.25,
+fill: '#d8f6ff', opacity: 0.21, stroke: '#fff', 'stroke-width': u * 0.016 }));
+bathTap(n, c, cx, c.Y + c.H * 0.91, -u * 0.11, u * 0.044);
+}
+waste(cx, c.Y + c.H * 0.74);
 return n;
 }
 n.push({ tag: 'rect', attrs: frame(c, { rx: 5 }) });
-n.push({ tag: 'rect', attrs: { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2, height: c.H - inset * 2, rx: 6, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-n.push(waste(c.X + c.W * 0.5, c.Y + c.H * 0.82));
+n.push(mk('rect', { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2,
+height: c.H - inset * 2, rx: detailed ? u * 0.212 : 6,
+fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.1 }));
+if (detailed) {
+n.push(mk('rect', { x: c.X + inset * 2, y: c.Y + inset * 2, width: c.W - inset * 4,
+height: c.H - inset * 4, rx: u * 0.19, fill: '#d8f6ff', opacity: 0.24,
+stroke: '#fff', 'stroke-width': u * 0.016 }));
+bathTap(n, c, cx, c.Y + c.H - inset / 2, -u * 0.114, u * 0.046);
+}
+waste(cx, c.Y + c.H - (detailed ? inset * 2.75 : c.H * 0.18));
 if (variant === 'jacuzzi') {
-for (const t of [0.24, 0.5, 0.76]) {
+for (const t of detailed ? [0.23, 0.41, 0.59, 0.77] : [0.24, 0.5, 0.76]) {
 for (const side of [inset * 1.7, c.H - inset * 1.7]) {
-n.push({ tag: 'circle', attrs: { cx: c.X + c.W * t, cy: c.Y + side, r: 1.5, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } });
+if (detailed) bathWaste(n, c, c.X + c.W * t, c.Y + side, u * 0.031);
+else n.push(mk('circle', { cx: c.X + c.W * t, cy: c.Y + side, r: 1.5, fill: 'none',
+stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 }));
 }
 }
 } else if (variant === 'shower_bath') {
+if (detailed) {
+bathScreen(n, c, `M ${c.X + c.W * 0.28} ${c.Y + inset} V ${c.Y + c.H - inset}`);
+bathRose(n, c, c.X + c.W * 0.14, cy, u * 0.1, c.X + inset / 2);
+return n;
+}
 n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.28, y1: c.Y + inset, x2: c.X + c.W * 0.28, y2: c.Y + c.H - inset, stroke: c.line, 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 } });
 n.push({ tag: 'circle', attrs: { cx: c.X + c.W * 0.14, cy: c.Y + c.H * 0.5, r: Math.min(c.W, c.H) * 0.1, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
 }
@@ -686,11 +1063,56 @@ const cutFrac = Math.max(0.15, Math.min(0.9, num(c.p.cutAt, 0.6)));
 const cutIdx = continues === 'none' ? steps + 1 : Math.max(1, Math.min(steps - 1, Math.round(steps * cutFrac)));
 const fadePast = continues === 'cut';
 const n = [];
+const faces = [], upper = [], shade = [], contact = [], nosing = [], rails = [];
+const visible = i => !fadePast || i < cutIdx;
+const inset = c.relief ? Math.min(c.P.S(0.13), Math.min(c.W, c.H) * 0.025) : 0;
+const box = (x, y, w, h) => `M ${x} ${y} h ${w} v ${h} h ${-w} Z`;
+const bevel = (band, reversed) => {
+nosing.push(reversed ? band(0.87, 1) : band(0, 0.13));
+shade.push(reversed ? band(0, 0.29) : band(0.71, 1));
+contact.push(reversed ? band(0, 0.12) : band(0.88, 1));
+};
+const finish = () => {
+const layers = [];
+const paint = (paths, fill, opacity) => {
+if (paths.length) layers.push({ tag: 'path', attrs: { d: paths.join(' '), fill, opacity } });
+};
+const stock = !c.surfacePaths && c.fill === c.t?.furnFill;
+const ink = c.t?.roomLabel || c.line;
+if (variant !== 'straight' || !c.relief) {
+n[0] = { tag: 'path', attrs: { d: faces.concat(upper).join(' '), fill: c.fill,
+...(!c.relief ? { stroke: ink, 'stroke-opacity': 0.62, 'stroke-width': 1.2 } : {}) } };
+}
+if (!c.relief) {
+if (stock && faces.length) n.splice(1, 0, { tag: 'path', attrs: {
+d: faces.join(' '), fill: '#c28c58', opacity: 0.44 } });
+return n;
+}
+if (upper.length) layers.push({ tag: 'path', attrs: { d: upper.join(' '),
+fill: stock ? '#b98960' : c.fill, 'fill-opacity': 0.14, stroke: ink,
+'stroke-opacity': 0.31, 'stroke-width': inset * 0.86, 'stroke-linejoin': 'round' } });
+if (stock) paint(faces, '#c28c58', 0.57);
+paint(faces, 'url(#fpsSurface)', 0.88);
+paint(shade, '#362435', 0.13);
+paint(contact, '#241820', 0.24);
+paint(nosing, '#fff3d9', 0.48);
+if (rails.length) {
+const d = rails.join(' ');
+const rail = (stroke, width, opacity) => layers.push({ tag: 'path', attrs: {
+d, fill: 'none', stroke, 'stroke-width': inset * width, opacity, 'stroke-linejoin': 'round',
+} });
+rail('#221824', 2.9, 0.19);
+rail(stock ? '#70472f' : c.line, 1.65, 0.88);
+rail('#ffe6bf', 0.65, 0.74);
+}
+n.splice(1, 0, ...layers);
+return n;
+};
 const surface = (d, index) => {
+(visible(index) ? faces : upper).push(d);
 if (c.surfacePaths) c.surfacePaths.push({ d, opacity: fadePast && index >= cutIdx ? 0.18 : 1 });
 };
-const slab = (x, y, w, h, index) => surface(
-`M ${x} ${y} h ${w} v ${h} h ${-w} Z`, index);
+const slab = (x, y, w, h, index) => surface(box(x, y, w, h), index);
 const stepLight = (x1, y1, x2, y2, i) => {
 if (lighting === 'none') return;
 if (i % every !== 0) return;
@@ -712,7 +1134,7 @@ n.push({
 tag: 'text', text,
 attrs: {
 x, y, 'font-size': size, 'font-weight': 600, 'text-anchor': 'middle',
-'dominant-baseline': 'middle', fill: c.line, opacity: 0.85,
+'dominant-baseline': 'middle', fill: c.t?.roomLabel || c.line, opacity: 0.95,
 'paint-order': 'stroke', stroke: c.fill, 'stroke-width': 2.6, 'stroke-linejoin': 'round',
 },
 });
@@ -750,9 +1172,22 @@ n.push({ tag: 'line', attrs: { x1: xx + lean / 2, y1: y, x2: xx - lean / 2, y2: 
 };
 const flight = (x, y, w, h, count, axis, from, reverse) => {
 const stepAt = (slot) => from + (reverse ? count - 1 - slot : slot);
+const ns = axis === 'ns', pitch = (ns ? h : w) / count;
+if (c.relief && visible(from)) {
+const length = pitch * (fadePast ? Math.min(count, cutIdx - from) : count);
+const start = (ns ? y : x) + (reverse ? count * pitch - length : 0);
+for (const side of [inset, (ns ? w : h) - inset]) {
+rails.push(ns ? `M ${x + side} ${start} v ${length}` : `M ${start} ${y + side} h ${length}`);
+}
+}
 for (let i = 0; i < count; i++) {
 if (axis === 'ns') slab(x, y + h * i / count, w, h / count, stepAt(i));
 else slab(x + w * i / count, y, w / count, h, stepAt(i));
+if (c.relief && visible(stepAt(i))) {
+bevel((a, b) => ns
+? box(x, y + pitch * (i + a), w, pitch * (b - a))
+: box(x + pitch * (i + a), y, pitch * (b - a), h), reverse === up);
+}
 }
 for (let i = 1; i < count; i++) {
 const t = i / count;
@@ -786,8 +1221,15 @@ const x2 = cx + Math.cos(a) * rOut, y2 = cy + Math.sin(a) * rOut;
 if (i >= steps) break;
 const b = (((i + 1) / steps) * sweep - 90) * Math.PI / 180;
 const sweepFlag = sweep >= 0 ? 1 : 0;
-surface(`M ${x1} ${y1} L ${x2} ${y2} A ${rOut} ${rOut} 0 0 ${sweepFlag} ${cx + Math.cos(b)*rOut} ${cy + Math.sin(b)*rOut} L ${cx + Math.cos(b)*rIn} ${cy + Math.sin(b)*rIn} A ${rIn} ${rIn} 0 0 ${1-sweepFlag} ${x1} ${y1} Z`, i);
+const point = (angle, r) => `${cx + Math.cos(angle) * r} ${cy + Math.sin(angle) * r}`;
+const sector = (start, end) => `M ${point(start, rIn)} L ${point(start, rOut)} A ${rOut} ${rOut} 0 0 ${sweepFlag} ${point(end, rOut)} L ${point(end, rIn)} A ${rIn} ${rIn} 0 0 ${1 - sweepFlag} ${point(start, rIn)} Z`;
+surface(sector(a, b), i);
 const far = fadePast && i >= cutIdx;
+if (c.relief && !far) {
+bevel((u, v) => sector(a + (b - a) * u, a + (b - a) * v), !up);
+const r = rOut - inset;
+rails.push(`M ${point(a, r)} A ${r} ${r} 0 0 ${sweepFlag} ${point(b, r)}`);
+}
 n.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: c.line, 'stroke-width': 1, opacity: far ? 0.38 : 1, 'stroke-dasharray': far ? '3 2.5' : null } });
 if (!far) stepLight(x1, y1, x2, y2, i);
 if (continues !== 'none' && i === cutIdx) {
@@ -801,7 +1243,7 @@ n.push({ tag: 'circle', attrs: { cx, cy, r: rIn, fill: c.fill, stroke: c.line, '
 const aEnd = ((0.5 * sweep) - 90) * Math.PI / 180;
 arrow(cx + Math.cos(-Math.PI / 2) * rOut * 0.66, cy + Math.sin(-Math.PI / 2) * rOut * 0.66,
 cx + Math.cos(aEnd) * rOut * 0.66, cy + Math.sin(aEnd) * rOut * 0.66, travelLabel);
-return n;
+return finish();
 }
 if (variant === 'l_shaped' || variant === 'winder') {
 const armW = Math.min(Math.min(c.W, c.H) * 0.45, c.W / 2.2, c.H / 2.2);
@@ -813,16 +1255,27 @@ const second = straight - first;
 flight(c.X, c.Y, legA, armW, first, 'ew', 0, !up);
 flight(c.X + c.W - armW, c.Y + armW, armW, legB, second, 'ns', first + winders, !up);
 const kx = c.X + c.W - armW, ky = c.Y;
+if (c.relief && visible(first)) {
+const turn = winders && fadePast ? Math.min(1, (cutIdx - first) / winders) : 1;
+const span = armW - inset;
+const top = turn >= 0.5 ? span : span * Math.tan(turn * Math.PI / 2);
+const side = turn > 0.5 ? span * (1 - Math.tan((1 - turn) * Math.PI / 2)) : 0;
+rails.push(`M ${kx} ${ky + inset} h ${top} v ${side}`);
+}
 if (winders) {
 const perimeter = t => {
 const a = t * Math.PI / 2;
 return t <= .5 ? [kx + Math.tan(a)*armW, ky]
 : [kx + armW, ky + armW - armW/Math.tan(a)];
 };
+const wedge = (start, end) => {
+const a = perimeter(start), b = perimeter(end);
+const corner = start < .5 && end > .5 ? `L ${kx+armW} ${ky}` : '';
+return `M ${kx} ${ky+armW} L ${a[0]} ${a[1]} ${corner} L ${b[0]} ${b[1]} Z`;
+};
 for (let i=0; i<winders; i++) {
-const a=perimeter(i/winders), b=perimeter((i+1)/winders);
-const corner = i/winders < .5 && (i+1)/winders > .5 ? `L ${kx+armW} ${ky}` : '';
-surface(`M ${kx} ${ky+armW} L ${a[0]} ${a[1]} ${corner} L ${b[0]} ${b[1]} Z`, first+i);
+surface(wedge(i / winders, (i + 1) / winders), first + i);
+if (c.relief && visible(first + i)) bevel((a, b) => wedge((i + a) / winders, (i + b) / winders), false);
 }
 for (let i = 1; i < winders; i++) {
 const a = (i / winders) * (Math.PI / 2);
@@ -841,7 +1294,7 @@ const head = up ? [midB, c.Y + c.H - 6] : [c.X + 6, midA];
 if (indicatorsOn) n.push({ tag: 'line', attrs: { x1: tail[0], y1: tail[1], x2: midB, y2: midA, stroke: c.line, 'stroke-width': 1.6 } });
 arrow(midB, midA, head[0], head[1], null);
 label(tail[0] + (up ? 7 : 0), tail[1] + (up ? 0 : -7), travelLabel);
-return n;
+return finish();
 }
 if (variant === 'u_switchback') {
 const ew = (c.p.axis || 'ns') === 'ew';
@@ -893,7 +1346,7 @@ const backFrom = bothWays ? (up ? runY + run - 6 : runY + 6) : (up ? runY + 6 : 
 const backTo = bothWays ? (up ? runY + 6 : runY + run - 6) : (up ? runY + run - 6 : runY + 6);
 arrow(backX, backFrom, backX, backTo, bothWays ? downWord : null);
 }
-return n;
+return finish();
 }
 const axis = c.p.axis || (c.H >= c.W ? 'ns' : 'ew');
 flight(c.X, c.Y, c.W, c.H, steps, axis, 0, up);
@@ -904,7 +1357,7 @@ travelArrow(x, up ? c.Y + c.H * 0.85 : c.Y + c.H * 0.15, x, up ? c.Y + c.H * 0.1
 const y = c.Y + c.H / 2;
 travelArrow(up ? c.X + c.W * 0.85 : c.X + c.W * 0.15, y, up ? c.X + c.W * 0.15 : c.X + c.W * 0.85, y);
 }
-return n;
+return finish();
 },
 lift(c) {
 const variant = c.p.variant || 'traction';
@@ -935,11 +1388,44 @@ n.push({ tag: 'line', attrs: { x1: c.X + inset, y1: c.Y + inset, x2: c.X + c.W -
 n.push({ tag: 'line', attrs: { x1: c.X + c.W - inset, y1: c.Y + inset, x2: c.X + inset, y2: c.Y + c.H - inset, stroke: c.line, 'stroke-width': 0.8 } });
 return n;
 }
+if (c.relief) {
+n.push(mk('rect', { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2,
+height: c.H - inset * 2, fill: 'url(#fpsChrome)', opacity: 0.56 }));
+const x = c.X + c.W - inset / 2, u = inset / 4;
+n.push(mk('path', { d: `M${x - u} ${cy - u}l${u} ${-u}l${u} ${u}M${x - u} ${cy + u}l${u} ${u}l${u} ${-u}`,
+fill: 'none', stroke: c.t?.roomLabel || c.line, 'stroke-width': u * 0.65 }));
+}
 n.push({ tag: 'line', attrs: { x1: cx, y1: c.Y + inset, x2: cx, y2: c.Y + c.H - inset, stroke: c.line, 'stroke-width': 1.1 } });
 return n;
 },
 car(c) {
 const variant = c.p.variant || 'sedan';
+if (hasFinish(c)) {
+const suv = variant === 'suv', truck = variant === 'pickup';
+const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * (suv ? 0.16 : 0.25) }))];
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 200})`;
+const paint = (d, fill, extra) => n.push(mk('path', { transform, d, fill, ...extra }));
+const windshield = 'M10 53Q50 39 90 53L79 79Q50 71 21 79Z';
+const rear = suv ? 'M19 148Q50 153 81 148L89 175Q50 182 11 175Z'
+: 'M21 129Q50 135 79 129L89 154Q50 165 11 154Z';
+const glass = windshield + (truck ? '' : rear);
+paint(glass, '#203743');
+paint(glass, 'url(#fpsLens)');
+paint('M28 49L42 47L26 77L21 79L19 72ZM48 47L52 47L37 76H33Z', '#f2fcff', { opacity: 0.32 });
+const end = truck ? 101 : suv ? 148 : 129;
+paint(`M8 64L16 80V${end}L8 ${end + 10}ZM92 64L84 80V${end}L92 ${end + 10}Z`, '#263746');
+paint(`M21 79Q50 71 79 79V${end}Q50 ${end + 7} 21 ${end}Z`, 'url(#fpsFold)');
+paint('M14 43L22 14Q50 7 78 14L86 43Q50 33 14 43Z', 'url(#fpsSurface)', { stroke: c.line, opacity: 0.6 });
+if (truck) {
+paint('M9 113H91V187H9Z', '#283640');
+paint('M20 119V181M32 119V181M44 119V181M56 119V181M68 119V181M80 119V181', 'none',
+{ stroke: '#90a0a4', 'stroke-width': 4, opacity: 0.55 });
+}
+paint('M6 21Q9 5 31 4L26 12ZM94 21Q91 5 69 4L74 12Z', '#fff7ca', { stroke: c.line });
+paint('M8 181L31 190V196Q11 195 8 181ZM92 181L69 190V196Q89 195 92 181Z', '#b23737');
+paint('M0 31H4V53H0ZM96 31H100V53H96ZM0 147H4V169H0ZM96 147H100V169H96Z', '#1d2530');
+return n;
+}
 const n = [];
 n.push({ tag: 'rect', attrs: frame(c, { rx: variant === 'suv' ? Math.min(c.W, c.H) * 0.12 : Math.min(c.W, c.H) * 0.22 }) });
 const inset = c.W * 0.16;
@@ -1062,20 +1548,6 @@ if (garden) return garden;
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
 const variant = c.p.variant || 'deciduous';
 const n = [];
-if (variant === 'pine') {
-n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.72, fill: c.fill, stroke: c.line, 'stroke-width': 1, opacity: 0.35 } });
-for (let i = 0; i < 18; i++) {
-const a = i * 20 + (i % 2) * 4;
-const len = r * (0.68 + (i % 4) * 0.08);
-n.push({ tag: 'path', attrs: {
-d: `M ${cx} ${cy} C ${cx - r * 0.07} ${cy - len * 0.3} ${cx - r * 0.06} ${cy - len * 0.72} ${cx} ${cy - len} C ${cx + r * 0.06} ${cy - len * 0.72} ${cx + r * 0.07} ${cy - len * 0.3} ${cx} ${cy} Z`,
-fill: c.fill, stroke: c.line, 'stroke-width': 0.75, opacity: i % 2 ? 0.68 : 0.9,
-transform: `rotate(${a} ${cx} ${cy})`, 'stroke-linejoin': 'round',
-} });
-}
-n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.12, fill: c.line, opacity: 0.55 } });
-return n;
-}
 if (variant === 'palm') {
 const fronds = Math.max(6, Math.round(num(c.p.fronds, 8)));
 for (let i = 0; i < fronds; i++) {
@@ -1091,55 +1563,39 @@ n.push({ tag: 'line', attrs: { x1: cx, y1: cy, x2: cx, y2: cy - len * 0.9, strok
 n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.17, fill: c.line, opacity: 0.55 } });
 return n;
 }
-const radii = variant === 'flowering'
-? [0.86, 0.98, 0.9, 1, 0.88, 0.95, 0.84, 1, 0.9, 0.97, 0.87, 0.94]
-: [0.9, 1, 0.86, 0.96, 0.89, 1, 0.85, 0.98, 0.91, 0.96, 0.87, 1];
-const pts = radii.map((rr, i) => {
-const a = (i / radii.length) * Math.PI * 2 - Math.PI / 2;
-return [cx + Math.cos(a) * r * rr, cy + Math.sin(a) * r * rr];
-});
-let d = `M ${(pts[pts.length - 1][0] + pts[0][0]) / 2} ${(pts[pts.length - 1][1] + pts[0][1]) / 2}`;
-for (let i = 0; i < pts.length; i++) {
-const p = pts[i], q = pts[(i + 1) % pts.length];
-d += ` Q ${p[0]} ${p[1]} ${(p[0] + q[0]) / 2} ${(p[1] + q[1]) / 2}`;
-}
-d += ' Z';
-n.push({ tag: 'path', attrs: { d, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-for (const [ox, oy, sx, sy] of [[-0.28, -0.18, 0.36, 0.3], [0.27, -0.12, 0.3, 0.28], [-0.05, 0.27, 0.4, 0.26]]) {
-const x = cx + r * ox, y = cy + r * oy, rx = r * sx, ry = r * sy;
-n.push({ tag: 'path', attrs: { d: `M ${x - rx} ${y} C ${x - rx * 0.84} ${y - ry * 0.86} ${x - rx * 0.15} ${y - ry * 1.12} ${x + rx * 0.24} ${y - ry * 0.9} C ${x + rx * 0.92} ${y - ry * 0.62} ${x + rx} ${y + ry * 0.28} ${x + rx * 0.55} ${y + ry * 0.72} C ${x + rx * 0.05} ${y + ry * 1.08} ${x - rx * 0.77} ${y + ry * 0.72} ${x - rx} ${y} Z`, fill: 'none', stroke: c.line, 'stroke-width': 0.75, opacity: 0.32 } });
-}
-for (let i = 0; i < 6; i++) {
-const a = (i * 60 + 20) * Math.PI / 180;
-const x = cx + Math.cos(a) * r * 0.42, y = cy + Math.sin(a) * r * 0.42;
-n.push({ tag: 'path', attrs: { d: `M ${cx} ${cy} Q ${(cx + x) / 2 + Math.sin(a) * r * 0.08} ${(cy + y) / 2 - Math.cos(a) * r * 0.08} ${x} ${y}`, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.38, 'stroke-linecap': 'round' } });
-}
-if (variant === 'flowering') {
-for (let i = 0; i < 7; i++) {
-const a = (i * 137.5) * Math.PI / 180, rr = r * (0.25 + (i % 3) * 0.18);
-blossom(n, cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, r * 0.1, blossomColour(c));
-}
-}
-n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.16, fill: c.line, opacity: 0.45 } });
-return n;
+return canopy(c, variant);
 },
 rug(c) {
+const u = Math.min(c.W, c.H), inset = Math.min(4, u * 0.1);
+if (hasFinish(c)) {
+const border = (f, width, stroke, extra) => mk('rect', { x: c.X + f * u, y: c.Y + f * u,
+width: c.W - 2 * f * u, height: c.H - 2 * f * u, fill: 'none', stroke, 'stroke-width': width * u, ...extra });
+return [mk('rect', frame(c, { opacity: 0.85 })), border(0.068, 0.092, c.line, { opacity: 0.46 }),
+border(0.068, 0.055, '#fff4d3', { 'stroke-dasharray': `${u * 0.024} ${u * 0.042}`, opacity: 0.65 }),
+border(0.14, 0.013, c.line, { opacity: 0.67 })];
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 3, 'stroke-dasharray': '6 3', opacity: 0.75 }) },
-{ tag: 'rect', attrs: { x: c.X + 4, y: c.Y + 4, width: c.W - 8, height: c.H - 8, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.6 } },
+{ tag: 'rect', attrs: { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2, height: c.H - inset * 2, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.6 } },
 ];
 },
 washer(c) {
-const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-return [
-{ tag: 'rect', attrs: frame(c, { rx: 2 }) },
-{ tag: 'circle', attrs: { cx, cy, r: Math.min(c.W, c.H) * 0.31, fill: 'none', stroke: c.line, 'stroke-width': 1.3 } },
-{ tag: 'circle', attrs: { cx, cy, r: Math.min(c.W, c.H) * 0.17, fill: c.line, opacity: 0.18 } },
-];
+const shell = mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.09 }));
+return [shell, ...washerFace({ ...c, glyph: c.line, cx: c.X + c.W / 2, cy: c.Y + c.H / 2 }, c.W, c.H, false)];
 },
 piano(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
-const keys = Math.max(3, Math.round(num(c.p.keys, 14)));
+const keys = Math.min(88, Math.max(3, Math.round(num(c.p.keys, 14))));
+if (hasFinish(c)) {
+n.push(furniturePanel(c, 0.04, 0.08, 0.92, 0.42, 'url(#fpsFold)'),
+furniturePanel(c, 0, 0.62, 1, 0.38, '#fff8e6', { rx: 0 }));
+let blacks = '';
+for (let i = 1; i < keys; i++) if (i % 7 !== 3 && i % 7 !== 0) {
+const w = c.W / keys;
+blacks += `M${c.X + w * (i - 0.32)} ${c.Y + c.H * 0.62}h${w * 0.64}v${c.H * 0.23}h${-w * 0.64}Z`;
+}
+n.push(mk('path', { d: blacks, fill: '#192029' }));
+}
 for (let i = 1; i < keys; i++) {
 const x = c.X + (c.W * i) / keys;
 n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + c.H * 0.62, x2: x, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8 } });
@@ -1147,26 +1603,35 @@ n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + c.H * 0.62, x2: x, y2: c.Y + c.H
 return n;
 },
 water(c) {
-const wall = c.P.S(num(c.p.wall, 0.33));
-const variant = c.p.variant || 'rect';
-if (variant === 'cylindrical') {
-const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
-return [
-{ tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } },
-{ tag: 'circle', attrs: { cx, cy, r: Math.max(1, r - wall), fill: '#1d4e78', opacity: 0.75, stroke: c.t.levelOk, 'stroke-width': 2 } },
-{ tag: 'circle', attrs: { cx, cy, r: r * 0.3, fill: 'none', stroke: c.fill, 'stroke-width': 1.6, opacity: 0.9 } },
-];
+const r = Math.min(c.W, c.H) / 2;
+const wall = Math.max(0, Math.min(r, c.P.S(num(c.p.wall, 0.33))));
+const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const round = c.p.variant === 'cylindrical', buried = c.p.variant === 'sump';
+const dash = buried ? { 'stroke-dasharray': '5 3' } : {};
+const outline = round
+? mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 })
+: mk('rect', frame(c, dash));
+const water = { fill: '#1d4e78', opacity: buried ? 0.55 : 0.75,
+stroke: c.t.levelOk, 'stroke-width': buried ? 1.6 : 2, ...dash };
+const well = round
+? mk('circle', { cx, cy, r: r - wall, ...water })
+: mk('rect', { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, ...water });
+const n = [outline, well];
+if (hasFinish(c)) {
+n.push(mk(well.tag, { ...well.attrs, fill: 'url(#fpsBowl)', stroke: 'none' }));
+if (round) {
+n.push(mk('circle', { cx, cy, r: r * 0.3, fill: 'url(#fpsChrome)' }),
+mk('circle', { cx, cy, r: r * 0.22, fill: c.fill, stroke: c.line, 'stroke-width': 1 }),
+mk('path', { d: 'M-72 -12 A73 73 0 0 1 -18 -71 M72 12 A73 73 0 0 1 18 71 M-12 0H12',
+transform: `translate(${cx} ${cy}) scale(${r / 100})`, fill: 'none', stroke: '#d9faff',
+'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.72 }));
+} else {
+n.push(waterRipples(well.attrs));
+if (buried) n.push(plantPath(c, 'M23 12V53M30 12V53M23 23H30M23 34H30M23 45H30', '#cedfe5', 2));
 }
-if (variant === 'sump') {
-return [
-{ tag: 'rect', attrs: Object.assign(frame(c), { 'stroke-dasharray': '5 3' }) },
-{ tag: 'rect', attrs: { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, fill: '#1d4e78', opacity: 0.55, stroke: c.t.levelOk, 'stroke-width': 1.6, 'stroke-dasharray': '5 3' } },
-];
 }
-return [
-{ tag: 'rect', attrs: frame(c) },
-{ tag: 'rect', attrs: { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, fill: '#1d4e78', opacity: 0.75, stroke: c.t.levelOk, 'stroke-width': 2 } },
-];
+if (round) n.push(mk('circle', { cx, cy, r: r * 0.3, fill: 'none', stroke: c.fill, 'stroke-width': 1.6, opacity: 0.9 }));
+return n;
 },
 solar(c) {
 const cols = Math.max(1, num(c.p.cols, num(c.p.grid && c.p.grid[0], 1)));
@@ -1178,6 +1643,19 @@ const n = [];
 for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
 const x = c.X + i * (pw + gap), y = c.Y + j * (ph + gap);
 n.push({ tag: 'rect', attrs: { x, y, width: pw, height: ph, fill: c.p.color || '#16202f', stroke: '#3c4f6b', 'stroke-width': 1.1 } });
+if (hasFinish(c)) {
+const along = Math.max(pw, ph), across = Math.min(pw, ph);
+const strings = Math.min(24, Math.round(cells * along / Math.max(1, across)));
+const nx = pw > ph ? strings : cells, ny = pw > ph ? cells : strings;
+let grid = '';
+for (let k = 1; k < nx; k++) grid += `M${x + pw * k / nx} ${y}v${ph}`;
+for (let k = 1; k < ny; k++) grid += `M${x} ${y + ph * k / ny}h${pw}`;
+n.push(mk('rect', { x, y, width: pw, height: ph, fill: 'url(#fpsSurface)', stroke: '#abc4d7', 'stroke-width': 0.8 }),
+mk('path', { d: grid, fill: 'none', stroke: '#97b4d7', 'stroke-width': 0.65, opacity: 0.74 }),
+mk('path', { d: 'M0 68L46 0H70L0 99ZM12 100L80 0H85L17 100Z',
+transform: `translate(${x} ${y}) scale(${pw / 100} ${ph / 100})`, fill: '#afdfff', opacity: 0.14 }));
+continue;
+}
 const vertical = ph >= pw;
 for (let k = 1; k < cells; k++) {
 n.push(vertical
@@ -1198,6 +1676,11 @@ const look = c.p.variant || 'plain';
 const ink = { fill: 'none', stroke: c.line, 'stroke-width': 1, opacity: 0.55 };
 const nodes = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.fill, opacity: 0.22, stroke: c.line, 'stroke-width': 1.4 } }];
 if (look === 'plain') return nodes;
+if (hasFinish(c)) {
+nodes.push(mk('rect', { ...frame(c), fill: 'url(#fpsLens)', opacity: 0.6 }),
+mk('path', { d: `M${c.X + c.W * 0.08} ${c.Y + c.H}l${c.W * 0.48} ${-c.H}h${c.W * 0.16}l${-c.W * 0.48} ${c.H}Z`,
+fill: '#ffffff', opacity: 0.34 }));
+}
 const pitch = Math.max(5, c.P.S(num(c.p.pitch, 1)));
 const pad = Math.min(c.W, c.H) * 0.07;
 const x0 = c.X + pad, y0 = c.Y + pad;
@@ -1273,38 +1756,74 @@ path(`M ${cx} ${cy - r} Q ${cx + q} ${cy - q} ${cx + r} ${cy}`
 return nodes;
 },
 pergola(c) {
-const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: 'none', stroke: c.line, 'stroke-width': 1.2, 'stroke-dasharray': '5 3' } }];
-const pitch = c.P.S(num(c.p.pitch, 1));
-for (let x = c.X + pitch; x < c.X + c.W; x += pitch) {
-n.push({ tag: 'line', attrs: { x1: x, y1: c.Y, x2: x, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.65 } });
-}
-if (c.p.cross) {
-for (let y = c.Y + pitch; y < c.Y + c.H; y += pitch) {
-n.push({ tag: 'line', attrs: { x1: c.X, y1: y, x2: c.X + c.W, y2: y, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
-}
-}
+const pitch = Math.max(c.W / 160, c.H / 160, c.P.S(num(c.p.pitch, 1)), 0.01);
+const n = [mk('rect', frame(c, { fill: 'none', 'stroke-dasharray': '5 3', opacity: 0.48 }))];
+const width = Math.min(pitch * 0.26, c.P.S(0.21));
+const beams = (d, w) => {
+if (!d) return;
+const slats = (stroke, weight, opacity, offset = 0) => mk('path', { d, stroke, fill: 'none',
+opacity, 'stroke-width': weight, transform: `translate(${offset} ${offset})` });
+if (c.relief) n.push(slats('#231c16', w * 1.12, 0.25, w * 0.56),
+slats(c.line, w, 1), slats(c.fill, w * 0.72, 1), slats('#fff5ce', w * 0.16, 0.52, -w * 0.29));
+else n.push(slats(c.line, 0.9, 0.68));
+};
+let columns = '', rows = '';
+for (let x = pitch; x < c.W; x += pitch) columns += `M${c.X + x} ${c.Y}v${c.H}`;
+if (c.p.cross) for (let y = pitch; y < c.H; y += pitch) rows += `M${c.X} ${c.Y + y}h${c.W}`;
+if (c.relief) beams(`M${c.X} ${c.Y + c.H * 0.09}h${c.W}M${c.X} ${c.Y + c.H * 0.91}h${c.W}`, width * 1.7);
+beams(columns, width);
+beams(rows, width * 0.8);
 return n;
 },
 pooja(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
+if (hasFinish(c)) {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+n.push(furniturePanel(c, 0.07, 0.08, 0.86, 0.77, 'url(#fpsFold)'),
+mk('path', { transform, d: 'M27 63V36Q28 24 50 13Q72 24 73 36V63Z', fill: '#853b27', stroke: '#dfaa54', 'stroke-width': 4 }),
+mk('path', { transform, d: 'M50 28Q31 45 50 55Q69 45 50 28ZM13 70H35Q24 88 13 70ZM65 70H87Q76 88 65 70Z', fill: '#ffcb55' }),
+mk('path', { transform, d: 'M24 54Q13 68 24 69Q35 68 24 54ZM76 54Q65 68 76 69Q87 68 76 54Z', fill: '#f47a28' }));
+return n;
+}
 const cx = c.X + c.W / 2;
 n.push({ tag: 'path', attrs: { d: `M ${cx} ${c.Y + c.H * 0.18} L ${c.X + c.W * 0.78} ${c.Y + c.H * 0.5} L ${c.X + c.W * 0.22} ${c.Y + c.H * 0.5} Z`, fill: c.line, opacity: 0.3 } });
 return n;
 },
 oven(c) {
-const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-for (const [fx, fy] of [[.3,.3],[.7,.3],[.3,.7],[.7,.7]]) n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: Math.min(c.W,c.H) * .14, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+const u = Math.min(c.W, c.H), metal = hasFinish(c) ? chromeFinish : c.line;
+const n = [mk('rect', frame(c, { rx: u * 0.07 }))];
+kitchenGlass(n, c, 0.08, 0.29, 0.84, 0.63);
+n.push(furniturePanel(c, 0.35, 0.09, 0.3, 0.11, hasFinish(c) ? '#213440' : c.line),
+furniturePanel(c, 0.15, 0.33, 0.7, 0.073, metal));
+for (const f of [0.18, 0.82]) n.push(mk('circle', { cx: c.X + c.W * f, cy: c.Y + c.H * 0.15,
+r: u * 0.073, fill: metal, stroke: c.line, 'stroke-width': u * 0.018 }));
+if (hasFinish(c)) {
+for (const f of [0.64, 0.77]) n.push(furniturePanel(c, 0.18, f, 0.64, 0.023, '#c4d4d9', { stroke: 'none', opacity: 0.65 }));
+}
 return n;
 },
 microwave(c) {
-return [
-{ tag: 'rect', attrs: frame(c, { rx: 2 }) },
-{ tag: 'rect', attrs: { x: c.X + c.W * .08, y: c.Y + c.H * .12, width: c.W * .66, height: c.H * .76, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
-{ tag: 'circle', attrs: { cx: c.X + c.W * .86, cy: c.Y + c.H * .32, r: Math.min(c.W,c.H) * .06, fill: c.line } },
-{ tag: 'line', attrs: { x1: c.X + c.W * .82, y1: c.Y + c.H * .58, x2: c.X + c.W * .9, y2: c.Y + c.H * .58, stroke: c.line, 'stroke-width': 1.4 } },
-];
+const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.09 }))];
+kitchenGlass(n, c, 0.055, 0.105, 0.66, 0.79);
+n.push(furniturePanel(c, 0.635, 0.2, 0.046, 0.6, detailed ? chromeFinish : c.line),
+furniturePanel(c, 0.77, 0.13, 0.17, 0.16, detailed ? '#213440' : c.line),
+mk('circle', { cx: c.X + c.W * 0.855, cy: c.Y + c.H * 0.73, r: u * 0.084,
+fill: detailed ? chromeFinish : c.line, stroke: c.line, 'stroke-width': u * 0.02 }));
+if (detailed) for (const fx of [0.8, 0.9]) for (const fy of [0.4, 0.515]) {
+n.push(dot(c, c.X + c.W * fx, c.Y + c.H * fy, u * 0.034, c.line));
+}
+return n;
 },
 changing_table(c) {
+if (hasFinish(c)) {
+const u = Math.min(c.W, c.H);
+return [mk('rect', frame(c, { rx: u * 0.08 })),
+furniturePanel(c, 0.08, 0.09, 0.84, 0.82, 'url(#fpsCushion)', { rx: u * 0.18 }),
+...[0.09, 0.74].map(y => furniturePanel(c, 0.15, y, 0.7, 0.17, 'url(#fpsFold)', { rx: u * 0.08 })),
+furniturePanel(c, 0.54, 0.16, 0.07, 0.68, c.line, { opacity: 0.75 }),
+furniturePanel(c, 0.51, 0.42, 0.13, 0.16, chromeFinish)];
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 2 }) },
 { tag: 'rect', attrs: { x: c.X + c.W * .1, y: c.Y + c.H * .1, width: c.W * .8, height: c.H * .8, rx: Math.min(c.W,c.H) * .24, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
@@ -1312,6 +1831,15 @@ return [
 ];
 },
 dressing_table(c) {
+if (hasFinish(c)) {
+const mirror = { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.3, rx: c.W * 0.3, ry: c.H * 0.24 };
+const n = [mk('rect', frame(c, { rx: 2 })),
+mk('ellipse', { ...mirror, fill: '#aecddc', stroke: c.line, 'stroke-width': 1.3 }),
+mk('ellipse', { ...mirror, fill: 'url(#fpsLens)' })];
+for (const x of [0.07, 0.63]) n.push(furniturePanel(c, x, 0.62, 0.3, 0.29, 'url(#fpsFold)'),
+dot(c, c.X + c.W * (x + 0.15), c.Y + c.H * 0.77, Math.min(c.W, c.H) * 0.055, chromeFinish));
+return n;
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 2 }) },
 { tag: 'ellipse', attrs: { cx: c.X + c.W * .5, cy: c.Y + c.H * .25, rx: c.W * .25, ry: c.H * .18, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } },
@@ -1328,15 +1856,27 @@ return [
 ];
 },
 bar_counter(c) {
-const n=[{tag:'rect',attrs:frame(c,{rx:2})}];
-const seats=Math.max(0,Math.round(num(c.p.seats,Math.max(2,Math.round(c.W/Math.max(12,c.H))))));
-for(let i=0;i<seats;i++)n.push({tag:'circle',attrs:{cx:c.X+c.W*(i+.5)/seats,cy:c.Y+c.H+c.P.S(.55),r:c.P.S(.42),fill:'none',stroke:c.line,'stroke-width':1}});
-n.push({tag:'line',attrs:{x1:c.X+c.W*.08,y1:c.Y+c.H*.25,x2:c.X+c.W*.92,y2:c.Y+c.H*.25,stroke:c.line,'stroke-width':.9,opacity:.55}});
+const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.09 }))];
+const seats = Math.max(0, Math.min(32, Math.round(num(c.p.seats, Math.max(2, c.W / Math.max(12, c.H))))));
+n.push(furniturePanel(c, 0.035, 0.1, 0.93, 0.15, detailed ? 'url(#fpsFold)' : 'none', { opacity: 0.7 }));
+for (let i = 0; i < seats; i++) {
+const r = Math.min(c.P.S(0.42), c.W * 0.43 / seats, u * 0.55);
+const cx = c.X + c.W * (i + 0.5) / seats, cy = c.Y + c.H + r * 1.31;
+n.push(mk('circle', { cx, cy, r, fill: detailed ? c.fill : 'none', stroke: c.line, 'stroke-width': Math.min(1, r * 0.15) }));
+if (detailed) n.push(mk('circle', { cx, cy, r: r * 0.9, fill: 'url(#fpsCushion)', stroke: c.line, 'stroke-width': r * 0.055 }));
+}
 return n;
 },
 kitchen_trolley(c) {
-const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }, { tag: 'rect', attrs: { x: c.X + c.W * .12, y: c.Y + c.H * .16, width: c.W * .76, height: c.H * .68, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': .9 } }];
-for (const [fx,fy] of [[.08,.12],[.92,.12],[.08,.88],[.92,.88]]) n.push({ tag: 'circle', attrs: { cx: c.X+c.W*fx, cy:c.Y+c.H*fy, r:Math.min(c.W,c.H)*.07, fill:c.line, opacity:.6 } });
+const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.11 })),
+furniturePanel(c, 0.15, 0.1, 0.7, 0.8, detailed ? 'url(#fpsBowl)' : 'none')];
+for (const fx of [0.075, 0.925]) {
+n.push(furniturePanel(c, fx - 0.026, 0.14, 0.052, 0.72, detailed ? chromeFinish : c.line));
+for (const fy of [0.14, 0.86]) n.push(mk('circle', { cx: c.X + c.W * fx, cy: c.Y + c.H * fy,
+r: u * 0.06, fill: detailed ? chromeFinish : c.line, stroke: c.line, 'stroke-width': u * 0.018 }));
+}
 return n;
 },
 workbench(c) {
@@ -1348,10 +1888,30 @@ return [
 ];
 },
 wine_rack(c) {
-const n=[{tag:'rect',attrs:frame(c,{rx:1})}];
-const rows=Math.max(1,Math.min(8,Math.round(num(c.p.shelves,3))));
-const cols=Math.max(2,Math.min(14,Math.round((c.W/Math.max(1,c.H))*rows)));
-for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)n.push({tag:'circle',attrs:{cx:c.X+c.W*(j+.5)/cols,cy:c.Y+c.H*(i+.5)/rows,r:Math.min(c.W/cols,c.H/rows)*.32,fill:'none',stroke:c.line,'stroke-width':.9}});
+const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.04 }))];
+const rows = Math.max(1, Math.min(8, Math.round(num(c.p.shelves, 3))));
+const cols = Math.max(2, Math.min(14, Math.round(c.W / Math.max(1, c.H) * rows)));
+const w = c.W / cols, h = c.H / rows, r = Math.min(w, h) * 0.36;
+const detailed = hasFinish(c);
+let red = '', corks = '', shelves = '';
+for (let i = 0; i < rows; i++) {
+const y = c.Y + h * (i + 0.5);
+n.push(mk('path', { d: `M${c.X + w / 2} ${y}h${c.W - w / 2}`,
+stroke: detailed ? '#294539' : c.line, 'stroke-linecap': 'round',
+'stroke-dasharray': `${r * 0.02} ${w - r * 0.02}`, 'stroke-width': 2 * r }));
+if (!detailed) continue;
+if (i) shelves += `M${c.X} ${c.Y + h * i}h${c.W}`;
+for (let j = 0; j < cols; j++) {
+const bottle = `M${c.X + w * (j + 0.5)} ${y}h${r * 0.02}`;
+if ((i + j) % 3 === 0) red += bottle;
+corks += bottle;
+}
+}
+if (detailed) {
+if (shelves) n.push(mk('path', { d: shelves, stroke: c.line, opacity: 0.65, 'stroke-width': r * 0.23 }));
+n.push(mk('path', { d: red, stroke: '#632f40', 'stroke-width': 2 * r, 'stroke-linecap': 'round' }),
+mk('path', { d: corks, stroke: '#dbbc8b', 'stroke-width': r * 0.78, 'stroke-linecap': 'round' }));
+}
 return n;
 },
 filing_cabinet(c) {
@@ -1362,49 +1922,85 @@ for(let i=0;i<d;i++)n.push({tag:'line',attrs:{x1:c.X+c.W*.42,y1:c.Y+c.H*(i+.5)/d
 return n;
 },
 generator_set(c) {
-return [
-{ tag:'rect', attrs:frame(c,{rx:3}) },
-{ tag:'circle', attrs:{cx:c.X+c.W*.34,cy:c.Y+c.H*.5,r:Math.min(c.W,c.H)*.24,fill:'none',stroke:c.line,'stroke-width':1.2} },
-{ tag:'rect', attrs:{x:c.X+c.W*.64,y:c.Y+c.H*.22,width:c.W*.22,height:c.H*.56,rx:1,fill:'none',stroke:c.line,'stroke-width':1} },
-{ tag:'line', attrs:{x1:c.X+c.W*.1,y1:c.Y+c.H*.88,x2:c.X+c.W*.9,y2:c.Y+c.H*.88,stroke:c.line,'stroke-width':1.6} },
-];
+const cx = c.X + c.W * 0.34, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) * 0.24;
+const detail = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: 3 })),
+mk('circle', { cx, cy, r, fill: detail ? '#253443' : 'none', stroke: c.line, 'stroke-width': 1.2 }),
+mk('rect', { x: c.X + c.W * 0.64, y: c.Y + c.H * 0.22, width: c.W * 0.22, height: c.H * 0.56,
+rx: 1, fill: detail ? '#253443' : 'none', stroke: c.line, 'stroke-width': 1 }),
+plantPath(c, 'M10 88H90', c.line, 3)];
+if (detail) {
+for (let a = 0; a < 360; a += 72) n.push(mk('path', {
+d: 'M0 0Q-48 -36 -17 -85Q8 -98 40 -74Q6 -48 13 0Z', fill: 'url(#fpsChrome)',
+transform: `translate(${cx} ${cy}) rotate(${a}) scale(${r / 100})` }));
+n.push(mk('circle', { cx, cy, r: r * 0.24, fill: 'url(#fpsChrome)' }),
+plantPath(c, 'M67 30H83M67 40H83M67 50H83M67 60H83M67 70H83', '#a6b9c8', 3),
+plantPath(c, 'M10 12H90', c.line, 3));
+}
+return n;
 },
 ups_rack(c) {
-const n=[{tag:'rect',attrs:frame(c,{rx:2})}];
-const u=Math.max(1,Math.min(8,Math.round(num(c.p.shelves,3))));
-const pitch=.88/u;
-for(let i=0;i<u;i++){const y=c.Y+c.H*(.06+i*pitch);const bh=c.H*pitch*.72;n.push({tag:'rect',attrs:{x:c.X+c.W*.12,y,width:c.W*.76,height:bh,rx:1,fill:'none',stroke:c.line,'stroke-width':.9}});n.push({tag:'circle',attrs:{cx:c.X+c.W*.78,cy:y+bh/2,r:Math.min(c.W,c.H)*.035,fill:c.line}})}
+const n = [mk('rect', frame(c, { rx: 2 }))];
+const units = Math.max(1, Math.min(8, Math.round(num(c.p.shelves, 3))));
+const pitch = c.H * 0.88 / units, h = pitch * 0.72, detail = hasFinish(c);
+for (let i = 0; i < units; i++) {
+const y = c.Y + c.H * 0.06 + i * pitch;
+n.push(mk('rect', { x: c.X + c.W * 0.12, y, width: c.W * 0.76, height: h, rx: 1,
+fill: detail ? '#243342' : 'none', stroke: c.line, 'stroke-width': 0.9 }),
+mk('circle', { cx: c.X + c.W * 0.78, cy: y + h / 2, r: Math.min(c.W * 0.035, h * 0.26),
+fill: detail ? 'url(#fpsChrome)' : c.line }));
+if (detail) n.push(mk('path', { d: 'M19 25H38V75H19ZM44 25H48V75H44ZM52 25H56V75H52ZM60 25H64V75H60Z',
+transform: `translate(${c.X} ${y}) scale(${c.W / 100} ${h / 100})`, fill: '#93b5ca' }));
+}
 return n;
 },
 boiler_unit(c) {
-return [
-{ tag:'rect', attrs:frame(c,{rx:Math.min(c.W,c.H)*.18}) },
-{ tag:'ellipse', attrs:{cx:c.X+c.W/2,cy:c.Y+c.H*.28,rx:c.W*.36,ry:c.H*.18,fill:'none',stroke:c.line,'stroke-width':1.1} },
-{ tag:'circle', attrs:{cx:c.X+c.W/2,cy:c.Y+c.H*.67,r:Math.min(c.W,c.H)*.13,fill:'none',stroke:c.line,'stroke-width':1} },
-];
+const u = Math.min(c.W, c.H), detail = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.18 })),
+mk('ellipse', { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.28, rx: c.W * 0.36, ry: c.H * 0.18,
+fill: detail ? 'url(#fpsBowl)' : 'none', stroke: c.line, 'stroke-width': 1.1 }),
+mk('circle', { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.67, r: u * 0.13,
+fill: detail ? '#ebf3f8' : 'none', stroke: c.line, 'stroke-width': 1 })];
+if (detail) {
+n.push(plantPath(c, 'M24 30H32L38 21L46 35L54 21L62 35L68 26H76', '#b7653f', 5),
+plantPath(c, 'M22 80V90M78 80V90', c.line, 6),
+mk('path', { d: `M${c.X + c.W / 2} ${c.Y + c.H * 0.67}l${u * 0.065} ${-u * 0.065}`, stroke: '#833e2e', 'stroke-width': u * 0.045 }));
+}
+return n;
 },
 softener_unit(c) {
-return [
-{ tag:'ellipse', attrs:{cx:c.X+c.W*.3,cy:c.Y+c.H/2,rx:c.W*.28,ry:c.H*.48,fill:c.fill,stroke:c.line,'stroke-width':1.2} },
-{ tag:'ellipse', attrs:{cx:c.X+c.W*.72,cy:c.Y+c.H/2,rx:c.W*.24,ry:c.H*.4,fill:c.fill,stroke:c.line,'stroke-width':1.2} },
-{ tag:'line', attrs:{x1:c.X+c.W*.3,y1:c.Y+c.H*.12,x2:c.X+c.W*.72,y2:c.Y+c.H*.18,stroke:c.line,'stroke-width':1} },
-];
+const n = [];
+for (const [x, w, h] of [[0.3, 0.28, 0.48], [0.72, 0.24, 0.4]]) {
+const tank = { cx: c.X + c.W * x, cy: c.Y + c.H / 2, rx: c.W * w, ry: c.H * h };
+n.push(mk('ellipse', { ...tank, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
+if (hasFinish(c)) n.push(mk('ellipse', { ...tank, fill: 'url(#fpsLens)' }),
+mk('ellipse', { ...tank, rx: tank.rx * 0.58, ry: tank.ry * 0.58, fill: 'url(#fpsFold)', stroke: c.line, 'stroke-width': 1 }));
+}
+const pipe = 'M30 50V16H72V50';
+n.push(plantPath(c, pipe, c.line, 8));
+if (hasFinish(c)) n.push(plantPath(c, pipe, '#dbeaf4', 4), plantPath(c, 'M18 44H42V57H18Z', c.line, 1, '#243342'));
+return n;
 },
 sump(c) {
-const wall=Math.min(c.W,c.H)*.1;
-return [
-{tag:'rect',attrs:frame(c)},
-{tag:'rect',attrs:{x:c.X+wall,y:c.Y+wall,width:c.W-wall*2,height:c.H-wall*2,fill:c.t.coolTint,stroke:c.t.coolRim,'stroke-width':1}},
-{tag:'circle',attrs:{cx:c.X+c.W*.78,cy:c.Y+c.H*.28,r:Math.min(c.W,c.H)*.09,fill:'none',stroke:c.line,'stroke-width':1.2}},
-];
+const u = Math.min(c.W, c.H), wall = u * 0.1;
+const well = { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2 };
+const n = [mk('rect', frame(c)), mk('rect', { ...well, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1 })];
+if (hasFinish(c)) n.push(mk('rect', { ...well, fill: 'url(#fpsBowl)' }), waterRipples(well),
+plantPath(c, 'M78 28H94V66', c.line, 6), plantPath(c, 'M78 28H94V66', '#cddfe6', 3));
+n.push(mk('circle', { cx: c.X + c.W * 0.78, cy: c.Y + c.H * 0.28, r: u * 0.09,
+fill: hasFinish(c) ? 'url(#fpsChrome)' : 'none', stroke: c.line, 'stroke-width': 1.2 }));
+return n;
 },
 septic(c) {
-return [
-{tag:'rect',attrs:frame(c,{rx:Math.min(c.W,c.H)*.28})},
-{tag:'line',attrs:{x1:c.X+c.W/2,y1:c.Y,x2:c.X+c.W/2,y2:c.Y+c.H,stroke:c.line,'stroke-width':1}},
-{tag:'circle',attrs:{cx:c.X+c.W*.25,cy:c.Y+c.H/2,r:Math.min(c.W,c.H)*.1,fill:'none',stroke:c.line,'stroke-width':1}},
-{tag:'circle',attrs:{cx:c.X+c.W*.75,cy:c.Y+c.H/2,r:Math.min(c.W,c.H)*.1,fill:'none',stroke:c.line,'stroke-width':1}},
-];
+const u = Math.min(c.W, c.H), detail = hasFinish(c);
+const n = [mk('rect', frame(c, { rx: u * 0.28 })), plantPath(c, 'M50 0V100', c.line, 2)];
+if (detail) n.push(plantPath(c, 'M12 22H38M12 78H38M62 22H88M62 78H88', c.line, 3));
+for (const x of [0.25, 0.75]) {
+const cx = c.X + c.W * x, cy = c.Y + c.H / 2;
+n.push(mk('circle', { cx, cy, r: u * 0.1, fill: detail ? 'url(#fpsChrome)' : 'none', stroke: c.line, 'stroke-width': 1 }));
+if (detail) n.push(mk('circle', { cx, cy, r: u * 0.054, fill: c.line }));
+}
+return n;
 },
 appliance: (c) => [{ tag: 'rect', attrs: frame(c, { rx: 2 }) },
 { tag: 'circle', attrs: { cx: c.X + c.W * 0.5, cy: c.Y + c.H * 0.5, r: Math.min(c.W, c.H) * 0.2, fill: 'none', stroke: c.line, 'stroke-width': 1 } }],
@@ -1490,7 +2086,14 @@ return n;
 },
 bench(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-const slats = Math.max(2, Math.round(num(c.p.slats, 4)));
+const slats = Math.min(32, Math.max(2, Math.round(num(c.p.slats, 4))));
+if (hasFinish(c)) {
+for (let i = 0; i < slats; i++) n.push(furniturePanel(c, 0, i / slats, 1, 1 / slats,
+'url(#fpsFold)', { stroke: 'none' }));
+for (const x of [0.08, 0.92]) for (const y of [0.5 / slats, 1 - 0.5 / slats]) {
+n.push(dot(c, c.X + c.W * x, c.Y + c.H * y, Math.min(c.W * 0.02, c.H * 0.16 / slats), c.line));
+}
+}
 for (let i = 1; i < slats; i++) {
 const y = c.Y + (c.H * i) / slats;
 n.push({ tag: 'line', attrs: { x1: c.X, y1: y, x2: c.X + c.W, y2: y, stroke: c.line, 'stroke-width': 0.8 } });
@@ -1498,11 +2101,19 @@ n.push({ tag: 'line', attrs: { x1: c.X, y1: y, x2: c.X + c.W, y2: y, stroke: c.l
 return n;
 },
 mirror(c) {
+if (c.relief) return [
+mk('rect', frame(c, { fill: 'url(#fpsChrome)', rx: Math.min(c.W, c.H) * 0.22 })),
+mk('rect', { x: c.X + c.W * 0.035, y: c.Y + c.H * 0.12, width: c.W * 0.93, height: c.H * 0.76,
+fill: c.t.apertureGlass, opacity: 0.6 }),
+];
 return [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.t.apertureGlass, opacity: 0.28, stroke: c.line, 'stroke-width': 1.4 } }];
 },
 curtain(c) {
 const n = [];
-const waves = Math.max(3, Math.round(c.W / 8));
+const waves = Math.max(3, Math.min(96, Math.round(c.W / 8)));
+if (c.relief) {
+n.push(mk('rect', frame(c, { fill: 'url(#fpsFold)', rx: c.H * 0.2, opacity: 0.76 })));
+}
 let d = `M ${c.X} ${c.Y}`;
 for (let i = 0; i < waves; i++) {
 const x0 = c.X + (c.W * i) / waves, x1 = c.X + (c.W * (i + 1)) / waves;
@@ -1512,6 +2123,37 @@ n.push({ tag: 'path', attrs: { d, fill: 'none', stroke: c.line, 'stroke-width': 
 return n;
 },
 pool(c) {
+if (c.relief) {
+const variant = c.p.variant || c.p.shape || 'rectangular';
+const round = variant === 'oval' || variant === 'round', kidney = variant === 'kidney';
+const { X: x, Y: y, W: w, H: h } = c;
+const rim = Math.min(c.P.S(0.7), w * 0.065, h * 0.065);
+const edge = (inset, fill, stroke = 'none', width = 0) => {
+const attrs = { fill, stroke, 'stroke-width': width };
+if (kidney) return mk('path', { ...attrs, 'vector-effect': 'non-scaling-stroke',
+transform: `translate(${x + inset} ${y + inset}) scale(${(w - inset * 2) / 100} ${(h - inset * 2) / 100})`,
+d: 'M0 57C0 15 20 0 36 8C57 20 58 0 78 0C108 0 107 80 75 80C49 80 45 100 24 100C8 100 0 84 0 57Z' });
+if (round) return mk('ellipse', { ...attrs, cx: x + w / 2, cy: y + h / 2, rx: w / 2 - inset, ry: h / 2 - inset });
+return mk('rect', { ...attrs, x: x + inset, y: y + inset, width: w - 2 * inset, height: h - 2 * inset,
+rx: Math.max(0, num(c.p.radius, 6) - inset * 0.5) });
+};
+const transform = `translate(${x} ${y}) scale(${w / 100} ${h / 100})`;
+const n = [
+edge(0, c.fill, c.line, 1.2), edge(0, 'url(#fpsFold)'),
+edge(rim * 0.67, 'none', '#fffcf4', 1.2), edge(rim, c.t.coolTint, c.t.coolRim, 2),
+edge(rim, 'url(#fpsWater)'), edge(rim * 1.26, 'none', '#ffffff80', 0.85),
+mk('path', { transform, d: 'M18 35q4 -3 8 0t8 0t8 0M25 39q4 -3 8 0t8 0M57 54q5 -3 10 0t10 0M63 59q4 -3 8 0t8 0M32 70q4 -3 8 0t8 0',
+fill: 'none', stroke: '#edffff', 'stroke-linecap': 'round', 'stroke-width': 0.85, opacity: 0.67 }),
+];
+if (c.p.ladder !== false) {
+const s = Math.min(c.P.S(2), w * 0.13, h * 0.2);
+const rails = { d: 'M0 0V100M100 0V100M0 46H100M0 81H100', fill: 'none', 'stroke-linecap': 'round',
+transform: `translate(${x + w * (round ? 0.5 : 0.76) - s / 2} ${y + rim * 0.24}) scale(${s / 100})` };
+n.push(mk('path', { ...rails, stroke: '#254254', 'stroke-width': 14 }),
+mk('path', { ...rails, stroke: 'url(#fpsChrome)', 'stroke-width': 9 }));
+}
+return n;
+}
 const variant = c.p.variant || c.p.shape || 'rectangular';
 const round = variant === 'round' || variant === 'oval';
 const kidney = variant === 'kidney';
@@ -1549,17 +2191,37 @@ n.push({ tag: 'line', attrs: { x1: lx, y1: ly + 4, x2: lx + lw, y2: ly + 4, stro
 return n;
 },
 lawn(c) {
-const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 3, fill: c.t.levelOk, opacity: 0.16, stroke: c.t.levelOk, 'stroke-width': 1.2 } }];
-const step = 11;
-for (let x = c.X + 5; x < c.X + c.W - 3; x += step) {
-for (let y = c.Y + 6; y < c.Y + c.H - 3; y += step) {
-const j = ((x * 7 + y * 13) % 5) - 2;
-n.push({ tag: 'path', attrs: { d: `M ${x + j} ${y} l -1.6 -3.4 M ${x + j} ${y} l 0 -4.2 M ${x + j} ${y} l 1.6 -3.4`, stroke: c.t.levelOk, 'stroke-width': 0.9, fill: 'none', opacity: 0.55 } });
+const { X: x, Y: y, W: w, H: h } = c;
+const n = [mk('rect', frame(c, { rx: 3, fill: c.t.levelOk, opacity: c.relief ? 0.31 : 0.18, stroke: c.t.levelOk }))];
+if (!c.relief) return n;
+let stripes = '', tufts = '';
+const step = Math.max(12, Math.sqrt(w * h / 360), Math.max(w, h) / 160);
+for (let i = 0; i < 8; i += 2) stripes += `M${x + w * i / 8} ${y}h${w / 8}v${h}h${-w / 8}Z`;
+for (let i = 0; i < Math.floor(w / step); i++) for (let j = 0; j < Math.floor(h / step); j++) {
+const bx = Math.round((i + 0.25 + (i * 5 + j * 7) % 13 / 26) * step);
+const by = Math.round((j + 0.4 + (i * 7 + j * 3) % 11 / 22) * step);
+tufts += `M${bx} ${by}l-2 -3m2 3l1 -4m-1 4l2 -2`;
 }
-}
+n.push(mk('path', { d: stripes, fill: '#d3f187', opacity: 0.19 }),
+mk('path', { d: tufts, transform: `translate(${x} ${y})`, stroke: c.t.levelOk, opacity: 0.43, fill: 'none', 'stroke-width': 0.9 }));
 return n;
 },
 garden_bed(c) {
+if (c.relief && c.fill !== 'transparent' && c.fill !== 'none') {
+const { X: x, Y: y, W: w, H: h } = c, rim = Math.min(w, h) * 0.075;
+const soil = { x: x + rim, y: y + rim, width: w - rim * 2, height: h - rim * 2, rx: 2 };
+const n = [mk('rect', frame(c, { rx: 2 })), mk('rect', frame(c, { rx: 2, fill: 'url(#fpsFold)' })),
+mk('rect', { ...soil, fill: '#523824', opacity: 0.87 }), mk('rect', { ...soil, fill: 'url(#fpsCushion)' })];
+const size = Math.max(Math.min(w, h) / 2, Math.max(w, h) / 12);
+const cols = Math.max(1, Math.round(w / size)), rows = Math.max(1, Math.round(h / size));
+const scale = Math.min(soil.width / cols, soil.height / rows) / 100;
+for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+const transform = `translate(${soil.x + (i + 0.5) * soil.width / cols} ${soil.y + (j + 0.5) * soil.height / rows}) rotate(${i * 39 + j * 53}) scale(${scale})`;
+n.push(mk('path', { transform, d: 'M0 0Q-41 17 -46 -14Q-23 -30 0 0Q-13 -33 17 -45Q33 -15 0 0Q35 -14 46 16Q23 29 0 0Q18 36 -14 45Q-31 21 0 0', fill: '#608e3b' }),
+mk('path', { transform, d: 'M0 0Q-33 -8 -22 -35Q4 -31 0 0Q16 -31 36 -20Q35 2 0 0Q31 4 21 32Q-6 26 0 0Q-7 30 -32 23Q-31 3 0 0', fill: '#a0c853' }));
+}
+return n;
+}
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 2, 'stroke-width': 2 }) }];
 const rows = Math.max(2, Math.min(6, Math.round(c.H / Math.max(8, c.W * 0.12))));
 for (let i = 0; i < rows; i++) {
@@ -1570,19 +2232,51 @@ for (let j = 1; j < 6; j++) n.push({ tag: 'circle', attrs: { cx: c.X + c.W * j /
 return n;
 },
 hedge(c) {
-const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
 const horizontal = c.W >= c.H;
-const count = Math.max(3, Math.round((horizontal ? c.W : c.H) / Math.max(8, (horizontal ? c.H : c.W) * 0.55)));
-const n = [];
-for (let i = 0; i < count; i++) {
-const t = (i + 0.5) / count;
-n.push({ tag: 'ellipse', attrs: horizontal
-? { cx: c.X + c.W * t, cy: cy + (i % 2 ? c.H * 0.05 : -c.H * 0.05), rx: c.W / count * 0.68, ry: c.H * 0.48, fill: c.fill, stroke: c.line, 'stroke-width': 1 }
-: { cx: cx + (i % 2 ? c.W * 0.05 : -c.W * 0.05), cy: c.Y + c.H * t, rx: c.W * 0.48, ry: c.H / count * 0.68, fill: c.fill, stroke: c.line, 'stroke-width': 1 } });
+const w = Math.max(c.W, c.H), h = Math.min(c.W, c.H);
+const transform = horizontal ? `translate(${c.X} ${c.Y})` : `translate(${c.X + c.W} ${c.Y}) rotate(90)`;
+const rnd = c.random || (() => 0.5);
+const steps = Math.max(6, Math.min(180, Math.ceil(w / Math.max(3, h * 0.32))));
+const strip = (top, bottom) => {
+let d = '';
+for (const edge of [0, 1]) for (let i = 0; i <= steps; i++) {
+const x = w * (edge ? steps - i : i) / steps;
+const y = h * (edge ? bottom - rnd() * 0.14 : top + rnd() * 0.14);
+d += (d ? 'L' : 'M') + Math.round(x) + ' ' + Math.round(y);
+}
+return d + 'Z';
+};
+const band = (d, fill, opacity) => ({ tag: 'path', attrs: { d, transform, fill, opacity } });
+const n = [band(strip(0, 1), c.line, 1), band(strip(0, 0.84), c.fill, 1),
+band(strip(0.04, 0.46), '#eff7ab', 0.22)];
+if (c.relief) {
+for (const [color, y] of [[c.line, 0.4], ['#eff7ab', 0.16]]) {
+let leaves = '';
+const size = Math.round(Math.min(w, h) * 0.16);
+for (let i = 0; i < steps * 2; i++) {
+leaves += `M${Math.round(rnd() * (w - size))} ${Math.round(h * (y + rnd() * 0.42))}q0 ${-size} ${size} 0q0 ${size} ${-size} 0Z`;
+}
+n.push(band(leaves, color, 0.31));
+}
 }
 return n;
 },
 pond(c) {
+if (c.relief) {
+const rx = c.W / 2, ry = c.H / 2, cx = c.X + rx, cy = c.Y + ry;
+const edge = { cx, cy, rx, ry };
+const transform = `translate(${cx} ${cy}) scale(${rx / 100} ${ry / 100})`;
+const n = [mk('ellipse', { ...edge, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 2 }),
+mk('ellipse', { ...edge, fill: 'url(#fpsWater)' }), mk('ellipse', { ...edge, fill: 'url(#fpsCrown)', opacity: 0.48 }),
+mk('path', { transform, d: 'M-85 0A85 85 0 0 1 -27 -81M42 74A85 85 0 0 0 84 15M-14 17a23 17 0 1 1 38 4M-4 12a12 8 0 1 1 20 2',
+fill: 'none', stroke: '#f0ffff', opacity: 0.67, 'stroke-width': 2.4 })];
+for (const [x, y, size, angle] of [[-58, 25, 16, 40], [-37, 53, 21, -75], [-58, 47, 11, 190], [45, -37, 24, 60], [14, -48, 13, 120]]) {
+n.push(mk('path', { transform: transform + ` translate(${x} ${y}) rotate(${angle}) scale(${size / 10})`,
+d: 'M0 0L9 -4A10 10 0 1 0 9 4Z', fill: '#82af54', stroke: '#426d45', 'stroke-width': 1 }));
+}
+blossom(n, cx + rx * 0.34, cy - ry * 0.25, Math.min(rx, ry) * 0.16, '#fff0df');
+return n;
+}
 return [
 { tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W / 2, ry: c.H / 2, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.4 } },
 { tag: 'ellipse', attrs: { cx: c.X + c.W * 0.42, cy: c.Y + c.H * 0.45, rx: c.W * 0.16, ry: c.H * 0.13, fill: 'none', stroke: c.t.coolRim, 'stroke-width': 1, opacity: 0.6 } },
@@ -1590,6 +2284,20 @@ return [
 ];
 },
 fountain(c) {
+if (c.relief) {
+const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
+const disc = (size, fill, stroke = 'none') => mk('circle', { cx, cy, r: size * r, fill, stroke, 'stroke-width': 1.2 });
+const n = [disc(1, c.fill, c.line), disc(1, 'url(#fpsCushion)'), disc(0.88, c.t.coolTint, c.t.coolRim),
+disc(0.88, 'url(#fpsWater)'), disc(0.77, 'none', '#d0ffff'), disc(0.37, c.fill, c.line),
+disc(0.37, 'url(#fpsLens)'), disc(0.28, c.t.coolRim), disc(0.28, 'url(#fpsBowl)')];
+for (let i = 0; i < 8; i++) {
+const transform = `translate(${cx} ${cy}) rotate(${i * 45}) scale(${r / 100})`;
+n.push(mk('path', { transform, d: 'M0 -9Q-7 -31 0 -66M-9 -65a9 9 0 1 0 18 0a9 9 0 1 0 -18 0',
+fill: 'none', stroke: '#f5ffff', 'stroke-linecap': 'round', 'stroke-width': 3.5, opacity: 0.88 }));
+}
+n.push(disc(0.14, 'url(#fpsChrome)', c.line));
+return n;
+}
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
 const n = [
 { tag: 'circle', attrs: { cx, cy, r, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.6 } },
@@ -1600,6 +2308,21 @@ for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; n.push({ tag: 'path', a
 return n;
 },
 gazebo(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const transform = `translate(${c.X + c.W / 2} ${c.Y + c.H / 2}) scale(${c.W / 200} ${c.H / 200})`;
+const d = 'M-41 -100H41L100 -41V41L41 100H-41L-100 41V-41Z';
+const n = [mk('path', { transform, d, fill: c.fill, stroke: c.line, 'stroke-width': 3 })];
+for (let i = 0; i < 8; i++) {
+const facet = transform + ` rotate(${45 * i})`;
+const light = [0.32, 0.18, -0.04, -0.23, -0.32, -0.17, 0.1, 0.36][i];
+n.push(mk('path', { transform: facet, d: 'M0 0L-41 -100H41Z', fill: light > 0 ? '#fff6db' : '#281d20', opacity: Math.abs(light) }),
+mk('path', { transform: facet, d: 'M0 0L-41 -100M-38 -93H38M-32 -78H32M-26 -63H26M-20 -48H20M-14 -33H14',
+fill: 'none', stroke: c.line, 'stroke-width': 1.8, opacity: 0.55 }));
+}
+n.push(mk('path', { transform: transform + ' scale(.25)', d, fill: c.fill, stroke: c.line, 'stroke-width': 11 }),
+mk('path', { transform: transform + ' scale(.25)', d, fill: 'url(#fpsLens)' }));
+return n;
+}
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, rx = c.W / 2, ry = c.H / 2;
 const pts = [];
 for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + i * Math.PI / 4; pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); }
@@ -1612,6 +2335,22 @@ n.push({ tag: 'circle', attrs: { cx: pts[i][0], cy: pts[i][1], r: Math.max(1.5, 
 return n;
 },
 deck_chair(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const n = [mk('rect', frame(c, { rx: 4 }))];
+const pad = (left, top, w, h, shade) => {
+const rect = { x: c.X + c.W * left, y: c.Y + c.H * top, width: c.W * w, height: c.H * h, rx: c.W * 0.07 };
+n.push(mk('rect', { ...rect, fill: c.fill, stroke: c.line, 'stroke-width': 0.8 }),
+mk('rect', { ...rect, fill: shade }));
+};
+pad(0.08, 0.37, 0.84, 0.61, 'url(#fpsCushion)');
+pad(0.08, 0.02, 0.84, 0.35, 'url(#fpsFold)');
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+n.push(mk('path', { transform, d: 'M23 3V96M41 3V96M59 3V96M77 3V96', stroke: '#fff5db', 'stroke-width': 8, opacity: 0.58 }));
+pad(0.17, 0.055, 0.66, 0.12, 'url(#fpsCushion)');
+pad(0, 0.32, 0.1, 0.31, 'url(#fpsFold)');
+pad(0.9, 0.32, 0.1, 0.31, 'url(#fpsFold)');
+return n;
+}
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 4 }) }];
 const split = c.Y + c.H * 0.36;
 n.push({ tag: 'line', attrs: { x1: c.X, y1: split, x2: c.X + c.W, y2: split, stroke: c.line, 'stroke-width': 1.2 } });
@@ -1620,6 +2359,22 @@ n.push({ tag: 'rect', attrs: { x: c.X + c.W * 0.1, y: c.Y + c.H * 0.06, width: c
 return n;
 },
 hammock(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 200} ${c.H / 100})`;
+const d = 'M39 9Q100 29 161 9V91Q100 71 39 91Z';
+const cords = 'M39 10L7 50L39 90M39 30L7 50L39 70M7 50H39';
+const rope = { d: cords, stroke: c.line, 'stroke-width': 1.5, fill: 'none' };
+const post = (cx) => mk('circle', { cx, cy: c.Y + c.H / 2, r: Math.min(c.W * 0.035, c.H * 0.1), fill: c.fill, stroke: c.line, 'stroke-width': 1.5 });
+return [
+mk('path', { transform, ...rope }), mk('path', { transform: transform + ' translate(200 0) scale(-1 1)', ...rope }),
+post(c.X + c.W * 0.035), post(c.X + c.W * 0.965),
+mk('path', { transform, d, fill: c.fill, stroke: c.line, 'stroke-width': 2 }),
+mk('path', { transform, d: 'M39 18Q100 38 161 18M39 28Q100 44 161 28M39 72Q100 56 161 72M39 82Q100 62 161 82',
+fill: 'none', stroke: '#fff6df', opacity: 0.75, 'stroke-width': 5 }),
+mk('path', { transform, d, fill: 'url(#fpsBowl)' }),
+mk('path', { transform, d: 'M39 5V95M161 5V95', stroke: c.line, 'stroke-width': 5, 'stroke-linecap': 'round' }),
+];
+}
 const cy = c.Y + c.H / 2;
 return [
 { tag: 'circle', attrs: { cx: c.X + c.W * 0.06, cy, r: Math.max(2, c.H * 0.22), fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } },
@@ -1629,6 +2384,18 @@ return [
 ];
 },
 swing_set(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, rect } = leisureParts(c);
+const beams = 'M3 95L12 7L19 95M81 95L88 7L97 95M9 7H91';
+const ropes = 'M25 8L27 76M43 8L41 76M57 8L59 76M75 8L73 76';
+const n = [line(beams, c.line, 5), line(beams, c.fill, 3), line(beams, 'url(#fpsFold)', 3),
+line(ropes, '#453a31', 1.9), line(ropes, '#dbcba8', 0.7)];
+for (const x of [23, 55]) {
+n.push(rect(x + 1, 75, 22, 15, 3, '#34324155'), rect(x, 71, 22, 15, 3, c.fill, c.line),
+rect(x, 71, 22, 15, 3, 'url(#fpsFold)'), line(`M${x + 4} 78h14`, c.line, 1.2));
+}
+return n;
+}
 const n = [];
 for (const x of [c.X + c.W * 0.08, c.X + c.W * 0.92]) {
 n.push({ tag: 'line', attrs: { x1: x, y1: c.Y, x2: x - c.W * 0.06, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.6 } });
@@ -1643,12 +2410,50 @@ n.push({ tag: 'rect', attrs: { x: x - c.W * 0.08, y: c.Y + c.H * 0.64, width: c.
 return n;
 },
 slide(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, path } = leisureParts(c);
+const rail = 'M20 2V50Q20 76 6 95M80 2V50Q80 76 94 95';
+const chute = 'M20 29H80V50Q80 76 94 95Q50 101 6 95Q20 76 20 50Z';
+return [
+line('M20 5H80M20 13H80M20 21H80', c.line, 3),
+path(chute, c.fill, c.line, 2), path(chute, 'url(#fpsBowl)'),
+line('M32 34V50Q32 74 21 91', '#ffffff', 4, 0.64),
+line(rail, c.line, 9), line(rail, c.fill, 5), line(rail, 'url(#fpsFold)', 5),
+];
+}
 const n = [{ tag: 'path', attrs: { d: `M ${c.X + c.W * 0.18} ${c.Y} H ${c.X + c.W * 0.82} L ${c.X + c.W} ${c.Y + c.H} H ${c.X} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } }];
 n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.5, y1: c.Y + c.H * 0.08, x2: c.X + c.W * 0.5, y2: c.Y + c.H * 0.9, stroke: c.line, 'stroke-width': 0.9, opacity: 0.5 } });
 for (let i = 1; i < 5; i++) n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.18, y1: c.Y + c.H * i * 0.1, x2: c.X + c.W * 0.5, y2: c.Y + c.H * i * 0.1, stroke: c.line, 'stroke-width': 0.9 } });
 return n;
 },
 grill(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const round = c.p.variant === 'kamado', r = Math.min(c.W, c.H) / 2;
+const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const body = round ? mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 })
+: mk('rect', frame(c, { rx: 3 }));
+const n = [body, mk(body.tag, { ...body.attrs, fill: round ? 'url(#fpsCushion)' : 'url(#fpsFold)' })];
+const transform = `translate(${cx} ${cy}) scale(${round ? r / 100 : c.W / 200} ${round ? r / 100 : c.H / 200})`;
+if (round) {
+n.push(mk('circle', { cx, cy, r: r * 0.77, fill: '#242528', stroke: 'url(#fpsChrome)', 'stroke-width': r * 0.075 }),
+mk('rect', { transform, x: -31, y: 85, width: 62, height: 14, rx: 5, fill: '#614334', stroke: c.line, 'stroke-width': 2 }));
+} else {
+n.push(mk('rect', { transform, x: -72, y: -91, width: 144, height: 139, rx: 6, fill: '#242528', stroke: c.line, 'stroke-width': 3 }),
+mk('rect', { transform, x: -72, y: 48, width: 144, height: 47, rx: 4, fill: 'url(#fpsChrome)' }));
+for (const i of [-1, 0, 1]) {
+const knob = { cx: cx + c.W * i * 0.22, cy: c.Y + c.H * 0.86, r: r * 0.14 };
+n.push(mk('circle', { ...knob, fill: '#202229', stroke: '#e8edf1', 'stroke-width': 0.7 }),
+mk('line', { x1: knob.cx, x2: knob.cx, y1: knob.cy, y2: knob.cy - knob.r, stroke: '#fff', 'stroke-width': 0.9 }));
+}
+}
+let grate = '';
+for (let x = -60; x <= 60; x += 15) {
+const span = Math.round(Math.sqrt(73 * 73 - x * x));
+grate += round ? `M${x} ${-span}V${span}` : `M${x} -85V42`;
+}
+n.push(mk('path', { transform, d: grate, stroke: '#cad4db', 'stroke-width': 5, opacity: 0.86 }));
+return n;
+}
 const variant = c.p.variant || 'cart';
 if (variant === 'kamado') {
 const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
@@ -1667,6 +2472,14 @@ n.push({ tag: 'line', attrs: { x1: c.X + c.W - 2, y1: c.Y + c.H, x2: c.X + c.W -
 return n;
 },
 treadmill(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, rect, circle } = leisureParts(c, c.W > c.H);
+return [rect(4, 1, 92, 98, 5, c.fill, c.line), rect(4, 1, 92, 98, 5, 'url(#fpsFold)'),
+rect(17, 22, 66, 72, 2, '#25303a'), rect(17, 22, 66, 72, 2, 'url(#fpsFold)'),
+line('M24 30V90M76 30V90', '#99adbc', 1.6), rect(8, 5, 84, 20, 5, '#364452'),
+rect(28, 8, 44, 9, 1, '#81d4db'), circle(50, 21, 4, '#ec654d'),
+line('M8 17V42M92 17V42', '#334453', 8)];
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 2 }) },
 { tag: 'rect', attrs: { x: c.X + 1.5, y: c.Y + c.H * 0.28, width: c.W - 3, height: c.H * 0.62, rx: 2, fill: c.line, opacity: 0.22 } },
@@ -1674,6 +2487,15 @@ return [
 ];
 },
 pool_table(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { rect, circle } = leisureParts(c, c.W < c.H);
+const n = [rect(1, 1, 98, 98, 4, c.fill, c.line), rect(1, 1, 98, 98, 4, 'url(#fpsFold)'),
+rect(5, 9, 90, 82, 3, '#297457', c.line), rect(5, 9, 90, 82, 3, 'url(#fpsCushion)')];
+for (const x of [5, 50, 95]) for (const y of [9, 91]) n.push(circle(x, y, 6, '#211d21'));
+n.push(circle(27, 48, 4, '#fff'), circle(65, 50, 4, '#fac549'), circle(70, 45, 4, '#da4641'),
+circle(70, 55, 4, '#416bc6'), circle(75, 50, 4, '#19232d'));
+return n;
+}
 const n = [
 { tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 3, fill: c.t.levelOk, opacity: 0.2, stroke: c.line, 'stroke-width': 1.6 } },
 { tag: 'rect', attrs: { x: c.X + 3, y: c.Y + 3, width: c.W - 6, height: c.H - 6, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.6 } },
@@ -1684,6 +2506,14 @@ n.push({ tag: 'circle', attrs: { cx: c.X + c.W * px, cy: c.Y + c.H * py, r: 2.1,
 return n;
 },
 table_tennis(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { rect, circle, line } = leisureParts(c, c.W < c.H);
+return [rect(1, 1, 98, 98, 2, c.fill, c.line), rect(1, 1, 98, 98, 2, 'url(#fpsBowl)'),
+rect(4, 5, 92, 90, 1, 'none', '#fff'), line('M4 50H96', '#fff', 1.6),
+line('M50 2V98', '#223849', 4), line('M49 2V98', '#eefaff', 1),
+line('M22 28L14 41M78 72L86 59', '#896747', 4),
+circle(22, 28, 11, '#ba4936'), circle(78, 72, 11, '#243442'), circle(33, 35, 4, '#fff')];
+}
 const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2, fill: c.fill, stroke: c.line, 'stroke-width': 1.5 } }];
 const vertical = c.W >= c.H;
 if (vertical) n.push({ tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y - 2, x2: c.X + c.W / 2, y2: c.Y + c.H + 2, stroke: c.line, 'stroke-width': 1.6 } });
@@ -1693,6 +2523,14 @@ n.push({ tag: 'circle', attrs: { cx: c.X + c.W * 0.75, cy: c.Y + c.H * 0.7, r: M
 return n;
 },
 gym_bench(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, rect } = leisureParts(c, c.W > c.H);
+return [line('M20 12H80M20 90H80M50 12V90', '#596876', 7),
+rect(30, 4, 40, 56, 6, c.fill, c.line), rect(30, 4, 40, 56, 6, 'url(#fpsCushion)'),
+rect(30, 62, 40, 34, 6, c.fill, c.line), rect(30, 62, 40, 34, 6, 'url(#fpsCushion)'),
+rect(1, 22, 98, 4, 1, 'url(#fpsChrome)', c.line),
+line('M9 16V32M18 13V35M82 13V35M91 16V32', '#293440', 7)];
+}
 const n = [
 { tag: 'rect', attrs: { x: c.X + c.W * 0.22, y: c.Y + c.H * 0.08, width: c.W * 0.56, height: c.H * 0.84, rx: 4, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
 { tag: 'line', attrs: { x1: c.X + c.W * 0.05, y1: c.Y + c.H * 0.15, x2: c.X + c.W * 0.05, y2: c.Y + c.H * 0.85, stroke: c.line, 'stroke-width': 1.6 } },
@@ -1703,6 +2541,16 @@ for (const x of [c.X + c.W * 0.1, c.X + c.W * 0.9]) n.push({ tag: 'circle', attr
 return n;
 },
 aquarium(c) {
+if (hasFinish(c)) {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 160} ${c.H / 90})`;
+const path = (d, fill) => mk('path', { transform, d, fill });
+return [mk('rect', frame(c, { rx: 2 })),
+furniturePanel(c, 0.04, 0.07, 0.92, 0.86, '#43bed3', { opacity: 0.65 }),
+path('M19 74Q5 29 23 58Q19 10 32 57Q62 35 35 74ZM137 76Q105 39 131 56Q113 18 139 51Q148 17 147 69Z', '#327c61'),
+path('M49 29Q71 8 90 29Q71 50 49 29L35 40V18ZM107 57Q84 37 64 57Q84 77 107 57L121 46V68Z', '#fa863d'),
+path('M58 23L65 20V38L58 35ZM97 52L90 48V66L97 62Z', '#fff2cc'),
+furniturePanel(c, 0.04, 0.07, 0.92, 0.86, bowlFinish)];
+}
 const n = [
 { tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.6 } },
 { tag: 'rect', attrs: { x: c.X + c.W * 0.08, y: c.Y + c.H * 0.1, width: c.W * 0.84, height: c.H * 0.8, rx: 2, fill: 'none', stroke: c.t.coolRim, 'stroke-width': 0.8, opacity: 0.7 } },
@@ -1720,11 +2568,30 @@ for (let i = 1; i < shelves; i++) {
 const y = c.Y + (c.H * i) / shelves;
 n.push({ tag: 'line', attrs: { x1: c.X + 1, y1: y, x2: c.X + c.W - 1, y2: y, stroke: c.line, 'stroke-width': 1 } });
 }
+if (hasFinish(c)) {
+const h = c.H / shelves;
+n.push(plantPath(c, 'M8 0V100M92 0V100', c.line, 5));
+for (let i = 0; i < shelves; i++) n.push(mk('rect', {
+x: c.X + c.W * 0.12, y: c.Y + h * (i + 0.12), width: c.W * 0.76, height: h * 0.76,
+fill: 'url(#fpsFold)', rx: h * 0.1 }));
+}
 return n;
 },
 crib(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
 const bars = Math.max(3, Math.round(c.W / 6));
+if (hasFinish(c)) {
+let rails = '';
+for (let i = 1; i < Math.min(32, bars); i++) {
+const x = c.X + c.W * i / Math.min(32, bars);
+rails += `M${x} ${c.Y}v${c.H * 0.13}M${x} ${c.Y + c.H}v${-c.H * 0.13}`;
+}
+n.push(furniturePanel(c, 0.065, 0.13, 0.87, 0.74, 'url(#fpsCushion)'),
+furniturePanel(c, 0.12, 0.25, 0.22, 0.5, 'url(#fpsFold)'),
+furniturePanel(c, 0.43, 0.15, 0.48, 0.7, 'url(#fpsFold)'),
+mk('path', { d: rails, stroke: c.line, 'stroke-width': Math.min(2, c.W / bars * 0.32) }));
+return n;
+}
 for (let i = 1; i < bars; i++) {
 const x = c.X + (c.W * i) / bars;
 n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + 2, x2: x, y2: c.Y + c.H - 2, stroke: c.line, 'stroke-width': 0.9, opacity: 0.75 } });
@@ -1732,12 +2599,37 @@ n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + 2, x2: x, y2: c.Y + c.H - 2, str
 return n;
 },
 shed(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+return [
+mk('rect', frame(c, { rx: 1.5 })),
+mk('path', { transform, d: 'M0 0H50V100H0Z', fill: '#fff4de', opacity: 0.32 }),
+mk('path', { transform, d: 'M50 0H100V100H50Z', fill: '#201823', opacity: 0.19 }),
+mk('path', { transform, d: 'M10 0V100M20 0V100M30 0V100M40 0V100M60 0V100M70 0V100M80 0V100M90 0V100',
+stroke: c.line, opacity: 0.42, 'stroke-width': 1.2 }),
+mk('path', { transform, d: 'M50 0V100', stroke: c.line, 'stroke-width': 6 }),
+mk('path', { transform, d: 'M49 0V100', stroke: c.fill, 'stroke-width': 3 }),
+];
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 1.5 }) },
 { tag: 'path', attrs: { d: `M ${c.X} ${c.Y + c.H * 0.34} L ${c.X + c.W / 2} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.34}`, fill: 'none', stroke: c.line, 'stroke-width': 1.3 } },
 ];
 },
 greenhouse(c) {
+if (c.relief) {
+const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+const glass = { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2 };
+const bars = 'M50 0V100M0 25H100M0 50H100M0 75H100';
+return [
+mk('rect', { ...glass, fill: c.t.apertureGlass, 'fill-opacity': 0.35, stroke: c.line, 'stroke-width': 1.5 }),
+mk('path', { transform, d: 'M22 6V94M78 6V94', stroke: '#486e39', 'stroke-width': 26, opacity: 0.48 }),
+mk('rect', { ...glass, fill: 'url(#fpsLens)' }),
+mk('path', { transform, d: 'M4 36L28 2H41L4 55ZM53 79L96 18V28L53 89Z', fill: '#f3fcff', opacity: 0.44 }),
+mk('path', { transform, d: bars, stroke: c.line, 'stroke-width': 2.4 }),
+mk('path', { transform, d: bars, stroke: '#edfaff', 'stroke-width': 1 }),
+];
+}
 const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 1.5, fill: c.t.apertureGlass, 'fill-opacity': 0.2, stroke: c.line, 'stroke-width': 1.4 } }];
 n.push({ tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y, x2: c.X + c.W / 2, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.2 } });
 for (let i = 1; i < 4; i++) n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * i / 4, x2: c.X + c.W, y2: c.Y + c.H * i / 4, stroke: c.line, 'stroke-width': 0.8, opacity: 0.55 } });
@@ -1745,6 +2637,17 @@ for (let i = 0; i < 3; i++) n.push({ tag: 'circle', attrs: { cx: c.X + c.W * 0.2
 return n;
 },
 dog_house(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { path, line } = leisureParts(c);
+const roof = 'M2 28L50 3L98 28V98H2Z';
+return [
+path(roof, c.fill, c.line, 2), path(roof, 'url(#fpsFold)'),
+path('M50 3L98 28V98H50Z', '#20151b', 'none', 0, 0.17),
+line('M2 28L50 3L98 28M50 3V54', c.line, 4),
+line('M15 24V96M26 18V96M74 18V96M85 24V96', c.line, 1.5, 0.45),
+path('M32 98V73A18 18 0 0 1 68 73V98Z', '#342c2c', c.line, 3),
+];
+}
 return [
 { tag: 'path', attrs: { d: `M ${c.X + c.W / 2} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.25} V ${c.Y + c.H} H ${c.X} V ${c.Y + c.H * 0.25} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.4, 'stroke-linejoin': 'round' } },
 { tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y, x2: c.X + c.W / 2, y2: c.Y + c.H * 0.72, stroke: c.line, 'stroke-width': 0.9 } },
@@ -1823,6 +2726,15 @@ if (v === 'cruiser') n.push({ tag: 'rect', attrs: { x: cx - c.W * 0.29, y: c.Y +
 return n;
 },
 exercise_bike(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, path, rect } = leisureParts(c, c.W > c.H);
+return [line('M14 8H86M14 92H86M50 8V92', '#405160', 8),
+rect(34, 14, 32, 50, 10, c.fill, c.line), rect(34, 14, 32, 50, 10, 'url(#fpsCushion)'),
+line('M24 43H40V53H60V63H76', '#516373', 5),
+line('M12 43H27M73 63H88M9 25V13H91V25', '#263341', 8),
+rect(38, 7, 24, 12, 2, '#7bc4d4', c.line),
+path('M43 60Q50 54 57 60L75 80Q50 93 25 80Z', '#28313d')];
+}
 const wheelR = Math.min(c.H, c.W) * 0.42;
 const wcx = c.X + wheelR + 2, wcy = c.Y + c.H / 2;
 const postX = c.X + c.W - Math.max(3, c.W * 0.14);
@@ -1837,6 +2749,14 @@ return [
 ];
 },
 nightstand(c) {
+if (hasFinish(c)) {
+const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.08 }))];
+for (const y of [0.06, 0.52]) {
+n.push(furniturePanel(c, 0.055, y, 0.89, 0.42, 'url(#fpsFold)'),
+furniturePanel(c, 0.34, y + 0.17, 0.32, 0.085, chromeFinish));
+}
+return n;
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: 2 }) },
 { tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * 0.52, x2: c.X + c.W, y2: c.Y + c.H * 0.52, stroke: c.line, 'stroke-width': 1 } },
@@ -1850,6 +2770,18 @@ return [
 ];
 },
 sandpit(c) {
+if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+const { line, rect, circle, path } = leisureParts(c);
+let sand = '';
+for (let i = 0; i < 54; i++) sand += `M${12 + i * 43 % 76} ${12 + i * i * 13 % 77}h1`;
+return [
+rect(1, 1, 98, 98, 3, c.fill, c.line), rect(1, 1, 98, 98, 3, 'url(#fpsFold)'),
+rect(8, 8, 84, 84, 1, '#e5c78c', c.line), rect(8, 8, 84, 84, 1, 'url(#fpsCushion)'),
+line(sand, '#805433', 1.7, 0.55), path('M1 25L25 1H1ZM99 75L75 99H99Z', c.fill, c.line, 1.5),
+circle(31, 51, 14, '#b65737'), circle(31, 51, 11, '#f09656'), circle(31, 51, 11, 'url(#fpsBowl)'),
+line('M54 68L75 35', '#82563d', 4), path('M53 56L65 64L57 76Q43 78 45 68Z', '#396887'),
+];
+}
 const n = [{ tag: 'rect', attrs: frame(c, { rx: 2, 'stroke-width': 2.2 }) }];
 for (const [fx, fy] of [[0.28, 0.32], [0.6, 0.5], [0.4, 0.68], [0.72, 0.28], [0.5, 0.5]]) {
 n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: Math.min(c.W, c.H) * 0.045, fill: c.line, opacity: 0.4 } });
@@ -1886,6 +2818,17 @@ return [
 ];
 },
 ottoman(c) {
+if (hasFinish(c)) {
+const u = Math.min(c.W, c.H), cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+const n = [mk('rect', frame(c, { rx: u * 0.3 })),
+furniturePanel(c, 0.055, 0.055, 0.89, 0.89, 'url(#fpsCushion)', { rx: u * 0.26 })];
+for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+n.push(mk('line', { x1: cx, y1: cy, x2: cx + dx * c.W * 0.27, y2: cy + dy * c.H * 0.27,
+stroke: c.line, 'stroke-width': u * 0.035, opacity: 0.34 }));
+}
+n.push(dot(c, cx, cy, u * 0.065, c.line));
+return n;
+}
 return [
 { tag: 'rect', attrs: frame(c, { rx: Math.min(c.W, c.H) * 0.3 }) },
 { tag: 'line', attrs: { x1: c.X + c.W * 0.25, y1: c.Y + c.H * 0.25, x2: c.X + c.W * 0.75, y2: c.Y + c.H * 0.75, stroke: c.line, 'stroke-width': 0.7, opacity: 0.4 } },
@@ -1903,6 +2846,14 @@ return [
 },
 laundry_basket(c) {
 const n = [{ tag: 'rect', attrs: frame(c, { rx: Math.min(c.W, c.H) * 0.35 }) }];
+if (hasFinish(c)) {
+const u = Math.min(c.W, c.H);
+n.push(furniturePanel(c, 0.1, 0.1, 0.8, 0.8, bowlFinish, { rx: u * 0.29 }),
+furniturePanel(c, 0.14, 0.14, 0.72, 0.72, 'none', { rx: u * 0.24, 'stroke-width': u * 0.085,
+'stroke-dasharray': `${u * 0.048} ${u * 0.06}`, opacity: 0.57 }));
+for (const x of [0.04, 0.895]) n.push(furniturePanel(c, x, 0.36, 0.065, 0.28, c.line));
+return n;
+}
 for (let i = 1; i < 4; i++) {
 const x = c.X + (c.W * i) / 4;
 n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + 1, x2: x, y2: c.Y + c.H - 1, stroke: c.line, 'stroke-width': 0.8, opacity: 0.4 } });
@@ -1923,6 +2874,7 @@ const dot = (c, x, y, r, col) => mk('circle', { cx: x, cy: y, r, fill: col || c.
 const bulbDot = (c, x, y, r) => mk('circle', {
 cx: x, cy: y, r, fill: c.on ? c.accent : c.glyph,
 opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1,
+...(c.on ? { stroke: c.glyph, 'stroke-width': Math.min(1, r * 0.48), 'stroke-opacity': 0.76 } : {}),
 });
 const rect = (c, x, y, w, h, extra) => mk('rect', Object.assign({ x, y, width: w, height: h, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }, extra || {}));
 const face = (c, nodes) => (c.facing % 360 === 0 ? nodes : nodes.map((n) => ({
@@ -1964,6 +2916,12 @@ fill: c.on ? c.accent : c.glyph, opacity: c.spin ? 0.6 : 0.85,
 transform: `rotate(${a} ${c.cx} ${c.cy})`,
 }));
 }
+}
+if (c.relief) {
+for (const blade of g.children) Object.assign(blade.attrs, {
+stroke: 'url(#fpsChrome)', 'stroke-width': c.R * 0.044, 'stroke-linejoin': 'round',
+opacity: c.spin ? 0.78 : 0.94,
+});
 }
 return g;
 }
@@ -2022,9 +2980,14 @@ ln(c, c.cx - c.R, c.cy + 2.2 * u, c.cx + c.R, c.cy + 2.2 * u, 1.4),
 dot(c, c.cx, c.cy - 1 * u, 1.9 * u),
 ]);
 },
-turret: (c) => {
-const u = c.R / 10;
-return face(c, [body(c), mk('circle', { cx: c.cx, cy: c.cy - 0.6 * u, r: c.R * 0.52, fill: 'none', stroke: c.glyph, 'stroke-width': 1.4 }), dot(c, c.cx, c.cy - 0.6 * u, 1.5 * u)]);
+turret(c) {
+const { cx: x, cy: y, R: r } = c;
+const n = [body(c), dot(c, x, y, r * 0.66, c.relief ? '#1e2a3e' : c.glyph),
+dot(c, x, y, r * 0.42, c.relief ? '#316581' : c.fill)];
+if (c.relief) n.push(dot(c, x, y, r * 0.53, 'url(#fpsLens)'),
+dot(c, x - r * 0.2, y - r * 0.22, r * 0.12, '#e2fbff'));
+n.push(dot(c, x, y + r * 0.78, r * 0.105));
+return face(c, n);
 },
 ptz: (c) => {
 const u = c.R / 10;
@@ -2047,6 +3010,12 @@ const dep = (c.RY === undefined ? c.R * 0.7 : c.RY) * 2;
 const half = dep / 2;
 return face(c, [
 boxBody(c, c.R * 2.3, dep, Math.min(1 * u, half)),
+...(c.relief ? [
+mk('rect', { x: c.cx - c.R, y: c.cy - dep * 0.32, width: c.R * 2, height: dep * 0.64,
+rx: Math.min(0.6 * u, half), fill: '#1b2f48' }),
+mk('path', { d: `M${c.cx - 6 * u} ${c.cy + dep * 0.28}l${u * 4} ${-dep * 0.56}h${4 * u}l${-4 * u} ${dep * 0.56}Z`,
+fill: c.on ? '#87dcff' : '#bcc8d6', opacity: 0.47 }),
+] : []),
 ln(c, c.cx - 2.4 * u, c.cy + half + 2.6 * u, c.cx + 2.4 * u, c.cy + half + 2.6 * u, 1.4),
 ln(c, c.cx, c.cy + half, c.cx, c.cy + half + 2.6 * u, 1.2),
 ]);
@@ -2092,10 +3061,13 @@ MARKERS.speaker = {
 box: (c) => {
 const u = c.R / 10;
 const dep = (c.RY === undefined ? c.R * 1.05 : c.RY) * 2;
-const tw = Math.min(2.4 * u, dep * 0.2), bw = Math.min(3.4 * u, dep * 0.28);
-return [boxBody(c, c.R * 1.5, dep, Math.min(1.2 * u, dep / 2)),
-mk('circle', { cx: c.cx, cy: c.cy - dep * 0.19, r: tw, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }),
-mk('circle', { cx: c.cx, cy: c.cy + dep * 0.16, r: bw, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 })];
+const n = [boxBody(c, c.R * 1.5, dep, Math.min(1.2 * u, dep / 2))];
+for (const [y, r] of [[c.cy - dep * 0.24, Math.min(2.6 * u, dep * 0.15)],
+[c.cy + dep * 0.17, Math.min(4.5 * u, dep * 0.22)]]) {
+n.push(dot(c, c.cx, y, r, c.relief ? '#24334b' : c.glyph),
+dot(c, c.cx, y, r * 0.57, c.relief ? 'url(#fpsChrome)' : c.fill));
+}
+return n;
 },
 round: (c) => [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.62, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy, c.R * 0.2)],
 bar: (c) => {
@@ -2113,48 +3085,120 @@ mk('path', { d: `M ${c.cx - 4.6 * u} ${c.cy - 2.2 * u} L ${c.cx - 1.4 * u} ${c.c
 ]);
 },
 };
-MARKERS.cool = {
-split: (c) => {
-const u = c.R / 10;
-const dep = (c.RY === undefined ? c.R * 0.525 : c.RY) * 2;
-const n = [boxBody(c, c.R * 2.4, dep, Math.min(1.6 * u, dep / 2))];
-for (let i = -1; i <= 1; i++) {
-const y = c.cy + dep * (0.12 + i * 0.19);
-n.push(ln(c, c.cx - c.R * 0.9, y, c.cx + c.R * 0.9, y, 1));
+function appliance(c, w, h) {
+const shell = boxBody(c, w, h, Math.min(w, h) * 0.13);
+if (!c.relief) return [shell];
+return [shell, mk('rect', { ...shell.attrs, fill: 'url(#fpsFold)', stroke: 'none' })];
 }
-return face(c, n);
-},
-cassette: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 1.9, c.R * 1.9, 1.4 * u), rect(c, c.cx - c.R * 0.5, c.cy - c.R * 0.5, c.R, c.R, { rx: 0.6 * u })];
-n.push(ln(c, c.cx - c.R * 0.95, c.cy - c.R * 0.95, c.cx - c.R * 0.5, c.cy - c.R * 0.5, 1));
-n.push(ln(c, c.cx + c.R * 0.95, c.cy - c.R * 0.95, c.cx + c.R * 0.5, c.cy - c.R * 0.5, 1));
-n.push(ln(c, c.cx - c.R * 0.95, c.cy + c.R * 0.95, c.cx - c.R * 0.5, c.cy + c.R * 0.5, 1));
-n.push(ln(c, c.cx + c.R * 0.95, c.cy + c.R * 0.95, c.cx + c.R * 0.5, c.cy + c.R * 0.5, 1));
+function vent(c, x, y, w, h) {
+return mk('rect', { x, y, width: w, height: h, rx: Math.min(w, h) * 0.32,
+fill: c.relief ? '#203248' : c.glyph });
+}
+function indicator(c, x, y, r) {
+return mk('circle', { cx: x, cy: y, r, fill: c.on ? '#82ffde' : c.glyph,
+stroke: c.on ? '#145661' : 'none', 'stroke-width': r * 0.42 });
+}
+MARKERS.cool = {
+split(c) {
+const w = c.R * 2.4, h = num(c.RY, c.R * 0.525) * 2;
+const x = c.cx - w / 2, y = c.cy, u = Math.min(w / 2, h);
+const n = appliance(c, w, h);
+n.push(vent(c, x + w * 0.055, y + h * 0.09, w * 0.89, h * 0.30),
+indicator(c, x + w * 0.86, y - h * 0.18, u * 0.074));
+if (c.relief) {
+n.push(mk('path', { d: `M${x + w * 0.065} ${y + h * 0.14}h${w * 0.87}l${-w * 0.055} ${h * 0.12}h${-w * 0.76}Z`,
+fill: c.on ? '#88ebff' : '#879bae' }),
+mk('path', { d: `M${x + w * 0.09} ${y - h * 0.35}h${w * 0.82}`, fill: 'none',
+stroke: 'white', opacity: 0.77, 'stroke-width': u * 0.052, 'stroke-linecap': 'round' }),
+ln(c, x + w * 0.44, y - h * 0.14, x + w * 0.56, y - h * 0.14, u * 0.055));
+}
 return n;
 },
-window: (c) => {
-const u = c.R / 10;
-const dep = (c.RY === undefined ? c.R * 0.7 : c.RY) * 2;
-const n = [boxBody(c, c.R * 1.9, dep, Math.min(1 * u, dep / 2))];
-for (let i = 0; i < 4; i++) {
-const x = c.cx - c.R * 0.7 + i * c.R * 0.47;
-n.push(ln(c, x, c.cy - dep * 0.36, x, c.cy + dep * 0.36, 1));
+cassette(c) {
+const r = c.R * 0.95, x = c.cx, y = c.cy;
+const n = appliance(c, r * 2, r * 2);
+let slots = '', grille = '';
+for (const s of [-1, 1]) {
+const a = s * r * 0.84, b = s * r * 0.63, t = r * 0.73, v = r * 0.53;
+slots += `M${x - t} ${y + a}H${x + t}L${x + v} ${y + b}H${x - v}Z`
++ `M${x + a} ${y - t}V${y + t}L${x + b} ${y + v}V${y - v}Z`;
 }
-return face(c, n);
+n.push(mk('path', { d: slots, fill: c.relief ? '#293b50' : c.glyph }),
+mk('rect', { x: x - r * 0.5, y: y - r * 0.5, width: r, height: r, rx: r * 0.08,
+fill: c.relief ? 'url(#fpsBowl)' : c.glyph, opacity: c.relief ? 1 : 0.4 }));
+if (c.relief) {
+for (let i = -2; i <= 2; i++) grille += `M${x - r * 0.38} ${y + r * i * 0.16}h${r * 0.76}`;
+n.push(mk('path', { d: grille, stroke: c.glyph, opacity: 0.62, 'stroke-width': r * 0.08 }));
+}
+return n;
 },
-outdoor: (c) => {
-const u = c.R / 10;
-const dep = (c.RY === undefined ? c.R * 0.8 : c.RY) * 2;
-const fan = Math.min(c.R * 0.56, dep * 0.35);
-return face(c, [boxBody(c, c.R * 2, dep, Math.min(1.2 * u, dep / 2)),
-mk('circle', { cx: c.cx, cy: c.cy, r: fan, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy, 1.1 * u)]);
+window(c) {
+const w = c.R * 1.9, h = num(c.RY, c.R * 0.7) * 2;
+const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w, h);
+const n = appliance(c, w, h);
+n.push(vent(c, x + w * 0.09, y + h * 0.14, w * 0.62, h * 0.69),
+indicator(c, x + w * 0.85, y + h * 0.28, u * 0.08));
+const slats = [0.31, 0.49, 0.67].map(t => `M${x + w * 0.14} ${y + h * t}h${w * 0.52}`).join('');
+n.push(mk('path', { d: slats, stroke: c.relief ? '#afc9d7' : c.fill, 'stroke-width': h * 0.075 }));
+if (c.relief) n.push(dot(c, x + w * 0.85, y + h * 0.66, u * 0.1, 'url(#fpsChrome)'));
+return n;
 },
-portable: (c) => {
-const u = c.R / 10;
-return face(c, [boxBody(c, c.R * 1.2, c.R * 2, 1.6 * u), ln(c, c.cx - c.R * 0.4, c.cy - c.R * 0.6, c.cx + c.R * 0.4, c.cy - c.R * 0.6, 1.1), ln(c, c.cx - c.R * 0.4, c.cy - c.R * 0.2, c.cx + c.R * 0.4, c.cy - c.R * 0.2, 1.1), d(c, `M ${c.cx + c.R * 0.6} ${c.cy + c.R * 0.7} q ${2 * u} ${-2 * u} ${4 * u} 0`, 1.1)]);
+outdoor(c) {
+const w = c.R * 2, h = num(c.RY, c.R * 0.8) * 2;
+const x = c.cx - w * 0.13, y = c.cy, r = Math.min(w * 0.315, h * 0.415);
+const n = appliance(c, w, h);
+n.push(dot(c, x, y, r, c.relief ? '#213448' : c.glyph));
+let blades = '';
+const at = (angle, radius) => `${x + r * radius * Math.cos(angle)} ${y + r * radius * Math.sin(angle)}`;
+for (let i = 0; i < 5; i++) {
+const a = i * Math.PI * 0.4;
+blades += `M${x} ${y}Q${at(a - 0.26, 0.79)} ${at(a + 0.2, 0.88)}Q${at(a + 0.83, 0.97)} ${at(a + 0.86, 0.54)}Z`;
+}
+n.push(mk('path', { d: blades, fill: c.relief ? '#adc4d2' : c.fill }),
+dot(c, x, y, r * 0.22, c.relief ? 'url(#fpsChrome)' : c.fill),
+indicator(c, c.cx + w * 0.335, y - h * 0.23, Math.min(w, h) * 0.065));
+if (c.relief) {
+const g = c.cx + w * 0.235;
+n.push(mk('circle', { cx: x, cy: y, r: r * 0.69, stroke: '#d4e1eb', fill: 'none', 'stroke-width': r * 0.046 }),
+mk('path', { d: [0, 0.12, 0.24].map(t => `M${g} ${y + t * h}h${w * 0.18}`).join(''),
+stroke: c.glyph, 'stroke-width': h * 0.047 }));
+}
+return n;
+},
+portable(c) {
+const r = c.R, x = c.cx, y = c.cy;
+const n = appliance(c, r * 1.2, r * 2);
+n.push(vent(c, x - r * 0.46, y - r * 0.72, r * 0.92, r * 0.48),
+indicator(c, x, y + r * 0.09, r * 0.12));
+if (c.relief) n.push(mk('path', { d: `M${x - r * 0.37} ${y - r * 0.48}h${r * 0.74}`,
+stroke: '#c6dde7', 'stroke-width': r * 0.1 }), ln(c, x - r * 0.38, y + r * 0.74, x + r * 0.38, y + r * 0.74, r * 0.08));
+return n;
 },
 };
+function rectangularHeater(c) {
+const w = 2 * c.R, h = 2 * num(c.RY, c.R * 0.64);
+const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w * 0.5, h);
+const n = [mk('rect', { x, y, width: w, height: h * 0.86, rx: u * 0.16,
+fill: c.fill, stroke: c.line, 'stroke-width': Math.min(u * 0.13, c.on ? 1.6 : 1.2) })];
+if (hasFinish(c)) {
+n.push(mk('path', { d: `M${x + w * 0.1} ${y + h * 0.13}h${w * 0.8}`,
+stroke: '#fff', 'stroke-width': u * 0.06, 'stroke-linecap': 'round', opacity: 0.65 }));
+}
+n.push(mk('rect', { x: x + w * 0.044, y: y + h * 0.53, width: w * 0.912, height: h * 0.25,
+rx: u * 0.085, fill: '#202e43' }));
+const panelY = y + h * 0.655;
+n.push(dot(c, c.cx, panelY, u * 0.085, c.on ? '#ffae48' : '#94a5b9'));
+if (hasFinish(c)) {
+n.push(mk('path', { d: `M${c.cx - w * 0.16} ${panelY}h${w * 0.07}m${w * 0.18} 0h${w * 0.07}`,
+stroke: '#d8e6f2', 'stroke-width': u * 0.04, 'stroke-linecap': 'round' }));
+}
+for (const sign of [-1, 1]) {
+const port = c.cx + sign * w * 0.092;
+n.push(mk('rect', { x: port - w * 0.029, y: y + h * 0.87, width: w * 0.058, height: h * 0.13,
+fill: sign < 0 ? '#d75145' : '#408dd8', rx: u * 0.016 }));
+}
+return n;
+}
 MARKERS.heat = {
 radiant: (c) => {
 const u = c.R / 10;
@@ -2180,36 +3224,84 @@ element: (c) => {
 const u = c.R / 10;
 return [body(c), d(c, `M ${c.cx - 5 * u} ${c.cy + 2 * u} q ${2.5 * u} ${-5 * u} ${5 * u} 0 q ${2.5 * u} ${5 * u} ${5 * u} 0`, 1.5)];
 },
+rectangular_heater: rectangularHeater,
+};
+const waterSymbols = {
+humidifier: ['M-6 1H6V4Q6 7 3 7H-3Q-6 7-6 4Z', 'M-3 -2C-6 -4 -1 -5 -3 -7M2 -2C-1 -4 4 -5 2 -7'],
+dehumidifier: ['M-5 -7H5V7H-5Z', 'M-2.5 -4H2.5M-2.5 -1H2.5M-5 2H5M-1 4.5H1'],
+leak: ['M-7 -4H-2L-3 0H-7ZM7 -4H3L2 0H7Z', 'M0 1Q-4 6 0 7Q4 6 0 1Z'],
+humidity: ['M0 -7Q-5 0 -5.5 2A5.5 5 0 0 0 5.5 2Q5 0 0 -7Z', 'M-2 4L2 0M-2 0h.2M2 4h.2'],
+rain_sensor: ['M-5 0A2.6 2.6 0 0 1 -4 -5A4.3 4.3 0 0 1 4 -4Q8 -4 6 0Z', 'M-4 3L-5 5M0 3L-1 7M4 3L3 5'],
+soil_moisture: ['M0 1Q-6 1 -6 -5Q0 -5 0 1Q0 -6 6 -6Q6 0 0 1Z', 'M0 1V6M-6 3H6M-3 6H3'],
+weather_station: ['M-7 -4L-3 -6V-2ZM3 -6L7 -4L3 -2Z', 'M-4 -4H4M0 -4V7M-3 7H3M-4 1H4'],
+};
+const pumpCases = {
+pump_borewell: 'M-4 -7V7H4V-7ZM-4 -5H4M-4 5H4',
+pump_sump: 'M-7 -2V5H7V-2M-3 5H3V-4H-3ZM0 -4V-7H5',
+pump_booster: 'M-5 -4L-8 0L-5 4M4 -4L8 0L4 4M-3 -5H2M-3 5H2',
+pump_pool: 'M-6 4Q-4 2 -2 4T2 4T6 4M-4 7Q-2 5 0 7T4 7M-5 -3V-6H5V-3',
 };
 MARKERS.water = {
 drop: (c) => {
-const u = c.R / 10;
-return [body(c), d(c, `M ${c.cx} ${c.cy - 5 * u} C ${c.cx + 3 * u} ${c.cy - 1.4 * u} ${c.cx + 4 * u} ${c.cy + 0.6 * u} ${c.cx + 4 * u} ${c.cy + 2.2 * u} A ${4 * u} ${4 * u} 0 0 1 ${c.cx - 4 * u} ${c.cy + 2.2 * u} C ${c.cx - 4 * u} ${c.cy + 0.6 * u} ${c.cx - 3 * u} ${c.cy - 1.4 * u} ${c.cx} ${c.cy - 5 * u} Z`, 1.3)];
+const symbol = waterSymbols[c.device];
+if (Array.isArray(symbol)) return instrument(c, body(c),
+dialPath(c, symbol[0], 1.3, c.relief ? 'url(#fpsBowl)' : 'none'), dialPath(c, symbol[1], 1.6));
+const n = instrument(c, body(c), dialPath(c, 'M0 -6.5C2 -3 5 0 5 2A5 5 0 0 1 -5 2C-5 0 -2 -3 0 -6.5Z',
+1.2, c.relief ? (c.on ? c.accent : 'url(#fpsBowl)') : 'none'));
+if (c.relief) n.push(dialPath(c, 'M-2.5 2Q-2.5 4 -1 4.4', 1.3, 'none', '#e5fbff'));
+return n;
 },
 tank: (c) => {
 const u = c.R / 10;
 const lvl = Math.max(0, Math.min(100, num(c.pct, 60))) / 100;
 const w = c.R * 1.5, h = c.R * 1.9;
 const x = c.cx - w / 2, y = c.cy - h / 2;
-return [
-boxBody(c, w, h, 1.6 * u),
-mk('rect', { x: x + 1.2, y: y + h - (h - 2.4) * lvl - 1.2, width: w - 2.4, height: (h - 2.4) * lvl, fill: c.on ? c.accent : c.glyph, opacity: 0.35, rx: 1 }),
-ln(c, x, y + h * 0.5, x + w * 0.22, y + h * 0.5, 1),
-];
+const depth = (h - 3 * u) * lvl;
+const treatment = c.device === 'water_softener' || c.device === 'chlorinator';
+const inset = treatment || c.device === 'water_level' ? 7 * u : 1.5 * u;
+let gauge = 'M-6 -4H-4M-6 0H-3M-6 4H-4';
+if (c.device === 'water_level') gauge = 'M-4 -6V6M-6 -4L-4 -6L-2 -4M-6 4L-4 6L-2 4';
+if (c.device === 'water_softener') gauge = 'M-6 -4Q-4 -8 -2 -4V5Q-4 8 -6 5ZM-6 2H-2M-4 -6V-8';
+if (c.device === 'chlorinator') gauge = 'M-6 -4H-1M-3.5 -6.5V-1.5M-6 2H-1V6H-6Z';
+const n = instrument(c, boxBody(c, w, h, 1.6 * u),
+mk('rect', { x: x + inset, y: y + h - depth - 1.5 * u, width: w - inset - 1.5 * u, height: depth,
+fill: c.on ? c.accent : c.glyph, opacity: 0.62, rx: u }),
+dialPath(c, gauge, 1.2));
+if (c.relief && lvl) n.push(ln(c, x + inset + 0.5 * u, c.cy + 8 * u - depth, x + w - 2 * u, c.cy + 8 * u - depth, u));
+return n;
 },
 tap: (c) => {
-const u = c.R / 10;
-return face(c, [body(c), d(c, `M ${c.cx - 3.6 * u} ${c.cy + 4 * u} L ${c.cx - 3.6 * u} ${c.cy - 2 * u} q 0 ${-3 * u} ${3.4 * u} ${-3 * u} L ${c.cx + 4 * u} ${c.cy - 5 * u}`, 1.4), ln(c, c.cx + 3.4 * u, c.cy - 5 * u, c.cx + 3.4 * u, c.cy - 2.6 * u, 1.3)]);
+if (c.device === 'ro_purifier') return instrument(c, body(c),
+dialPath(c, 'M-6 -3H6V5H-6ZM-2 -3V5M2 -3V5', 1.3, c.relief ? 'url(#fpsChrome)' : 'none'),
+dialPath(c, 'M0 -3V-6H5V-5'));
+if (c.device === 'water_dispenser') return instrument(c, body(c),
+dialPath(c, 'M-4 -7H4V-4H-4ZM0 -4V-2M-4 0H4L3 6H-3Z', 1.4, c.relief ? 'url(#fpsBowl)' : 'none'),
+dialPath(c, 'M-2 3H2', 1.8, 'none', c.on ? c.accent : c.glyph));
+const n = instrument(c, body(c), dialPath(c, 'M-7 -2H2Q6 -2 6 2V3H3V2Q3 1 2 1H-7ZM-2 -2V-5M-5 -5H1M-7 -4V3',
+1.3, c.relief ? 'url(#fpsChrome)' : 'none'));
+if (c.on) n.push(dialPath(c, 'M4.5 4.5Q7 7.5 4.5 7.5Q2 7.5 4.5 4.5Z', 0.6, c.accent));
+return n;
 },
 pump: (c) => {
-const u = c.R / 10;
+const casing = pumpCases[c.device];
+const compact = typeof casing === 'string';
+const u = c.R / 10 * (compact ? 0.53 : 1);
 const g = { tag: 'g', attrs: { class: c.spin ? 'fps-spin' : null, style: c.spin ? `--fps-o:${c.cx}px ${c.cy}px;--fps-d:${c.period || '1.1s'}` : null, 'pointer-events': 'none' }, children: [] };
 for (let i = 0; i < 3; i++) g.children.push(mk('path', { d: `M ${c.cx} ${c.cy} q ${3.4 * u} ${-1.6 * u} ${4.6 * u} ${-3.4 * u}`, fill: 'none', stroke: c.on ? c.accent : c.glyph, 'stroke-width': 1.5, 'stroke-linecap': 'round', transform: `rotate(${i * 120} ${c.cx} ${c.cy})` }));
-return [body(c), g, dot(c, c.cx, c.cy, 1.2 * u, c.line)];
+const n = instrument(c, body(c));
+if (compact) n.push(dialPath(c, casing, 1.5));
+else if (c.relief) n.push(dialPath(c, 'M0 -6.5H6V-4M0 -6.5A6.5 6.5 0 1 0 0.01 -6.5', 1.1, 'url(#fpsBowl)'));
+n.push(g, dot(c, c.cx, c.cy, 1.5 * u, c.relief ? 'url(#fpsChrome)' : c.line));
+return n;
 },
 meter: (c) => {
-const u = c.R / 10;
-return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 }), ln(c, c.cx, c.cy, c.cx + c.R * 0.4, c.cy - c.R * 0.34, 1.3)];
+if (c.device === 'water_quality') return instrument(c, body(c),
+dialPath(c, 'M-3 -7H3M-2 -7V-2L-6 5Q-6 6 -4 6H4Q6 6 6 5L2 -2V-7', 1.4,
+c.relief ? 'url(#fpsBowl)' : 'none'), dialPath(c, 'M-4 2H4M0 -1h.1', 1.5));
+if (c.device === 'flow_meter') return instrument(c, body(c),
+dialPath(c, 'M-5 -5H5M-5 5H5M-7 0H7M4 -3L7 0L4 3M-2 -2L0 0L-2 2', 1.5));
+return instrument(c, body(c), dialPath(c, 'M-6.5 2A6.8 6.8 0 1 1 6.5 2M-4 -5L-3 -4M0 -6V-5M4 -5L3 -4M0 1L4 -2M-3 5H3',
+1.25), dot(c, c.cx, c.cy + c.R * 0.1, c.R * 0.14));
 },
 };
 MARKERS.motion = {
@@ -2240,29 +3332,40 @@ reed: (c) => {
 const u = c.R / 10;
 return [body(c), rect(c, c.cx - 5.2 * u, c.cy - 3.8 * u, 4.4 * u, 7.6 * u, { rx: 0.8 * u }), rect(c, c.cx + 0.8 * u, c.cy - 3.8 * u, 4.4 * u, 7.6 * u, { rx: 0.8 * u })];
 },
-garage: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 2, c.R * 1.7, 1 * u)];
-for (let i = 0; i < 3; i++) n.push(ln(c, c.cx - c.R * 0.85, c.cy - c.R * 0.4 + i * c.R * 0.44, c.cx + c.R * 0.85, c.cy - c.R * 0.4 + i * c.R * 0.44, 1));
-return n;
-},
+garage: c => shadeMarker(c, 'garage'),
 gate: (c) => {
-const u = c.R / 10;
-const n = [body(c)];
-for (let i = -2; i <= 2; i++) n.push(ln(c, c.cx + i * 2.2 * u, c.cy - 4.4 * u, c.cx + i * 2.2 * u, c.cy + 4.4 * u, 1.1));
-n.push(ln(c, c.cx - 5 * u, c.cy, c.cx + 5 * u, c.cy, 1.1));
-return n;
+if (c.positionUnknown) return [body(c), unknownReading(c)];
+const gap = Math.max(0, Math.min(100, num(c.pct, 40))) * 0.04;
+let bars = '';
+for (const side of [-1, 1]) {
+const x = side * gap, w = side * (6 - gap);
+bars += `M${x} -4h${w}v8h${-w}ZM${x + w / 2} -4v8`;
+}
+return [body(c), dialPath(c, bars, 1.15)];
 },
 };
+function unknownReading(c) {
+return dialPath(c, 'M-3-3a3 3 0 1 1 5 2L0 1V2M0 5v.1', 1.75);
+}
+function lockFace(c, padlock) {
+const state = c.lockState;
+if (state === 'jammed') return [body(c), dialPath(c, 'M0-5V1M0 5v.2', 2.2, 'none', '#d65236')];
+if (state === 'locking' || state === 'unlocking' || state === 'opening') {
+return [body(c), dialPath(c, 'M-5-5H5L-5 5H5Z', 1.55)];
+}
+if (state && !['open', 'unlocked', 'locked'].includes(state)) {
+return [body(c), unknownReading(c)];
+}
+const open = state === 'open' || state === 'unlocked';
+const arc = open ? 'M3-1V-4A3 3 0 0 0-3-4' : 'M-3-1V-3A3 3 0 0 1 3-3V-1';
+const casing = padlock ? 'M-4-1H4V5H-4Z' : 'M-5-1H5V4Q5 6 3 6H-3Q-5 6-5 4Z';
+return [body(c), dialPath(c, arc, 1.7, 'none', open ? '#d66a27' : c.glyph),
+dialPath(c, casing, 1.45, c.relief ? 'url(#fpsChrome)' : 'none'),
+dialPath(c, 'M0 1V3', 1.7, 'none', c.relief ? '#233448' : c.glyph)];
+}
 MARKERS.lock = {
-deadbolt: (c) => {
-const u = c.R / 10;
-return [body(c), rect(c, c.cx - 4 * u, c.cy - 1 * u, 8 * u, 5.6 * u, { rx: 1 * u }), d(c, `M ${c.cx - 2.2 * u} ${c.cy - 1 * u} v ${-2 * u} a ${2.2 * u} ${2.2 * u} 0 0 1 ${4.4 * u} 0 v ${2 * u}`, 1.3)];
-},
-padlock: (c) => {
-const u = c.R / 10;
-return [body(c), rect(c, c.cx - 3.4 * u, c.cy - 0.4 * u, 6.8 * u, 5 * u, { rx: 1.2 * u }), d(c, `M ${c.cx - 2 * u} ${c.cy - 0.4 * u} v ${-2.4 * u} a ${2 * u} ${2 * u} 0 0 1 ${4 * u} 0 v ${2.4 * u}`, 1.3), dot(c, c.cx, c.cy + 2 * u, 0.8 * u)];
-},
+deadbolt: c => lockFace(c, false),
+padlock: c => lockFace(c, true),
 keypad: (c) => {
 const u = c.R / 10;
 const n = [boxBody(c, c.R * 1.4, c.R * 1.9, 1.4 * u)];
@@ -2335,6 +3438,7 @@ rect(c, c.cx - c.R * 0.48, c.cy + c.R * 0.26, c.R * 0.38, c.R * 0.17, { rx: c.R 
 rect(c, c.cx + c.R * 0.1, c.cy + c.R * 0.26, c.R * 0.38, c.R * 0.17, { rx: c.R * 0.05 }),
 dot(c, c.cx + c.R * 0.6, c.cy - c.R * 0.6, c.R * 0.13, c.on ? c.accent : c.glyph),
 ]),
+rectangular_heater: rectangularHeater,
 };
 MARKERS.power = {
 symbol: (c) => {
@@ -2514,10 +3618,12 @@ return face(c, out);
 },
 };
 MARKERS.network = {
-router: (c) => {
-const u = c.R / 10;
-return [boxBody(c, c.R * 2, c.R * 0.9, 1.2 * u), ln(c, c.cx - 3 * u, c.cy - 4.4 * u, c.cx - 4.4 * u, c.cy - 0.8 * u, 1.2), ln(c, c.cx + 3 * u, c.cy - 4.4 * u, c.cx + 4.4 * u, c.cy - 0.8 * u, 1.2), dot(c, c.cx, c.cy + 0.2 * u, 0.9 * u)];
-},
+router: c => [
+mk('rect', { ...boxBody(c, c.R * 1.92, c.R * 0.94, c.R * 0.16).attrs, y: c.cy - c.R * 0.12 }),
+dialPath(c, 'M-6-1L-8-8M6-1L8-8M-6 5H0', 1.55),
+indicator(c, c.cx + c.R * 0.55, c.cy + c.R * 0.46, c.R * 0.12),
+...(c.relief ? [dialPath(c, 'M-3-5Q0-8 3-5M-1-3H1', 1.1)] : []),
+],
 ap: (c) => {
 const u = c.R / 10;
 const n = [body(c), dot(c, c.cx, c.cy + 2 * u, 1.2 * u)];
@@ -2537,42 +3643,65 @@ for (let i = -1; i <= 1; i++) { n.push(ln(c, c.cx - c.R * 0.6, c.cy + i * 3.2 * 
 return n;
 },
 };
+function shadeMarker(c, style) {
+const slats = style === 'venetian', door = style === 'garage', shutter = style === 'shutter';
+const n = [door || shutter ? boxBody(c, c.R * 1.94, c.R * 1.78, c.R * 0.12) : body(c)];
+const span = door || shutter ? 7.6 : 6;
+const depth = door || shutter ? 12 : 9;
+const y = -depth / 2, w = span * 2;
+const known = Number.isFinite(c.pct);
+const drop = known ? depth * (1 - Math.max(0, Math.min(100, c.pct)) / 100) : depth;
+const outline = dialPath(c, `M${-span} ${y}h${w}v${depth}h${-w}Z`, 0.8);
+outline.attrs.opacity = 0.58;
+if (!known) outline.attrs['stroke-dasharray'] = '2 1.4';
+n.push(outline);
+if (c.positionUnknown) {
+n.push(unknownReading(c));
+if (door) n.push(dialPath(c, 'M-8-5L0-8L8-5'));
+return n;
+}
+if (style === 'curtain') {
+const width = 1.3 + drop * 0.49;
+for (const sign of [-1, 1]) {
+const x = span * sign, inner = (span - width) * sign;
+const panel = dialPath(c, `M${x} ${y}H${inner}Q${inner + sign * 1.5} 0 ${inner} ${-y}H${x}Z`, 0.65, c.glyph);
+panel.attrs.opacity = known ? 0.86 : 0.36;
+n.push(panel);
+}
+} else if (drop > 0) {
+const sheet = dialPath(c, `M${-span} ${y}h${w}v${drop}h${-w}Z`, 0.25, c.glyph);
+sheet.attrs.opacity = known ? 0.46 : 0.17;
+n.push(sheet);
+let bands = `M${-span} ${y + drop}h${w}`;
+if (style !== 'roller') {
+for (let k = slats ? 2 : 3; k < drop; k += slats ? 2 : 3) bands += `M${-span} ${y + k}h${w}`;
+}
+n.push(dialPath(c, bands, 0.98));
+}
+n.push(dialPath(c, door ? 'M-8-5L0-8L8-5' : `M${-span - 0.4} ${y}h${w + 0.8}`, 1.45));
+return n;
+}
 MARKERS.cover = {
-curtain: (c) => {
-const u = c.R / 10;
-const n = [body(c), ln(c, c.cx - 5.4 * u, c.cy - 4.2 * u, c.cx + 5.4 * u, c.cy - 4.2 * u, 1.4)];
-for (let i = -1; i <= 1; i += 2) n.push(d(c, `M ${c.cx + i * 2 * u} ${c.cy - 4 * u} q ${i * 2.6 * u} ${3.4 * u} 0 ${7.4 * u}`, 1.2));
+curtain: c => shadeMarker(c, 'curtain'),
+roller: c => shadeMarker(c, 'roller'),
+venetian: c => shadeMarker(c, 'venetian'),
+shutter: c => shadeMarker(c, 'shutter'),
+awning(c) {
+if (c.positionUnknown) return [boxBody(c, c.R * 2.1, c.R * 1.35), unknownReading(c)];
+const length = 2 + 10 * Math.max(0, Math.min(100, num(c.pct, 60))) / 100;
+const y = length - 6;
+const n = [boxBody(c, c.R * 2.1, c.R * 1.35, c.R * 0.1)];
+let stripes = '';
+for (const x of [-8, -2, 4]) stripes += `M${x} -6h3l1 ${length}h-3Z`;
+n.push(dialPath(c, stripes, 0.3, c.glyph), dialPath(c, `M-9 ${y}H9`, 1.2));
 return n;
-},
-roller: (c) => {
-const u = c.R / 10;
-const pos = Math.max(0, Math.min(100, num(c.pct, 50))) / 100;
-return [body(c), mk('rect', { x: c.cx - 5 * u, y: c.cy - 4.6 * u, width: 10 * u, height: Math.max(1.2, 8.6 * u * (1 - pos)), fill: c.glyph, opacity: 0.3 }), ln(c, c.cx - 5.4 * u, c.cy - 4.6 * u, c.cx + 5.4 * u, c.cy - 4.6 * u, 1.4)];
-},
-venetian: (c) => {
-const u = c.R / 10;
-const n = [body(c)];
-for (let i = 0; i < 5; i++) n.push(ln(c, c.cx - 4.6 * u, c.cy - 4 * u + i * 2 * u, c.cx + 4.6 * u, c.cy - 4 * u + i * 2 * u, 1.1));
-return n;
-},
-shutter: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 1.9, c.R * 1.9, 0.8 * u)];
-for (let i = 0; i < 4; i++) n.push(ln(c, c.cx - c.R * 0.8, c.cy - c.R * 0.6 + i * c.R * 0.4, c.cx + c.R * 0.8, c.cy - c.R * 0.6 + i * c.R * 0.4, 1));
-return n;
-},
-awning: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 2.1, c.R * 1.35, 1 * u)];
-for (let i = 0; i < 5; i++) n.push(mk('path', { d: `M ${c.cx - c.R * 0.85 + i * c.R * 0.42} ${c.cy - c.R * 0.62} L ${c.cx - c.R * 0.72 + i * c.R * 0.36} ${c.cy + c.R * 0.55}`, fill: 'none', stroke: c.glyph, 'stroke-width': 1 }));
-n.push(ln(c, c.cx - c.R, c.cy + c.R * 0.56, c.cx + c.R, c.cy + c.R * 0.56, 1.4));
-return face(c, n);
 },
 damper: (c) => {
 const u = c.R / 10;
 return face(c, [boxBody(c, c.R * 2, c.R * 1.25, 1 * u), ln(c, c.cx - c.R * 0.72, c.cy + c.R * 0.45, c.cx + c.R * 0.72, c.cy - c.R * 0.45, 1.8), dot(c, c.cx, c.cy, 1.1 * u)]);
 },
 projection: (c) => {
+if (c.positionUnknown) return [body(c), unknownReading(c)];
 const u = c.R / 10;
 const pos = Math.max(0, Math.min(100, num(c.pct, 100))) / 100;
 const drop = Math.max(1.2, 8 * u * pos);
@@ -2583,26 +3712,69 @@ ln(c, c.cx - 5.2 * u, c.cy - 3 * u + drop, c.cx + 5.2 * u, c.cy - 3 * u + drop, 
 ];
 },
 };
+function washerFace(c, w, h, top) {
+const x = c.cx, y = c.cy + h * 0.09, t = c.cy - h * 0.371;
+const r = Math.min(w, h) * (top ? 0.26 : 0.326);
+const n = [vent(c, x - w * 0.39, t - r * 0.108, w * 0.29, r * 0.216),
+indicator(c, x + w * 0.31, t, r * 0.145)];
+if (top) n.push(mk('rect', { x: x - w * 0.416, y: y - h * 0.319, width: w * 0.832,
+height: h * 0.638, rx: r * 0.41, stroke: c.glyph, 'stroke-width': r * 0.12, fill: 'none' }));
+n.push(mk('circle', { cx: x, cy: y, r, fill: c.relief ? 'url(#fpsChrome)' : c.glyph,
+stroke: c.line, 'stroke-width': r * 0.11 }));
+if (!c.relief) {
+n.push(dot(c, x, y, r * 0.69, c.fill), dot(c, x, y, r * 0.42, c.glyph));
+return n;
+}
+n.push(dot(c, x, y, r * 0.79, '#172739'),
+dot(c, x, y, r * 0.67, c.on ? '#307a94' : '#40596f'),
+mk('path', { d: `M${x - r * 0.6} ${y + r * 0.14}q${r * 0.3} ${-r * 0.29} ${r * 0.6} 0t${r * 0.6} 0a${r * 0.62} ${r * 0.62} 0 0 1 ${-r * 1.2} 0Z`,
+fill: c.on ? '#91e6f7' : '#a3becf', opacity: c.on ? 0.95 : 0.48,
+...(c.spin ? { class: 'fps-spin', style: `--fps-o:${x}px ${y}px;--fps-d:2.4s` } : {}) }),
+dot(c, x, y, r * 0.72, 'url(#fpsLens)'),
+dot(c, x + w * 0.055, t, r * 0.198, 'url(#fpsChrome)'),
+mk('path', { d: `M${x - r * 0.48} ${y - r * 0.18}Q${x - r * 0.4} ${y - r * 0.46} ${x - r * 0.12} ${y - r * 0.52}`,
+stroke: '#f2fbff', 'stroke-width': r * 0.11, 'stroke-linecap': 'round', fill: 'none' }));
+return n;
+}
+function washer(c, top) {
+const w = c.R * (top ? 1.7 : 1.8), h = c.R * (top ? 2 : 1.9);
+return [...appliance(c, w, h), ...washerFace(c, w, h, top)];
+}
 MARKERS.laundry = {
-frontload: (c) => {
-const u = c.R / 10;
-return [boxBody(c, c.R * 1.8, c.R * 1.9, 1.2 * u), mk('circle', { cx: c.cx, cy: c.cy + 0.6 * u, r: c.R * 0.5, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3, class: c.spin ? 'fps-spin' : null, style: c.spin ? `--fps-o:${c.cx}px ${c.cy + 0.6 * u}px;--fps-d:2.4s` : null }), ln(c, c.cx - c.R * 0.7, c.cy - c.R * 0.68, c.cx + c.R * 0.2, c.cy - c.R * 0.68, 1.1)];
+frontload(c) {
+if (c.device !== 'dryer') return washer(c, false);
+const n = appliance(c, c.R * 1.8, c.R * 1.9);
+n.push(dialPath(c, 'M-6-6h5M4-6h1', 1.6),
+dot(c, c.cx, c.cy + c.R * 0.16, c.R * 0.59, c.relief ? '#392c39' : c.glyph),
+dialPath(c, 'M-3 4q-1-1 0-2t0-2M0 5q-1-2 0-3t0-3M3 4q-1-1 0-2t0-2', 1.2, 'none', c.relief ? '#ffcc86' : c.fill));
+if (c.relief) n.push(dot(c, c.cx, c.cy + c.R * 0.16, c.R * 0.59, 'url(#fpsLens)'));
+return n;
 },
-toploaded: (c) => {
-const u = c.R / 10;
-return [boxBody(c, c.R * 1.7, c.R * 2, 1.2 * u), ln(c, c.cx - c.R * 0.75, c.cy - c.R * 0.5, c.cx + c.R * 0.75, c.cy - c.R * 0.5, 1.2), mk('circle', { cx: c.cx, cy: c.cy + c.R * 0.3, r: c.R * 0.42, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 })];
-},
+toploaded: c => washer(c, true),
 dishwasher: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 1.8, c.R * 1.9, 1.2 * u), ln(c, c.cx - c.R * 0.8, c.cy - c.R * 0.55, c.cx + c.R * 0.8, c.cy - c.R * 0.55, 1.2)];
-for (let i = 0; i < 2; i++) n.push(ln(c, c.cx - c.R * 0.55, c.cy + i * c.R * 0.5, c.cx + c.R * 0.55, c.cy + i * c.R * 0.5, 1));
+const r = c.R, x = c.cx, y = c.cy;
+const detailed = hasFinish(c);
+const n = detailed ? appliance(c, r * 1.8, r * 1.9) : [boxBody(c, r * 1.8, r * 1.9, r * 0.12)];
+n.push(ln(c, x - r * 0.8, y - r * 0.5, x + r * 0.8, y - r * 0.5, r * 0.095),
+ln(c, x - r * 0.48, y - r * 0.73, x + r * 0.18, y - r * 0.73, r * 0.15),
+detailed ? indicator(c, x + r * 0.58, y - r * 0.73, r * 0.09) : dot(c, x + r * 0.58, y - r * 0.73, r * 0.09));
+for (const f of [-0.42, 0, 0.42]) {
+n.push(mk('ellipse', { cx: x + r * f, cy: y + r * 0.18, rx: r * 0.2, ry: r * 0.42,
+fill: detailed ? '#edf6fc' : 'none', stroke: c.glyph, 'stroke-width': r * 0.095 }));
+}
+n.push(d(c, `M${x - r * 0.71} ${y + r * 0.38}l${r * 0.12} ${r * 0.28}h${r * 1.18}l${r * 0.12} ${-r * 0.28}`, r * 0.13));
 return n;
 },
 };
 MARKERS.robot = {
-round: (c) => {
-const u = c.R / 10;
-return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy - c.R * 0.6, 1 * u)];
+round(c) {
+const mop = c.device === 'mop_robot';
+const n = [body(c), dialPath(c, 'M-7-3A7.6 7.6 0 0 1 7-3', 1.6),
+dot(c, c.cx, c.cy - c.R * 0.19, c.R * 0.28, c.relief ? '#23334a' : c.glyph)];
+if (mop) n.push(dialPath(c, 'M-6 3H6Q0 12-6 3Z', 0.9, c.relief ? '#77c9e7' : c.glyph));
+else n.push(dialPath(c, 'M-5 4Q0 7 5 4', 1.55));
+if (c.relief) n.push(dot(c, c.cx, c.cy - c.R * 0.19, c.R * 0.18, 'url(#fpsLens)'));
+return n;
 },
 dock: (c) => {
 const u = c.R / 10;
@@ -2612,12 +3784,11 @@ handheld: (c) => {
 const u = c.R / 10;
 return face(c, [body(c), d(c, `M ${c.cx - 4.4 * u} ${c.cy + 3 * u} l ${4 * u} ${-4.4 * u} l ${4.4 * u} 0`, 1.4), rect(c, c.cx + 2.4 * u, c.cy - 3 * u, 3 * u, 3.2 * u, { rx: 0.6 * u })]);
 },
-purifier: (c) => {
-const u = c.R / 10;
-const n = [boxBody(c, c.R * 1.2, c.R * 2, 2 * u)];
-for (let i = -1; i <= 1; i++) n.push(d(c, `M ${c.cx + i * 2 * u} ${c.cy + 1 * u} q ${1.6 * u} ${-2.4 * u} 0 ${-4.4 * u}`, 1.1, c.spin));
-return n;
-},
+purifier: c => [
+boxBody(c, c.R * 1.35, c.R * 2, c.R * 0.24),
+dialPath(c, 'M-4-6H4M-4 2H4M-4 5H4', 1.4),
+indicator(c, c.cx, c.cy - c.R * 0.2, c.R * 0.14),
+],
 mower: (c) => {
 const u = c.R / 10;
 return face(c, [
@@ -2648,65 +3819,101 @@ const u = c.R / 10;
 return [body(c), d(c, `M ${c.cx} ${c.cy - 4.4 * u} v ${5.4 * u}`, 1.5), mk('circle', { cx: c.cx, cy: c.cy + 2.8 * u, r: 1.9 * u, fill: c.on ? c.accent : 'none', stroke: c.glyph, 'stroke-width': 1.3 })];
 },
 };
+function plantPath(c, path, stroke, width, fill = 'none') {
+return mk('path', { d: path, stroke, 'stroke-width': width, fill, 'stroke-linejoin': 'round',
+transform: `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})` });
+}
+function waterRipples({ x, y, width, height }) {
+return plantPath({ X: x, Y: y, W: width, H: height },
+'M35 29q7 -5 14 0t14 0t14 0M19 64q8 -5 16 0t16 0t16 0M46 76q8 -5 16 0t16 0', '#acf2fb', 2.5);
+}
+function instrument(c, shell, ...details) {
+const n = [shell];
+if (hasFinish(c)) n.push(mk(shell.tag, { ...shell.attrs, stroke: 'none', 'pointer-events': 'none',
+fill: shell.tag === 'circle' ? 'url(#fpsLens)' : 'url(#fpsFold)' }));
+return n.concat(details);
+}
+function dialPath(c, path, width = 1.4, fill = 'none', stroke = c.glyph) {
+return mk('path', { d: path, fill, stroke, 'stroke-width': width, 'stroke-linejoin': 'round',
+'stroke-linecap': 'round', transform: `translate(${c.cx} ${c.cy}) scale(${c.R / 10})` });
+}
 MARKERS.energy = {
-bolt: (c) => {
-const u = c.R / 10;
-return [body(c), d(c, `M ${c.cx + 1.4 * u} ${c.cy - 5.4 * u} L ${c.cx - 3 * u} ${c.cy + 0.6 * u} L ${c.cx + 0.4 * u} ${c.cy + 0.6 * u} L ${c.cx - 1 * u} ${c.cy + 5.4 * u} L ${c.cx + 3.4 * u} ${c.cy - 0.8 * u} L ${c.cx} ${c.cy - 0.8 * u} Z`, 1.2)];
+bolt(c) {
+return instrument(c, body(c), dialPath(c, 'M2 -6.8L-4 1H0L-2 6.8L4 -1H0Z',
+1.2, c.on ? c.accent : c.glyph));
 },
-meter: (c) => {
+meter(c) {
 const u = c.R / 10;
-const n = [boxBody(c, c.R * 1.7, c.R * 1.9, 1.4 * u), mk('circle', { cx: c.cx, cy: c.cy - c.R * 0.4, r: c.R * 0.4, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 })];
-n.push(rect(c, c.cx - c.R * 0.6, c.cy + c.R * 0.28, c.R * 1.2, c.R * 0.42, { 'stroke-width': 1 }));
+if (c.device === 'pressure_sensor') return instrument(c, body(c),
+dialPath(c, 'M-5 4A6.4 6.4 0 1 1 5 4M-5 0H-4M5 0H4M0 -5V-4M0 0L-3 -3M-2 4H2V7H-2Z',
+1.25, c.relief ? 'url(#fpsBowl)' : 'none'), dot(c, c.cx, c.cy, u * 1.5));
+const n = instrument(c, boxBody(c, 17 * u, 19 * u, 1.4 * u),
+dialPath(c, 'M-5 0A5 5 0 0 1 5 0ZM0 0L2 -3M-6 3H6V7H-6Z', 1.1));
+if (c.relief) n.push(dialPath(c, 'M-3 4V6M0 4V6M3 4V6', 1.4));
 return n;
 },
-battery: (c) => {
+battery(c) {
 const u = c.R / 10;
 const lvl = Math.max(0, Math.min(100, num(c.pct, 70))) / 100;
-const w = c.R * 1.1, h = c.R * 1.8;
-const x = c.cx - w / 2, y = c.cy - h / 2 + 1 * u;
-return [
-boxBody(c, w, h, 1 * u),
-mk('rect', { x: c.cx - 1.6 * u, y: y - 2.4 * u, width: 3.2 * u, height: 1.6 * u, rx: 0.5 * u, fill: c.line }),
-mk('rect', { x: x + 1.4, y: y + h - (h - 2.8) * lvl - 1.4, width: w - 2.8, height: Math.max(1, (h - 2.8) * lvl), fill: c.on ? c.accent : c.glyph, opacity: 0.4, rx: 0.8 }),
-];
+const depth = 15 * u * lvl;
+if (c.device === 'ups') return instrument(c, boxBody(c, 17 * u, 18 * u, 1.5 * u),
+dialPath(c, 'M-6 -6H0V-1H-6ZM-6 3H0M-6 6H0', 1.3),
+mk('rect', { x: c.cx + 2 * u, y: c.cy + 7.5 * u - depth, width: 4.5 * u, height: depth,
+fill: c.on ? c.accent : c.glyph, opacity: 0.85, rx: u }));
+const n = instrument(c, boxBody(c, 11 * u, 18 * u, u),
+mk('rect', { x: c.cx - 2 * u, y: c.cy - 11 * u, width: 4 * u, height: 2 * u, rx: 0.5 * u, fill: c.line }),
+mk('rect', { x: c.cx - 4 * u, y: c.cy + 7.5 * u - depth, width: 8 * u, height: depth,
+fill: c.on ? c.accent : c.glyph, opacity: 0.8, rx: 0.8 * u }));
+if (c.relief) n.push(dialPath(c, 'M-4 -3.75H4M-4 0H4M-4 3.75H4', 0.8, 'none', c.fill));
+return n;
 },
-inverter: (c) => {
+inverter(c) {
 const u = c.R / 10;
-return [boxBody(c, c.R * 1.6, c.R * 1.9, 1.2 * u), d(c, `M ${c.cx - 3.4 * u} ${c.cy + 1 * u} q ${1.7 * u} ${-4 * u} ${3.4 * u} 0 q ${1.7 * u} ${4 * u} ${3.4 * u} 0`, 1.3)];
+const n = instrument(c, boxBody(c, 16 * u, 19 * u, 1.2 * u),
+dialPath(c, 'M-5 -1Q-2.5 -7 0 -1T5 -1', 1.6));
+if (c.relief) n.push(dialPath(c, 'M-4 4H4M-4 6H4', 1), indicator(c, 4 * u + c.cx, c.cy - 6 * u, u));
+return n;
 },
 };
 MARKERS.valve = {
-gate: (c) => {
-const u = c.R / 10;
-return [body(c), mk('path', { d: `M ${c.cx - 4.4 * u} ${c.cy - 3.2 * u} L ${c.cx - 4.4 * u} ${c.cy + 3.2 * u} L ${c.cx} ${c.cy} Z`, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), mk('path', { d: `M ${c.cx + 4.4 * u} ${c.cy - 3.2 * u} L ${c.cx + 4.4 * u} ${c.cy + 3.2 * u} L ${c.cx} ${c.cy} Z`, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), ln(c, c.cx, c.cy, c.cx, c.cy - 4.6 * u, 1.3)];
+gate(c) {
+const fill = c.relief ? 'url(#fpsChrome)' : 'none';
+return instrument(c, body(c), dialPath(c, 'M-6 -2L6 6V-2L-6 6ZM0 2V-5M-3 -5H3', 1.3, fill));
 },
-ball: (c) => {
-const u = c.R / 10;
-return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.46, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), ln(c, c.cx - c.R * 0.9, c.cy, c.cx + c.R * 0.9, c.cy, 1.2), ln(c, c.cx, c.cy - c.R * 0.46, c.cx, c.cy - c.R, 1.4)];
-},
-solenoid: (c) => {
-const u = c.R / 10;
-const n = [body(c), ln(c, c.cx - c.R * 0.9, c.cy + 2 * u, c.cx + c.R * 0.9, c.cy + 2 * u, 1.3)];
-for (let i = 0; i < 3; i++) n.push(mk('circle', { cx: c.cx - 2.2 * u + i * 2.2 * u, cy: c.cy - 2 * u, r: 1.4 * u, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 }));
+ball(c) {
+const n = instrument(c, body(c), dialPath(c, 'M-8 0H8', 3),
+mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.48, fill: c.relief ? 'url(#fpsChrome)' : c.fill,
+stroke: c.glyph, 'stroke-width': c.R * 0.12 }));
+const lever = c.on ? 'M0 0H8' : 'M0 0V-8';
+n.push(dialPath(c, lever, 3.2), dialPath(c, lever, 1.5, 'none', c.on ? c.accent : c.fill));
 return n;
+},
+solenoid(c) {
+if (c.device === 'sprinkler') return instrument(c, body(c),
+dialPath(c, 'M-5 6H5M0 6V1M-2 1H2', 2),
+dialPath(c, 'M-1 -1Q-4 -6 -7 -2M1 -1Q4 -6 7 -2M0 -3V-7', 1.5,
+'none', c.on ? c.accent : c.glyph));
+return instrument(c, body(c), dialPath(c, 'M-7 4H7M0 4V1M-5 -5H5V1H-5Z',
+1.4, c.relief ? 'url(#fpsChrome)' : 'none'), dialPath(c, 'M-4 0L-2 -4M-1 0L1 -4M2 0L4 -4', 1));
 },
 };
 MARKERS.solar = {
-panel: (c) => {
-const u = c.R / 10;
-const n = [mk('path', { d: `M ${c.cx - c.R} ${c.cy + c.R * 0.66} L ${c.cx - c.R * 0.6} ${c.cy - c.R * 0.66} L ${c.cx + c.R} ${c.cy - c.R * 0.66} L ${c.cx + c.R * 0.6} ${c.cy + c.R * 0.66} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.3, 'stroke-linejoin': 'round' })];
-for (let i = 1; i <= 2; i++) n.push(ln(c, c.cx - c.R + i * c.R * 0.53, c.cy + c.R * 0.66, c.cx - c.R * 0.6 + i * c.R * 0.53, c.cy - c.R * 0.66, 1));
-n.push(ln(c, c.cx - c.R * 0.8, c.cy, c.cx + c.R * 0.8, c.cy, 1));
+panel(c) {
+const n = instrument(c, dialPath(c, 'M-10 6.6L-6 -6.6H10L6 6.6Z', 1.3, c.fill, c.line),
+dialPath(c, 'M-4.67 6.6L-0.67 -6.6M0.67 6.6L4.67 -6.6M-8 0H8', 0.9));
+if (c.relief) n.push(dialPath(c, 'M-7 3L-1 -6H2L-6 6H-8Z', 0, '#ffffff40'));
 return n;
 },
-array: (c) => {
-const u = c.R / 10;
-const one = (dy) => mk('path', { d: `M ${c.cx - c.R} ${c.cy + dy + c.R * 0.3} L ${c.cx - c.R * 0.75} ${c.cy + dy - c.R * 0.3} L ${c.cx + c.R} ${c.cy + dy - c.R * 0.3} L ${c.cx + c.R * 0.75} ${c.cy + dy + c.R * 0.3} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2, 'stroke-linejoin': 'round' });
-return [one(-c.R * 0.42), one(c.R * 0.5)];
+array(c) {
+const n = instrument(c, dialPath(c, 'M-10 -1.2L-7.5 -7.2H10L7.5 -1.2ZM-10 8L-7.5 2H10L7.5 8Z',
+1.2, c.fill, c.line));
+if (c.relief) n.push(dialPath(c, 'M-4 -1.2L-1.5 -7.2M2 -1.2L4.5 -7.2M-4 8L-1.5 2M2 8L4.5 2', 0.9));
+return n;
 },
 };
 MARKERS.sense = {
-disc: (c) => [body(c)],
+disc: c => c.device === 'mosquito_trap'
+? [boxBody(c, c.R * 1.6, c.R * 2, c.R * 0.18)] : [body(c)],
 tag: (c) => {
 const u = c.R / 10;
 return [boxBody(c, c.R * 1.9, c.R * 1.3, 3 * u)];
@@ -2717,147 +3924,232 @@ return [boxBody(c, c.R * 1.7, c.R * 1.7, 1.4 * u)];
 },
 diamond: (c) => [mk('path', { d: `M ${c.cx} ${c.cy - c.R} L ${c.cx + c.R} ${c.cy} L ${c.cx} ${c.cy + c.R} L ${c.cx - c.R} ${c.cy} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 })],
 };
+function lampBody(c, shell, ...details) {
+if (!c.relief) return [shell, ...details];
+const lens = mk(shell.tag, { ...shell.attrs, fill: 'url(#fpsLens)', stroke: 'none' });
+return [shell, lens, ...details];
+}
+const lampShade = (c, path) => mk('path', {
+d: path, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2, 'stroke-linejoin': 'round',
+});
+const lampRim = (c, cx, cy, rx, ry) => mk('ellipse', {
+cx, cy, rx, ry, fill: c.glyph, opacity: 0.72,
+});
 MARKERS.chandelier = {
 classic: (c) => {
 const n = Math.max(3, Math.min(12, Math.round(num(c.p.count, 6))));
-const arm = c.R * 0.82;
-const nodes = [dot(c, c.cx, c.cy, c.R * 0.2, c.line)];
+const arm = c.R * 0.79, r = c.R * (n > 10 ? 0.15 : 0.2);
+const nodes = lampBody(c, body(c, { r: c.R * 0.24 }));
+let glints = '';
 for (let i = 0; i < n; i++) {
 const a = (c.facing + (i * 360) / n) * Math.PI / 180;
-const ex = c.cx + Math.cos(a) * arm, ey = c.cy + Math.sin(a) * arm;
-nodes.push(ln(c, c.cx, c.cy, ex, ey, 1));
-nodes.push(mk('circle', { cx: ex, cy: ey, r: c.R * 0.17, fill: c.on ? c.accent : c.fill, stroke: c.line, 'stroke-width': 1, opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1 }));
+const dx = Math.cos(a) * arm, dy = Math.sin(a) * arm;
+const x = c.cx + dx, y = c.cy + dy;
+nodes.push(ln(c, c.cx + dx * 0.3, c.cy + dy * 0.3, x, y, Math.max(0.7, c.R * 0.11)));
+nodes.push(mk('circle', { cx: x, cy: y, r, fill: c.on ? c.accent : c.fill, stroke: c.line, 'stroke-width': 1, opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1 }));
+if (c.relief) glints += `M${x - r * 0.48} ${y}q0 ${-r * 0.48} ${r * 0.48} ${-r * 0.48}`;
 }
+if (c.relief) nodes.push(mk('path', { d: glints, fill: 'none', stroke: '#fff', 'stroke-width': r * 0.46, 'stroke-linecap': 'round', opacity: 0.64 }));
 return nodes;
 },
 drum: (c) => {
 const n = Math.max(3, Math.min(10, Math.round(num(c.p.count, 5))));
-const w = c.R * 1.5, h = c.R * 1.05;
-const nodes = [boxBody(c, w, h, c.R * 0.12)];
+const { cx: x, cy: y, R: r } = c;
+const nodes = lampBody(c, boxBody(c, r * 1.7, r, r * 0.17));
+if (c.relief) nodes.push(
+d(c, `M${x - r * 0.59} ${y - r * 0.5}L${x} ${y - r * 0.95} ${x + r * 0.59} ${y - r * 0.5}`, r * 0.1),
+lampRim(c, x, y + r * 0.43, r * 0.82, r * 0.16),
+);
 for (let i = 0; i < n; i++) {
-const t = n === 1 ? 0.5 : i / (n - 1);
-const x = c.cx - w / 2 + 0.14 * w + t * 0.72 * w;
-nodes.push(bulbDot(c, x, c.cy + h / 2 - c.R * 0.08, c.R * 0.09));
+const dx = (i / (n - 1) - 0.5) * r * 1.28;
+nodes.push(bulbDot(c, x + dx, y + r * 0.49, r * Math.min(0.13, 0.58 / (n - 1))));
 }
 return face(c, nodes);
 },
 };
+function pendant(c, shade, top, bulbY, radius, rimWidth) {
+const { cx: x, cy: y, R: r } = c;
+const nodes = lampBody(c, shade, ln(c, x, y - r, x, y + r * top, r * 0.12));
+if (c.relief) {
+nodes.push(ln(c, x - r * 0.1, y + r * top, x + r * 0.1, y + r * top, r * 0.2));
+if (rimWidth) nodes.push(lampRim(c, x, y + r * (bulbY - 0.09), rimWidth * r, r * 0.11));
+}
+nodes.push(bulbDot(c, x, y + r * bulbY, radius * r));
+return face(c, nodes);
+}
 MARKERS.pendant = {
-dome: (c) => face(c, [
-ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.42, 1.2),
-mk('path', { d: `M ${c.cx - c.R * 0.78} ${c.cy - c.R * 0.1} A ${c.R * 0.78} ${c.R * 0.55} 0 0 1 ${c.cx + c.R * 0.78} ${c.cy - c.R * 0.1}`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-ln(c, c.cx - c.R * 0.78, c.cy - c.R * 0.1, c.cx + c.R * 0.78, c.cy - c.R * 0.1, 1.3),
-bulbDot(c, c.cx, c.cy + c.R * 0.14, c.R * 0.15),
-]),
-drum: (c) => face(c, [
-ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.5, 1.2),
-boxBody(c, c.R * 1.05, c.R * 0.85, c.R * 0.1),
-bulbDot(c, c.cx, c.cy + c.R * 0.42, c.R * 0.14),
-]),
-globe: (c) => face(c, [
-ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.6, 1.2),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-bulbDot(c, c.cx, c.cy, c.R * 0.24),
-]),
+dome: (c) => {
+const { cx: x, cy: y, R: r } = c;
+const shade = lampShade(c, `M${x - r * 0.83} ${y + r * 0.33}a${r * 0.83} ${r * 0.78} 0 0 1 ${r * 1.66} 0Z`);
+return pendant(c, shade, -0.45, 0.42, 0.22, 0.83);
+},
+drum: (c) => pendant(c, boxBody(c, c.R * 1.24, c.R * 0.92, c.R * 0.1), -0.46, 0.55, 0.17, 0.61),
+globe: (c) => pendant(c, body(c, { r: c.R * 0.67 }), -0.67, 0, 0.28),
 cluster: (c) => {
 const n = Math.max(2, Math.min(6, Math.round(num(c.p.count, 3))));
 const nodes = [];
-const span = c.R * 1.5;
+const span = c.R * 1.5, r = Math.min(c.R * 0.25, span * 0.42 / (n - 1));
+let glints = '';
 for (let i = 0; i < n; i++) {
-const t = n === 1 ? 0.5 : i / (n - 1);
-const x = c.cx - span / 2 + span * t;
-const dy = Math.sin(t * Math.PI) * c.R * 0.35;
-nodes.push(ln(c, x, c.cy - c.R, x, c.cy - c.R * 0.35 + dy, 1));
-nodes.push(mk('circle', { cx: x, cy: c.cy + dy, r: c.R * 0.24, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
-nodes.push(bulbDot(c, x, c.cy + dy, c.R * 0.09));
+const t = i / (n - 1);
+const x = c.cx + span * (t - 0.5), y = c.cy + Math.sin(t * Math.PI) * c.R * 0.45;
+nodes.push(body(c, { cx: x, cy: y, r, 'stroke-width': Math.min(1.2, r * 0.5) }));
+nodes.push(ln(c, x, c.cy - c.R * 0.88, x, y - r, c.R * 0.09));
+nodes.push(bulbDot(c, x, y, r * 0.43));
+if (c.relief) glints += `M${x - r} ${y}a${r} ${r} 0 0 1 ${r * 2} 0Z`;
 }
+if (c.relief) nodes.push(
+ln(c, c.cx - span * 0.6, c.cy - c.R * 0.88, c.cx + span * 0.6, c.cy - c.R * 0.88, c.R * 0.16),
+mk('path', { d: glints, fill: 'url(#fpsLens)' }),
+);
 return face(c, nodes);
 },
 };
 MARKERS.floor_lamp = {
-torchiere: (c) => face(c, [
-ln(c, c.cx, c.cy + c.R * 0.92, c.cx, c.cy - c.R * 0.35, 1.4),
-mk('ellipse', { cx: c.cx, cy: c.cy + c.R * 0.92, rx: c.R * 0.42, ry: c.R * 0.12, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }),
-mk('path', { d: `M ${c.cx - c.R * 0.5} ${c.cy - c.R * 0.35} L ${c.cx - c.R * 0.28} ${c.cy - c.R * 0.88} L ${c.cx + c.R * 0.28} ${c.cy - c.R * 0.88} L ${c.cx + c.R * 0.5} ${c.cy - c.R * 0.35} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-bulbDot(c, c.cx, c.cy - c.R * 0.6, c.R * 0.13),
-]),
+torchiere: (c) => {
+const { cx: x, cy: y, R: r } = c;
+const shade = lampShade(c, `M${x - r * 0.68} ${y - r * 0.75}h${r * 1.36}Q${x} ${y + r * 0.32} ${x - r * 0.68} ${y - r * 0.75}Z`);
+return face(c, lampBody(c, shade,
+ln(c, x, y + r * 0.86, x, y - r * 0.22, r * 0.16),
+lampRim(c, x, y + r * 0.86, r * 0.46, r * 0.14),
+...(c.relief ? [lampRim(c, x, y - r * 0.75, r * 0.68, r * 0.13)] : []),
+bulbDot(c, x, y - r * 0.79, r * 0.18),
+));
+},
 arc: (c) => {
-const headX = c.cx + c.R * 0.55, headY = c.cy - c.R * 0.85;
-return face(c, [
-mk('ellipse', { cx: c.cx - c.R * 0.35, cy: c.cy + c.R * 0.92, rx: c.R * 0.4, ry: c.R * 0.11, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }),
-mk('path', { d: `M ${c.cx - c.R * 0.35} ${c.cy + c.R * 0.9} Q ${c.cx - c.R * 0.35} ${c.cy - c.R * 0.7} ${headX} ${headY}`, fill: 'none', stroke: c.line, 'stroke-width': 1.4 }),
-mk('circle', { cx: headX, cy: headY, r: c.R * 0.24, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-bulbDot(c, headX, headY, c.R * 0.1),
-]);
+const { cx: x, cy: y, R: r } = c;
+const hx = x + r * 0.54, hy = y - r * 0.31;
+const shade = lampShade(c, `M${hx - r * 0.4} ${hy}a${r * 0.4} ${r * 0.46} 0 0 1 ${r * 0.8} 0Z`);
+return face(c, lampBody(c, shade,
+d(c, `M${x - r * 0.5} ${y + r * 0.86}Q${x - r * 0.5} ${y - r * 1.16} ${hx} ${hy - r * 0.46}`, r * 0.16),
+lampRim(c, x - r * 0.5, y + r * 0.86, r * 0.42, r * 0.14),
+...(c.relief ? [lampRim(c, hx, hy, r * 0.4, r * 0.08)] : []),
+bulbDot(c, hx, hy + r * 0.08, r * 0.16),
+));
 },
 };
+function reflector(c, y, r) {
+return mk('circle', {
+cx: c.cx, cy: y, r, fill: c.glyph, 'fill-opacity': 0.24,
+stroke: c.glyph, 'stroke-width': c.R * 0.13, 'stroke-opacity': 0.8,
+});
+}
+function glassEdge(c, y, r) {
+return mk('path', {
+d: `M${c.cx - r} ${y}a${r} ${r} 0 0 1 ${r} ${-r}`,
+fill: 'none', stroke: '#fff', opacity: 0.72, 'stroke-width': r * 0.22, 'stroke-linecap': 'round',
+});
+}
 MARKERS.spot = {
-recessed: (c) => [
-body(c),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.56, fill: 'none', stroke: c.glyph, 'stroke-width': 0.9, opacity: 0.75 }),
-bulbDot(c, c.cx, c.cy, c.R * 0.3),
-],
-gimbal: (c) => face(c, [
-body(c),
-mk('circle', { cx: c.cx, cy: c.cy - c.R * 0.2, r: c.R * 0.46, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.4 : 1 }),
-bulbDot(c, c.cx, c.cy - c.R * 0.2, c.R * 0.24),
-]),
-surface: (c) => [
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.62, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.95, fill: 'none', stroke: c.line, 'stroke-width': 1, opacity: 0.6 }),
-bulbDot(c, c.cx, c.cy, c.R * 0.28),
-],
-cob: (c) => [
-body(c),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.7, fill: 'none', stroke: c.glyph, 'stroke-width': 0.8, opacity: 0.5 }),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.4, fill: 'none', stroke: c.glyph, 'stroke-width': 0.8, opacity: 0.7 }),
-bulbDot(c, c.cx, c.cy, c.R * 0.17),
-],
+recessed: (c) => lampBody(c, body(c),
+reflector(c, c.cy, c.R * 0.65),
+bulbDot(c, c.cx, c.cy, c.R * 0.34),
+...(c.relief ? [glassEdge(c, c.cy, c.R * 0.51)] : []),
+),
+gimbal: (c) => {
+const { cx: x, cy: y, R: r } = c;
+const pivot = y - r * 0.24;
+return face(c, lampBody(c, body(c),
+...(c.relief ? [d(c, `M${x - r * 0.84} ${pivot}h${r * 0.27}M${x + r * 0.57} ${pivot}h${r * 0.27}`, r * 0.16)] : []),
+reflector(c, pivot, r * 0.54),
+bulbDot(c, x, pivot, r * 0.29),
+...(c.relief ? [glassEdge(c, pivot, r * 0.42)] : []),
+));
+},
+surface: (c) => lampBody(c, body(c, { r: c.R * 0.67 }),
+mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.93, fill: 'none', stroke: c.line, 'stroke-width': c.R * 0.13, opacity: 0.82 }),
+bulbDot(c, c.cx, c.cy, c.R * 0.39),
+...(c.relief ? [glassEdge(c, c.cy, c.R * 0.51)] : []),
+),
+cob: (c) => lampBody(c, body(c),
+reflector(c, c.cy, c.R * 0.69),
+mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.42, fill: c.glyph, opacity: 0.7 }),
+bulbDot(c, c.cx, c.cy, c.R * 0.2),
+),
 };
 MARKERS.bollard = {
-cylinder: (c) => face(c, [
-boxBody(c, c.R * 0.7, c.R * 1.75, c.R * 0.14),
-mk('rect', { x: c.cx - c.R * 0.32, y: c.cy - c.R * 0.08, width: c.R * 0.64, height: c.R * 0.4, rx: c.R * 0.06, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.4 + 0.45 * num(c.bright, 1) : 0.4 }),
-]),
-dome_top: (c) => face(c, [
-mk('line', { x1: c.cx, y1: c.cy + c.R * 0.85, x2: c.cx, y2: c.cy - c.R * 0.15, stroke: c.line, 'stroke-width': c.R * 0.22 }),
-mk('path', { d: `M ${c.cx - c.R * 0.4} ${c.cy - c.R * 0.15} A ${c.R * 0.4} ${c.R * 0.32} 0 0 1 ${c.cx + c.R * 0.4} ${c.cy - c.R * 0.15} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-bulbDot(c, c.cx, c.cy - c.R * 0.28, c.R * 0.13),
-]),
+cylinder: (c) => {
+const { cx: x, cy: y, R: r } = c;
+return face(c, lampBody(c, boxBody(c, r * 0.86, r * 1.8, r * 0.19),
+rect(c, x - r * 0.4, y - r * 0.57, r * 0.8, r * 0.46, {
+rx: r * 0.09, fill: c.on ? c.accent : c.glyph, 'stroke-width': r * 0.1,
+opacity: c.on ? 0.4 + 0.45 * num(c.bright, 1) : 0.55,
+}),
+...(c.relief ? [
+lampRim(c, x, y - r * 0.8, r * 0.37, r * 0.095),
+lampRim(c, x, y + r * 0.81, r * 0.44, r * 0.11),
+] : []),
+));
+},
+dome_top: (c) => {
+const { cx: x, cy: y, R: r } = c;
+const cap = lampShade(c, `M${x - r * 0.61} ${y - r * 0.4}a${r * 0.61} ${r * 0.5} 0 0 1 ${r * 1.22} 0Z`);
+return face(c, lampBody(c, cap,
+ln(c, x, y + r * 0.78, x, y - r * 0.06, r * 0.34),
+bulbDot(c, x, y - r * 0.22, r * 0.25),
+...(c.relief ? [
+ln(c, x - r * 0.34, y, x + r * 0.34, y, r * 0.12),
+lampRim(c, x, y + r * 0.84, r * 0.36, r * 0.11),
+] : []),
+));
+},
 };
 MARKERS.garden_spike = {
-spot: (c) => face(c, [
-mk('path', { d: `M ${c.cx} ${c.cy + c.R * 0.95} L ${c.cx - c.R * 0.16} ${c.cy + c.R * 0.35} L ${c.cx + c.R * 0.16} ${c.cy + c.R * 0.35} Z`, fill: c.line }),
-mk('circle', { cx: c.cx, cy: c.cy + c.R * 0.05, r: c.R * 0.42, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-mk('path', { d: `M ${c.cx - c.R * 0.28} ${c.cy - c.R * 0.35} L ${c.cx - c.R * 0.52} ${c.cy - c.R * 0.95} L ${c.cx + c.R * 0.52} ${c.cy - c.R * 0.95} L ${c.cx + c.R * 0.28} ${c.cy - c.R * 0.35} Z`, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.2 + 0.3 * num(c.bright, 1) : 0.3 }),
-bulbDot(c, c.cx, c.cy - c.R * 0.02, c.R * 0.14),
-]),
-well: (c) => [
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.55, fill: 'none', stroke: c.line, 'stroke-width': 1.6 }),
-mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.32, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.35 + 0.55 * num(c.bright, 1) : 0.45 }),
-],
+spot: (c) => {
+const { cx: x, cy: y, R: r } = c;
+const head = lampShade(c, `M${x - r * 0.5} ${y - r * 0.42}h${r}l${-r * 0.14} ${r * 0.69}q${-r * 0.36} ${r * 0.2} ${-r * 0.72} 0Z`);
+return face(c, lampBody(c, head,
+mk('path', { d: `M${x} ${y + r}l${-r * 0.2} ${-r * 0.67}h${r * 0.4}Z`, fill: c.line }),
+mk('path', {
+d: `M${x - r * 0.38} ${y - r * 0.42}l${-r * 0.32} ${-r * 0.56}h${r * 1.4}l${-r * 0.32} ${r * 0.56}Z`,
+fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.2 + 0.3 * num(c.bright, 1) : 0.3,
+}),
+bulbDot(c, x, y - r * 0.4, r * 0.2),
+...(c.relief ? [ln(c, x - r * 0.46, y + r * 0.1, x + r * 0.46, y + r * 0.1, r * 0.15)] : []),
+));
+},
+well: (c) => {
+const { cx: x, cy: y, R: r } = c;
+return lampBody(c, body(c, { r: r * 0.82 }),
+bulbDot(c, x, y, r * 0.44),
+...(c.relief ? [
+d(c, `M${x - r * 0.67} ${y}h${r * 0.08}M${x + r * 0.59} ${y}h${r * 0.08}`, r * 0.14),
+glassEdge(c, y, r * 0.31),
+] : []),
+);
+},
 };
+function signPanel(c, board) {
+const { cx: x, cy: y } = c;
+const w = c.R * 2, h = (c.RY === undefined ? c.R * (board ? 0.35 : 0.45) : c.RY) * 2;
+const t = Math.min(w, h), radius = t * (board ? 0.12 : 0.18);
+const nodes = lampBody(c, boxBody(c, w, h, radius));
+if (c.on) {
+const halo = t * 0.28;
+nodes.push(rect(c, x - (w + halo) / 2, y - (h + halo) / 2, w + halo, h + halo, {
+rx: radius + halo / 2, stroke: c.accent, 'stroke-width': halo, opacity: 0.12 + 0.2 * num(c.bright, 1),
+}));
+}
+if (c.relief) {
+const offset = w * 0.5 - t * 0.14;
+nodes.push(dot(c, x - offset, y, t * 0.06), dot(c, x + offset, y, t * 0.06));
+}
+if (board) {
+nodes.push(
+ln(c, x - w * 0.29, y - h * 0.16, x + w * 0.29, y - h * 0.16, t * 0.16),
+ln(c, x - w * 0.2, y + h * 0.18, x + w * 0.2, y + h * 0.18, t * 0.1),
+);
+} else {
+nodes.push(
+ln(c, x - w * 0.24, y, x - w * 0.09, y, t * 0.19),
+ln(c, x + w * 0.09, y, x + w * 0.24, y, t * 0.19),
+);
+}
+return face(c, nodes);
+}
 MARKERS.signage = {
-plate: (c) => {
-const w = c.R * 2, h = (c.RY === undefined ? c.R * 0.45 : c.RY) * 2;
-const t = Math.min(w, h);
-return face(c, [
-...(c.on ? [mk('rect', { x: c.cx - w * 0.65, y: c.cy - h * 0.85, width: w * 1.3, height: h * 1.7, rx: t * 0.25, fill: c.accent, opacity: 0.12 + 0.2 * num(c.bright, 1) })] : []),
-boxBody(c, w, h, t * 0.18),
-ln(c, c.cx - w * 0.28, c.cy, c.cx - w * 0.06, c.cy, 1.6),
-ln(c, c.cx + w * 0.06, c.cy, c.cx + w * 0.28, c.cy, 1.6),
-]);
-},
-board: (c) => {
-const w = c.R * 2, h = (c.RY === undefined ? c.R * 0.35 : c.RY) * 2;
-const t = Math.min(w, h);
-return face(c, [
-...(c.on ? [mk('rect', { x: c.cx - w * 0.58, y: c.cy - h * 0.85, width: w * 1.16, height: h * 1.7, rx: t * 0.2, fill: c.accent, opacity: 0.1 + 0.2 * num(c.bright, 1) })] : []),
-boxBody(c, w, h, t * 0.12),
-ln(c, c.cx - w * 0.35, c.cy - h * 0.22, c.cx + w * 0.35, c.cy - h * 0.22, 1.3),
-ln(c, c.cx - w * 0.22, c.cy + h * 0.28, c.cx + w * 0.22, c.cy + h * 0.28, 1),
-]);
-},
+plate: (c) => signPanel(c, false),
+board: (c) => signPanel(c, true),
 };
 const MARKER_DEFAULT = {
 fan: 'blades3', camera: 'turret', screen: 'flat', speaker: 'box', cool: 'split',
@@ -2871,6 +4163,129 @@ bollard: 'cylinder', garden_spike: 'spot', spot: 'recessed', signage: 'plate',
 function variantsOf(family) {
 return MARKERS[family] ? Object.keys(MARKERS[family]) : [];
 }
+const DEVICE_FACES = {
+'fan.slim': {
+air_curtain: ['M-10-6H10V2H-10Z', 'M-8-3H8V0H-8Z',
+'M-6 5l-1 3M0 5v3M6 5l1 3', 'M-6-2H6'],
+},
+'alarm.smoke': {
+gas: ['M-9-6Q-9-9-6-9H6Q9-9 9-6V6Q9 9 6 9H-6Q-9 9-9 6Z',
+'M0-7C1-3 6-1 5 3A5 5 0 0 1-5 3Q-6-1 0-7Z', 'M0 0Q-4 4 0 5T0 0Z'],
+heat_detector: ['M0-9A9 9 0 1 1-.01-9Z', '', 'M-5 5Q-6 3-4 1T-4-3M0 5Q-2 3 0 0T0-6M4 5Q3 3 5 1T5-3'],
+co_sensor: ['M-9-7H9V7H-9Z', '', 'M-2-3Q-7-6-7 0T-2 3M1 0a2.5 4 0 1 0 5 0a2.5 4 0 1 0-5 0'],
+co2_sensor: ['M-10-7H10V7H-10Z', '', 'M-4-3Q-8-6-8 0T-4 3M-2-1a2.3 3.3 0 1 0 4.6 0a2.3 3.3 0 1 0-4.6 0M5 1Q9-1 8 2L5 5H8'],
+},
+'lock.keypad': {
+alarm_panel: ['M-9-8H9V8H-9Z', 'M-7-6H7V1H-7Z', 'M-5 5h1M0 5h1M5 5h1', 'M-4-3l2 2 4-4'],
+},
+'network.ap': {
+remote_hub: ['M-8-6Q0-10 8-6V6Q0 10-8 6Z', 'M-6-2H6V4H-6Z', 'M-2-5h4', 'M-3 1h.2M0 1h.2M3 1h.2'],
+},
+'power.module': {
+transformer: ['M-9-7H9V7H-9Z', '', 'M-6-4q5 1 0 3q5 1 0 3q5 1 0 3M6-4q-5 1 0 3q-5 1 0 3q-5 1 0 3M0-5V5'],
+},
+'power.symbol': {
+air_compressor: ['M-5-3A5 5 0 0 0-5 7H5A5 5 0 0 0 5-3Z',
+'M-5-3V-8H2V-3Z', 'M-4 7v2M5 7v2M-5 2h9M5-4V-7h2'],
+generator: ['M-10-7H10V7H-10Z', 'M-8-5H0V5H-8Z','M3-3h4M3 0h4M3 3h4', 'M-3-3L-6 1H-2L-5 4'],
+},
+'heat.oven': {
+oven: ['M-8-9H8Q9-9 9-8V8Q9 9 8 9H-8Q-9 9-9 8V-8Q-9-9-8-9Z',
+'M-6-2H6V6H-6Z', 'M-5-5h.5M0-5h.5M5-5h.5M-4 0h8', 'M-4 4h8'],
+microwave: ['M-9-7H9Q10-7 10-6V6Q10 7 9 7H-9Q-10 7-10 6V-6Q-10-7-9-7Z',
+'M-8-5H3V5H-8Z', 'M6-3h1M6 0h1M6 3h1', 'M-6 1l3-4M-4 3l3-4'],
+coffee: ['M-7-8Q-7-10-5-10H5Q7-10 7-8V8H8V10H-8V8H-7Z',
+'M-5-3H5V7H-5Z', 'M-3-7H3M-4 1H2V3Q2 6-1 6T-4 3ZM2 2h1q3 0 0 2', 'M-1-3v2'],
+air_fryer: ['M-7-5Q-7-9 0-9T7-5V6Q7 9 4 9H-4Q-7 9-7 6Z',
+'M-5-6H5V-2H-5Z', 'M-6 1H6M0 1V6', 'M-2-4h4'],
+rice_cooker: ['M-3-6V-9H3V-6Q9-6 9-1V4Q9 8 5 8H-5Q-9 8-9 4V-1Q-9-6-3-6Z',
+'M-4 1H4V6H-4Z', 'M-9-2H9', 'M-1 3h2'],
+},
+'heat.boiler': {
+kettle: ['M-6-5H3L6 4Q7 8 3 8H-5Q-9 8-8 4L-7 0L-10-5Z',
+'M-4-3H0L1 5H-5Z', 'M-4-8H1M5-4Q12-5 8 2L6 4', 'M-4 2h4'],
+geyser: ['M-7-6Q0-10 7-6V6Q0 10-7 6Z', 'M-2-4H2V0H-2Z',
+'M-6 4H6M-3 8v2M3 8v2', 'M0-3v2'],
+},
+'heat.element': {
+induction: ['M-9-8H9V8H-9Z', 'M-5-1a5 5 0 1 0 10 0a5 5 0 1 0-10 0',
+'M-2 6h4', 'M-2-1a2 2 0 1 1 4 0a2 2 0 1 1-4 0'],
+floor_heating: ['M-9-9H9V9H-9Z', '', 'M-6-5H4a2.5 2.5 0 0 1 0 5H-4a2.5 2.5 0 0 0 0 5H6'],
+},
+'heat.convector': {
+towel_rail: ['M-7-9H7V9H-7Z', 'M-4-3H3V7H-4Z', 'M-7-5H7M-7 2h3M3 2h4', 'M-2 5H1'],
+},
+'cool.portable': {
+freezer: ['M-7-9H7V9H-7Z', 'M-7-2H7V0H-7Z', 'M-4-6v1M-4 2v3'],
+wine_cooler: ['M-7-9H7V9H-7Z', 'M-5-6H5V7H-5Z', 'M-4-2H4M-4 2H4', 'M-1-8H1'],
+ice_maker: ['M-8-8H8V8H-8Z', 'M-6-5H6V6H-6Z', 'M-3-2l4-1 1 4-4 1Z', 'M-4 4h8'],
+},
+'network.server': {
+nas: ['M-9-7H9V7H-9Z', 'M-6-5H-2V5H-6ZM0-5H4V5H0Z', 'M7-3v1', 'M-4 3v.1M2 3v.1'],
+nvr: ['M-10-5H10V5H-10Z', 'M-8-2H2V2H-8Z', 'M6-1v2', 'M-6 0h6'],
+},
+'screen.box': {
+console: ['M-9-6H9V6H-9Z', 'M-6-4H2V4H-6Z', 'M5 0h1M-4 0h4M-2-2v4'],
+},
+'contact.reed': {
+glass_break: ['M-8-8H8V8H-8Z', '', 'M3-8L-2-1H2L-3 8M2-1L8-4M-2-1L-8-4'],
+},
+};
+function deviceFace(c, [outline, inset, controls, detail]) {
+const glass = c.relief ? '#213347' : c.glyph;
+const ink = c.on ? '#85f5ea' : '#e8f2ff';
+const nodes = [mk('path', { d: outline, fill: c.fill, stroke: c.line,
+'stroke-linejoin': 'round', 'stroke-width': c.on ? 1.7 : 1.35 })];
+if (hasFinish(c)) nodes.push(mk('path', { d: outline, fill: 'url(#fpsFold)' }));
+if (inset) nodes.push(mk('path', { d: inset, fill: glass, opacity: c.relief ? 1 : 0.55 }));
+nodes.push(d(c, controls, 1.65));
+if (detail && c.relief) nodes.push(mk('path', { d: detail, stroke: ink, fill: 'none',
+'stroke-width': 1.2, 'stroke-linecap': 'round', opacity: 0.84 }));
+return [{ tag: 'g', attrs: { transform: `translate(${c.cx} ${c.cy}) scale(${c.R / 10})` }, children: nodes }];
+}
+function wallHood(c, facing) {
+const w = c.R * 2, h = 2 * num(c.RY, c.R * 0.48);
+const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w / 3, h);
+const detailed = hasFinish(c);
+const metal = detailed ? 'url(#fpsChrome)' : c.fill;
+const rim = c.unbound ? '#526575' : c.line;
+const box = (left, top, width, height, fill, extra) => mk('rect', {
+x: x + w * left, y: y + h * top, width: w * width, height: h * height, fill, ...extra,
+});
+const n = [
+box(0, 0, 1, 1, '#75b7c9', { 'fill-opacity': 0.16, rx: u * 0.12 }),
+mk('path', { d: `M${x} ${y}v${h * 0.84}q0 ${h * 0.14} ${u * 0.14} ${h * 0.14}h${w * 0.085}`
++ `M${x + w} ${y}v${h * 0.84}q0 ${h * 0.14} ${-u * 0.14} ${h * 0.14}h${-w * 0.085}`,
+stroke: rim, fill: 'none', 'stroke-width': u * 0.055 }),
+box(0, 0, 1, 0.19, rim),
+box(0.012, 0.025, 0.976, 0.115, metal),
+box(0.405, 0.025, 0.19, 0.9, metal, {
+stroke: rim, 'stroke-width': u * 0.05, rx: u * 0.07,
+}),
+box(0.421, 0.57, 0.158, 0.28, detailed ? '#223446' : c.glyph, { rx: u * 0.05 }),
+];
+if (detailed) {
+let vents = '';
+for (const side of [0.044, 0.896]) {
+for (let i = 0; i < 4; i++) vents += `M${x + w * side} ${y + h * (0.34 + i * 0.13)}h${w * 0.06}`;
+}
+n.push(mk('path', { d: vents, stroke: '#324653', opacity: 0.8, 'stroke-width': u * 0.055 }));
+}
+n.push(dot(c, c.cx, y + h * 0.71, u * 0.082, c.on ? '#7dfce1' : detailed ? '#bbceda' : c.fill));
+return face({ ...c, facing }, n);
+}
+const HOUSINGS = new Set(['fan', 'camera', 'screen', 'speaker', 'heat', 'motion', 'contact',
+'lock', 'alarm', 'plug', 'power', 'switch', 'network', 'cover', 'robot', 'thermostat', 'sense']);
+function finishMarker(family, c, nodes) {
+if (!c.relief || !HOUSINGS.has(family) || c.fill === 'none' || c.fill === 'transparent') return nodes;
+const index = family === 'fan' && nodes[0]?.tag === 'g' ? 1 : 0;
+const shell = nodes[index];
+if (!shell || shell.attrs.fill !== c.fill || !['circle', 'rect', 'path'].includes(shell.tag)) return nodes;
+const finish = shell.tag === 'circle' ? 'fpsLens' : 'fpsFold';
+nodes.splice(index + 1, 0, mk(shell.tag, { ...shell.attrs, fill: `url(#${finish})`,
+stroke: 'none', 'pointer-events': 'none', opacity: 0.72 }));
+return nodes;
+}
 const SELF_FACING = new Map();
 function marker(family, variant, c) {
 const fam = MARKERS[family] || MARKERS.sense;
@@ -2878,17 +4293,26 @@ const name = fam[variant] ? variant : (fam[MARKER_DEFAULT[family]] ? MARKER_DEFA
 const fn = fam[name];
 if (!fn) return MARKERS.sense.disc(c);
 const facing = (((Number(c.facing) || 0) % 360) + 360) % 360;
-if (!facing) return fn(c);
+if (c.device?.startsWith('device.')) c = { ...c, device: c.device.slice(7) };
+if (family === 'fan' && name === 'caged' && c.device === 'hood') return wallHood(c, facing);
+const stock = DEVICE_FACES[family + '.' + name];
+const device = c.device;
+if (stock && Object.prototype.hasOwnProperty.call(stock, device)) {
+const nodes = deviceFace(c, stock[device]);
+if (facing) nodes[0].attrs.transform = `rotate(${facing} ${c.cx} ${c.cy}) ` + nodes[0].attrs.transform;
+return nodes;
+}
+if (!facing) return finishMarker(family, c, fn(c));
 const key = (MARKERS[family] ? family : 'sense') + ':' + name;
 if (!SELF_FACING.has(key)) {
 const at = (deg) => JSON.stringify(fn(Object.assign({}, c, { facing: deg })));
 SELF_FACING.set(key, at(0) !== at(90));
 }
-if (SELF_FACING.get(key)) return fn(c);
+if (SELF_FACING.get(key)) return finishMarker(family, c, fn(c));
 return [{
 tag: 'g',
 attrs: { transform: `rotate(${facing} ${c.cx} ${c.cy})` },
-children: fn(Object.assign({}, c, { facing: 0 })),
+children: finishMarker(family, c, fn(Object.assign({}, c, { facing: 0 }))),
 }];
 }
 const ICONS = {
@@ -2897,9 +4321,31 @@ power: () => [
 { tag: 'line', attrs: { x1: 0, y1: -6.2, x2: 0, y2: -0.6, 'stroke-width': 1.7, 'stroke-linecap': 'round' } },
 ],
 bulb: () => [
-{ tag: 'path', attrs: { d: 'M 0 -6 A 4.4 4.4 0 0 1 2.6 1.6 L -2.6 1.6 A 4.4 4.4 0 0 1 0 -6 Z', fill: 'none', 'stroke-width': 1.4 } },
-{ tag: 'line', attrs: { x1: -2, y1: 3.4, x2: 2, y2: 3.4, 'stroke-width': 1.5, 'stroke-linecap': 'round' } },
-{ tag: 'line', attrs: { x1: -1.3, y1: 5.2, x2: 1.3, y2: 5.2, 'stroke-width': 1.5, 'stroke-linecap': 'round' } },
+{ tag: 'path', attrs: { d: 'M-2.3 3.6C-2.6 1.1 -5 1 -5 -2.1A5 5 0 0 1 5 -2.1C5 1 2.6 1.1 2.3 3.6ZM-1.6 6.6H1.6', fill: 'none', 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } },
+{ tag: 'path', attrs: { d: 'M-1.7 -2.2L0 -0.5L1.7 -2.2M0 -0.5V3.5', fill: 'none', 'stroke-width': 1.4, 'stroke-linecap': 'round' } },
+],
+fan_light: () => [
+{ tag: 'path', attrs: { d: 'M-1.2 -1.8C-4.2 -5.6 -2.6 -8.2 1.3 -7.6C3.6 -7.2 1.7 -5.2 0.7 -2.1Z M2.2 -0.1C6.9 -0.8 8.4 1.8 5.9 4.9C4.4 6.7 3.7 4.1 1.5 1.7Z M-1 1.9C-2.7 6.4 -5.8 6.4 -7.2 2.7C-8 0.5 -5.4 1.1 -2.2 0.4Z', 'stroke-width': 0 } },
+{ tag: 'circle', attrs: { cx: 0, cy: 0, r: 2.4, fill: 'none', 'stroke-width': 1.6 } },
+],
+string: () => [
+{ tag: 'path', attrs: { d: 'M-7 -4.6Q0 1 7 -4.6M-5.4 -3.5V0M0 -1.8V2.5M5.4 -3.5V0', fill: 'none', 'stroke-width': 1.6, 'stroke-linecap': 'round' } },
+{ tag: 'path', attrs: { d: 'M-7.5 1a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0 M-2.1 3.5a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0 M3.3 1a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0', 'stroke-width': 0 } },
+],
+step_light: () => [
+{ tag: 'path', attrs: { d: 'M-6 5H-2V1H2V-3H6', fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } },
+{ tag: 'circle', attrs: { cx: -3.6, cy: -3.7, r: 2.3, 'stroke-width': 0 } },
+],
+flood: () => [
+{ tag: 'path', attrs: { d: 'M-3.4 -6.2H3.4L5.6 -1.4H-5.6Z', 'stroke-width': 1.2, 'stroke-linejoin': 'round' } },
+{ tag: 'path', attrs: { d: 'M-3.7 1.7L-6 5M0 1.7V6.8M3.7 1.7L6 5', 'stroke-width': 1.9, 'stroke-linecap': 'round' } },
+],
+pool_light: () => [
+{ tag: 'circle', attrs: { cx: 0, cy: -4, r: 3, 'stroke-width': 0 } },
+{ tag: 'path', attrs: { d: 'M-6.5 1.7Q-4.9 3.7 -3.3 1.7T0 1.7T3.3 1.7T6.5 1.7 M-5.2 5.1Q-3.9 7.1 -2.6 5.1T0 5.1T2.6 5.1T5.2 5.1', fill: 'none', 'stroke-width': 1.7, 'stroke-linecap': 'round' } },
+],
+emergency: () => [
+{ tag: 'path', attrs: { d: 'M-5.6 5.5H5.6M-4.2 5.5L-3.7 0.8A3.7 3.7 0 0 1 3.7 0.8L4.2 5.5M0 -5.6V-7.5M-5 -3.2L-6.5 -4.7M5 -3.2L6.5 -4.7M0 0V2.5', fill: 'none', 'stroke-width': 1.8, 'stroke-linecap': 'round' } },
 ],
 snowflake: () => {
 const n = [];
@@ -2993,6 +4439,16 @@ plug: () => [
 fanBlades: () => [
 { tag: 'circle', attrs: { cx: 0, cy: 0, r: 1.6, 'stroke-width': 0 } },
 ],
+moon: () => [
+{ tag: 'path', attrs: { d: 'M2 -7A7 7 0 1 0 7 3A7 7 0 0 1 2 -7Z', fill: 'none', 'stroke-linejoin': 'round', 'stroke-width': 1.5 } },
+],
+sun: () => [
+{ tag: 'circle', attrs: { cx: 0, cy: 0, r: 3.6, fill: 'none', 'stroke-width': 1.5 } },
+{ tag: 'path', attrs: { d: 'M0 -6V-8M0 6V8M-6 0H-8M6 0H8M4.2 4.2L5.6 5.6M-4.2 -4.2L-5.6 -5.6M4.2 -4.2L5.6 -5.6M-4.2 4.2L-5.6 5.6', 'stroke-linecap': 'round', 'stroke-width': 1.4 } },
+],
+cloud: () => [
+{ tag: 'path', attrs: { d: 'M-4 5A3.5 3.5 0 0 1 -4.6 -2A5 5 0 0 1 5 -1A3 3 0 0 1 5 5Z', fill: 'none', 'stroke-width': 1.5 } },
+],
 dot: () => [{ tag: 'circle', attrs: { cx: 0, cy: 0, r: 2.4, 'stroke-width': 0 } }],
 robot: () => [
 { tag: 'rect', attrs: { x: -4.4, y: -3.2, width: 8.8, height: 7, rx: 2, fill: 'none', 'stroke-width': 1.3 } },
@@ -3059,9 +4515,69 @@ transform: `translate(${cx} ${cy})${s !== 1 ? ` scale(${s})` : ''}`,
 }),
 }));
 }
+function reliefDefs() {
+const gradient = (id, radial, attrs, stops) => ({
+tag: radial ? 'radialGradient' : 'linearGradient', attrs: { id, ...attrs },
+children: stops.map(([offset, colour, opacity]) => ({ tag: 'stop',
+attrs: { offset, 'stop-color': colour, 'stop-opacity': opacity } })),
+});
+const bright = '#fffaf0', dark = '#191628';
+return [
+gradient('fpsLens', true, { cx: '40%', cy: '33%', r: '68%' },
+[[0, '#ffffff', 0.62], [0.42, '#ffffff', 0.08], [0.77, dark, 0.05], [0.94, dark, 0.23], [1, '#ffffff', 0.65]]),
+gradient('fpsBowl', true, { cx: '54%', cy: '61%', r: '66%' },
+[[0, '#ecfaff', 0.26], [0.43, '#a6d5e6', 0.14], [0.72, '#45778e', 0.18], [0.93, '#244258', 0.35], [1, '#24364c', 0.43]]),
+gradient('fpsWater', false, { x2: '35%', y2: '100%' },
+[[0, '#075e85', 0.59], [0.37, '#16aec4', 0.55], [0.49, '#80ede8', 0.47],
+[0.53, '#35c5d3', 0.41], [0.82, '#218cb6', 0.56], [1, '#15577a', 0.7]]),
+gradient('fpsChrome', false, { x2: '100%', y2: '20%' },
+[[0, '#425667', 1], [0.25, '#c3d8df', 1], [0.4, '#ffffff', 1], [0.52, '#91a8b9', 1], [0.72, '#586d7e', 1], [1, '#e8f2f6', 1]]),
+gradient('fpsCushion', true, { cx: '45%', cy: '39%', r: '66%' },
+[[0, bright, 0.32], [0.56, bright, 0.08], [0.86, dark, 0.1], [1, dark, 0.31]]),
+gradient('fpsFold', false, { x2: '0%', y2: '100%' },
+[[0, bright, 0.44], [0.24, bright, 0.16], [0.8, dark, 0.05], [1, dark, 0.3]]),
+gradient('fpsSurface', false, { x2: '55%', y2: '100%' },
+[[0, bright, 0.26], [0.52, bright, 0.03], [1, dark, 0.16]]),
+gradient('fpsCrown', true, { cx: '35%', cy: '29%', r: '69%' },
+[[0, '#f1ff98', 0.48], [0.45, '#d6ed62', 0.04], [0.79, '#062916', 0.33], [1, '#061e15', 0.7]]),
+];
+}
+const RAISED = new Set(['bed', 'bunk', 'sofa', 'sectional', 'armchair', 'recliner',
+'lift', 'appliance', 'screen', 'safe', 'filing_cabinet', 'workbench', 'pooja', 'crib',
+'dressing_table', 'changing_table', 'ottoman', 'laundry_basket', 'ironing_board',
+'table_dining', 'table_round', 'coffee_table', 'side_table', 'desk', 'nightstand',
+'wardrobe', 'bookshelf', 'counter', 'island', 'tv_unit', 'console_table',
+'oven', 'microwave', 'kitchen_trolley', 'wine_rack', 'bar_counter', 'bench', 'piano', 'chair',
+'bathtub', 'basin', 'wc', 'bidet', 'fridge', 'washer', 'car', 'deck_chair', 'shed']);
 function furniture(name, c) {
 const fn = FURNITURE[name] || FURNITURE.rect;
-return fn(c);
+const nodes = fn(c);
+if (!c.relief || !RAISED.has(name) || c.fill === 'transparent' || c.fill === 'none') return nodes;
+const body = nodes[0];
+if (!body || body.attrs.fill !== c.fill || body.attrs.transform || !['rect', 'circle', 'ellipse', 'path'].includes(body.tag)) return nodes;
+const overlay = (fill, extra) => ({ tag: body.tag, attrs: { ...body.attrs, fill, stroke: 'none', ...extra } });
+const d = Math.min(c.P.S(0.14), c.W / 10, c.H / 10);
+const a = -num(c.p.rot, 0) * Math.PI / 180;
+const dx = d * (0.65 * Math.cos(a) - Math.sin(a)), dy = d * (Math.cos(a) + 0.65 * Math.sin(a));
+nodes.unshift({ ...overlay('#181521', { transform: `translate(${dx} ${dy})`, opacity: 0.19,
+stroke: '#181521', 'stroke-width': d, 'stroke-linejoin': 'round' }), shadow: true });
+const padded = name === 'armchair' || name === 'sofa';
+nodes.splice(2, 0, overlay(padded ? 'url(#fpsCushion)' : 'url(#fpsSurface)'));
+if (padded && (!c.p.variant || c.p.variant === 'straight' || c.p.variant === 'chesterfield')) {
+const seats = name === 'armchair' ? 1 : sofaSeats(c);
+const arm = name === 'armchair' ? c.W * 0.18 : c.p.variant === 'chesterfield'
+? Math.min(c.W * 0.17, c.P.S(0.85)) : Math.min(c.W * 0.14, c.P.S(0.7));
+const w = (c.W - 2 * arm) / seats;
+const back = name === 'armchair' ? c.H * 0.3 : Math.min(c.H * 0.3, c.P.S(0.7));
+for (let i = 0; i < seats; i++) {
+const x = c.X + arm + i * w;
+nodes.splice(3, 0, { tag: 'rect', attrs: { x, y: c.Y + back, width: w,
+height: c.H - back, rx: 4, fill: 'url(#fpsCushion)' } });
+nodes.push({ tag: 'rect', attrs: { x, y: c.Y, width: w, height: back * 1.28,
+rx: 3, fill: 'url(#fpsFold)', stroke: c.line, 'stroke-width': 0.7 } });
+}
+}
+return nodes;
 }
 const FURNITURE_VARIANTS = {
 chair: ['dining', 'office', 'stool'],
@@ -3285,7 +4801,7 @@ return 0;
 return {
 FURNITURE, ICONS, MARKERS, MARKER_DEFAULT, FURNITURE_VARIANTS,
 FURNITURE_VARIANT_SIZES, SWITCH_MAX_GANGS, SCHEMES,
-furniture, icon, marker, variantsOf, furnitureVariantsOf, furnitureVariantSize, furnitureFront,
+furniture, reliefDefs, icon, marker, variantsOf, furnitureVariantsOf, furnitureVariantSize, furnitureFront,
 resolveScheme, normaliseScheme, schemeList, schemeColour, contrastOn,
 names: {
 furniture: Object.keys(FURNITURE),
@@ -3338,14 +4854,23 @@ chevron(id, o, P) {
 const w = P.S(Math.max(0.05, num(o.plankWidth, 0.3)));
 const l = Math.min(w * 64, P.S(Math.max(0.1, num(o.plankLength, 1.5))));
 const base = o.color || '#b9986c', kids = [];
-for (let row = -Math.ceil(l / w); row < 2; row++) {
+const rows = 6, rnd = prng(id + ':mitre');
+const tones = Array.from({ length: 2 * rows }, () => (rnd() - 0.5) * 0.16);
+for (let row = -Math.ceil(l / w); row < rows; row++) {
 const y = row * w;
-for (const [points, tone] of [
-[`0,${y} ${l},${y + l} ${l},${y + l + w} 0,${y + w}`, 0.04],
-[`${l},${y + l} ${2 * l},${y} ${2 * l},${y + w} ${l},${y + l + w}`, -0.04],
-]) kids.push({ tag: 'polygon', attrs: { points, fill: shade(base, tone), stroke: shade(base, -0.24), 'stroke-width': num(o.jointPx, 0.6) } });
+for (const side of [0, 1]) {
+const x = side ? 2 * l : 0;
+const tone = tones[2 * ((row % rows + rows) % rows) + side] + (side ? -0.04 : 0.04);
+const points = `${x},${y} ${l},${y + l} ${l},${y + l + w} ${x},${y + w}`;
+kids.push({ tag: 'polygon', attrs: { points, fill: shade(base, tone), stroke: shade(base, -0.24), 'stroke-width': num(o.jointPx, 0.6) } });
+const g = y + (0.48 + tone * 2) * w;
+kids.push({ tag: 'polygon', attrs: {
+points: `${x},${g} ${(x + l) / 2},${g + l / 2 - w * 0.1} ${l},${g + l} ${(x + l) / 2},${g + l / 2 + w * 0.08}`,
+fill: shade(base, tone - 0.12), opacity: 0.62,
+} });
 }
-return pattern(id, o, 2 * l, w, kids);
+}
+return pattern(id, o, 2 * l, rows * w, kids);
 },
 basketweave(id, o, P) {
 const s = P.S(Math.max(0.1, num(o.blockSize, 1.5)));
@@ -3408,7 +4933,7 @@ const w = P.S(wFt), l = P.S(lFt);
 const base = o.color || '#e8ddcd';
 const rnd = prng(id + ':plank');
 const rows = 4;
-const grain = Math.max(0, Math.round(num(o.grain, 0)));
+const grain = Math.min(48, Math.max(0, Math.round(num(o.grain, 0))));
 const kids = [{ tag: 'rect', attrs: { x: 0, y: 0, width: l, height: w * rows, fill: base } }];
 for (let r = 0; r < rows; r++) {
 const y = r * w;
@@ -3420,13 +4945,16 @@ const bow = (rnd() - 0.5) * w * 0.5;
 kids.push({
 tag: 'path',
 attrs: {
-d: `M 0 ${gy} Q ${l * 0.5} ${gy + bow} ${l} ${gy}`,
+d: `M 0 ${gy} C ${l * 0.16} ${gy + bow} ${l * 0.33} ${gy - bow} ${l * 0.52} ${gy}`
++ ` S ${l * 0.84} ${gy - bow} ${l} ${gy}`,
 fill: 'none', stroke: shade(face, -0.14 - rnd() * 0.12),
 'stroke-width': 0.5 + rnd() * 0.7, opacity: 0.5 + rnd() * 0.35,
 },
 });
 }
 kids.push({ tag: 'line', attrs: { x1: 0, y1: y, x2: l, y2: y, stroke: shade(base, -num(o.jointDepth, 0.22)), 'stroke-width': num(o.jointPx, 0.8) } });
+if (grain) kids.push({ tag: 'line', attrs: { x1: 0, y1: y + 0.8, x2: l, y2: y + 0.8,
+stroke: shade(face, 0.38), 'stroke-width': 0.6, opacity: 0.6 } });
 const off = ((r * 0.37 + rnd() * 0.1) % 1) * l;
 kids.push({ tag: 'line', attrs: { x1: off, y1: y, x2: off, y2: y + w, stroke: shade(base, -num(o.jointDepth, 0.22)), 'stroke-width': num(o.jointPx, 0.8) } });
 }
@@ -3583,6 +5111,29 @@ nodes.push({ tag: 'polygon', attrs: { points: lump(rnd, x, y, r, 7), fill: face 
 nodes.push({ tag: 'polygon', attrs: { points: lump(rnd, x - r * 0.22, y - r * 0.24, r * 0.5, 6), fill: shade(face, 0.16), opacity: 0.5 } });
 }
 return nodes;
+}
+function coarseGrain(id, o, P, gen) {
+const turf = gen === 'grass', fine = gen === 'speckle';
+const base = o.color || ({ grass: '#56853d', soil: '#6b4a35', gravel: '#d8d4cb', speckle: '#d8d8d2' })[gen];
+const scale = gen === 'gravel' ? Math.max(0.3, Math.min(6, num(o.stoneScale, 1))) : 1;
+const size = P.S(2 * scale), rnd = prng(id + ':grain');
+const kids = [{ tag: 'rect', attrs: { width: size, height: size, fill: shade(base, turf || gen === 'gravel' ? -0.14 : -0.03) } }];
+const count = Math.round(Math.min(48, Math.max(6, num(o.density, 130) / 6)));
+for (const tone of [-0.28, -0.12, 0.09, 0.2]) {
+let d = '';
+for (let i = 0; i < count; i++) {
+const x = rnd() * size, y = rnd() * size;
+const r = size * (fine ? 0.014 : turf ? 0.085 : 0.045) * (0.45 + rnd());
+wrapTile(x, y, r, size, (cx, cy) => {
+d += turf ? `M${px2(cx)} ${px2(cy)}l${px2(r * 0.22)} ${px2(-r)}` : 'M' + lump(() => 0.5, cx, cy, r, 6) + 'Z';
+});
+}
+const col = shade(base, tone);
+kids.push({ tag: 'path', attrs: turf
+? { d, fill: 'none', stroke: col, 'stroke-width': size * 0.026, opacity: 0.8 }
+: { d, fill: col, opacity: 0.78 } });
+}
+return { ...pattern(id, o, size, size, kids), nodes: [] };
 }
 const FIELD = {
 marble(id, o, P, ctx) {
@@ -3745,7 +5296,7 @@ terrazzo(id, o, P, ctx) {
 const rnd = prng(id + ':terrazzo');
 const nodes = [];
 const { x0, y0, x1, y1 } = ctx.bounds;
-const n = Math.round(num(o.density, 90) * ((x1 - x0) * (y1 - y0)) / 900);
+const n = Math.min(ctx.lowDetail ? 120 : 10000, Math.round(num(o.density, 90) * ((x1 - x0) * (y1 - y0)) / 900));
 const palette = o.chips || [shade(o.color || '#eceae4', -0.5), shade(o.color || '#eceae4', -0.25), '#b8a68c'];
 for (let i = 0; i < n; i++) {
 const x = x0 + rnd() * (x1 - x0), y = y0 + rnd() * (y1 - y0);
@@ -3970,7 +5521,7 @@ let optsKey = null;
 try { optsKey = JSON.stringify(o); } catch (e) { optsKey = null; }
 if (optsKey !== null) {
 const b = FIELD[gen] && ctx.bounds;
-mk = gen + '|' + id + '|' + pk + '|' + (b ? [b.x0, b.y0, b.x1, b.y1].join(',') : '') + '|' + optsKey;
+mk = gen + (ctx.lowDetail ? '|low|' : '|') + id + '|' + pk + '|' + (b ? [b.x0, b.y0, b.x1, b.y1].join(',') : '') + '|' + optsKey;
 const hit = memoGet(mk);
 if (hit) return hit;
 }
@@ -3981,7 +5532,8 @@ const out = renameDefs({ fill: r.fill, defs: r.defs, nodes: [] }, id);
 return mk ? memoSet(mk, out) : out;
 }
 if (FIELD[gen]) {
-const r = FIELD[gen](id, o, P, ctx);
+const r = ctx.lowDetail && ['grass', 'gravel', 'soil', 'speckle'].includes(gen)
+? coarseGrain(id, o, P, gen) : FIELD[gen](id, o, P, ctx);
 const base = r.fill ? r : TILE.plain(id, o);
 const out = renameDefs({ fill: base.fill, defs: r.defs || [], nodes: r.nodes }, id);
 return mk ? memoSet(mk, out) : out;
@@ -4171,11 +5723,12 @@ if (!layer) continue;
 for (const [k, v] of Object.entries(layer)) {
 if (v === undefined || v === null) continue;
 if (typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object' && out[k] !== null && !Array.isArray(out[k])) {
-out[k] = Object.assign({}, out[k], v);
+const inherited = out[k];
+out[k] = Object.assign({}, inherited, v);
 for (const [k2, v2] of Object.entries(v)) {
 if (v2 !== null && typeof v2 === 'object' && !Array.isArray(v2)
-&& out[k][k2] !== null && typeof out[k][k2] === 'object') {
-out[k][k2] = Object.assign({}, out[k][k2], v2);
+&& inherited[k2] !== null && typeof inherited[k2] === 'object') {
+out[k][k2] = Object.assign({}, inherited[k2], v2);
 }
 }
 } else out[k] = v;
@@ -4201,11 +5754,15 @@ function solarFactor(cfg, states, elev) {
 const s = cfg.solarSensor;
 if (!s.entity || !states || !states[s.entity]) return null;
 if (elev < s.minElevation) return null;
-const raw = parseFloat(states[s.entity].state);
+const sensor = states[s.entity];
+const raw = parseFloat(sensor.state);
 if (!isFinite(raw)) return null;
+const unit = String((sensor.attributes || {}).unit_of_measurement || '').trim();
+const watts = unit === 'kW' ? raw * 1000 : unit === 'MW' ? raw * 1e6
+: unit === 'W' || !unit ? raw : NaN;
 const peak = num(s.peakW, 0);
-if (peak <= 0) return null;
-return clamp(raw / peak, 0, 1);
+if (peak <= 0 || !isFinite(watts)) return null;
+return clamp(watts / peak, 0, 1);
 }
 function scene(cfg, states, when, opts) {
 if (!cfg.enabled) return null;
@@ -4252,6 +5809,8 @@ const beams = [];
 const dir = sunTravel(sc);
 const tanE = Math.tan(num(sc.elevation, 0) * RAD);
 const lowest = num(cfg.beam.minElevation, 4);
+const clearShare = sc.sky > 0 ? clamp(sc.day / sc.sky, 0, 1) : 1;
+const direct = sc.day * clearShare * clearShare;
 for (const op of openings) {
 const trans = clamp(num(op.transmission, 1), 0, 1);
 if (trans <= 0) continue;
@@ -4262,14 +5821,15 @@ const facing = dir[0] * op.inward[0] + dir[1] * op.inward[1];
 if (facing > 0.08) {
 const sill = Math.max(0, num(op.sillFt, 0));
 const head = Math.max(sill, num(op.headFt, cfg.beam.headFt));
-const nearFt = sill / tanE;
+const wall = op.obstruction;
+const nearFt = wall ? Math.max(sill / tanE, wall.heightFt / tanE - wall.distFt) : sill / tanE;
 const farFt = Math.min(cfg.beam.maxFt, head / tanE);
 if (farFt - nearFt > 0.05) {
 beams.push({
 at: op.at, width: op.width, inward: op.inward, dir, facing,
 faceFt: Math.max(0, num(op.faceFt, 0)), nearFt, farFt,
 fadeFt: Math.min(0.5 * (farFt - nearFt), 2 * farFt * Math.tan(clamp(num(cfg.beam.spreadDeg, 6), 0, 45) * RAD)),
-strength: clamp(sc.day * trans * facing, 0, 1),
+strength: clamp(direct * trans * facing, 0, 1),
 });
 }
 }
@@ -4303,8 +5863,9 @@ const reference = clamp(num(roomCfg.referenceExposure, num(c.ambient.referenceEx
 const depthRatio = Math.max(0.1, num(c.ambient.depth, 1.2));
 const pass = clamp(num(op.transmission, 1), 0, 1) * clamp(num(op.view, 1), 0, 1);
 const height = Math.max(0.5, num(op.height, 7));
+const exposure = (1 - c.ambient.scatter) * pass / (depthRatio * reference);
 return {
-strength: clamp(sc.day * (1 - c.ambient.scatter) * pass / (depthRatio * reference), 0, 1),
+strength: clamp(sc.day * (1 - Math.exp(-exposure)), 0, 1),
 depthFt: depthRatio * height,
 };
 }
@@ -5033,6 +6594,12 @@ return out;
 function poolRadius(lumens, beam, cfg) {
 return lampField(lumens, beam, cfg).reachFt;
 }
+const LINEAR = Array.from({ length: 256 }, (_, i) => {
+const v = i / 255;
+return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+});
+const linear = (v) => LINEAR[clamp(Math.round(v), 0, 255)];
+const srgb = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
 function roomLight(lamps, areaSqFt, cfg) {
 const c = cfg || DEFAULTS;
 const area = Math.max(1, num(areaSqFt, 1));
@@ -5048,7 +6615,12 @@ lit.add(key);
 const out = l.output || lampOutput(l.item, l.type, l.state, c);
 lumens += out.lumens;
 const rgb = parseColour(l.colour) || parseColour(kelvinColour(out.kelvin));
-if (rgb) { r += rgb[0] * out.lumens; g += rgb[1] * out.lumens; b += rgb[2] * out.lumens; weight += out.lumens; }
+if (rgb) {
+r += linear(rgb[0]) * out.lumens;
+g += linear(rgb[1]) * out.lumens;
+b += linear(rgb[2]) * out.lumens;
+weight += out.lumens;
+}
 }
 const reflectance = clamp(num(c.reflectance, 0), 0, 1);
 const util = c.utilisation * (1 + clamp(num(c.bounce, 0), 0, 2) * reflectance);
@@ -5056,7 +6628,7 @@ const fc = (lumens * util) / area;
 const level = lumens > 0 ? response(fc, c) / Math.max(0.01, clamp(num(c.maxWash, 0.92), 0, 1)) : 0;
 return {
 lumens, fc, level, on: lit.size, total: seen.size,
-colour: weight > 0 ? `rgb(${Math.round(r / weight)},${Math.round(g / weight)},${Math.round(b / weight)})` : null,
+colour: weight > 0 ? `rgb(${srgb(r / weight)},${srgb(g / weight)},${srgb(b / weight)})` : null,
 };
 }
 function fillFc(fc, enclosure, outdoor, cfg) {
@@ -6597,7 +8169,8 @@ return { key: momentary && st ? 'off' : 'unavailable', on: false, dead: !(moment
 let on;
 if (Array.isArray(type.offStates)) on = !type.offStates.includes(st.state);
 else if (momentary) on = false;
-else if (type.onRule === 'notOff') on = st.state !== 'off';
+else if (type.onRule === 'notOff') on = st.state !== 'off'
+&& !(st.state === 'closed' && type.domains?.includes('cover'));
 else if (type.onRule === 'numeric') on = isFinite(parseFloat(st.state));
 else on = st.state === 'on';
 return { key: on ? 'on' : 'off', on, dead: false };
@@ -6854,6 +8427,7 @@ function affordanceNodes(spec, x, y, angle, fill, stroke) {
 if (!spec || spec.shape !== 'bar') return [];
 const w = Math.max(8, num(spec.width, 36));
 const h = Math.max(5, num(spec.height, 10));
+const lip = Math.min(h * 0.18, w * 0.12);
 const transform = angle ? `rotate(${angle} ${x} ${y})` : null;
 return [
 { tag: 'rect', attrs: {
@@ -6861,21 +8435,38 @@ x: x - w / 2, y: y - h / 2, width: w, height: h, rx: h / 2,
 fill, stroke, 'stroke-width': num(spec.strokeWidth, 1.2), transform,
 } },
 { tag: 'rect', attrs: {
-x: x - w / 2 + 3, y: y - h / 2 + 2, width: Math.max(2, w - 6), height: Math.max(1, h * 0.32),
-rx: Math.max(0.5, h * 0.16), fill: '#ffffff', opacity: num(spec.highlightOpacity, 0.34),
+x: x - w / 2 + lip, y: y - h / 2 + lip, width: w - 2 * lip, height: h - 2 * lip,
+rx: h / 2 - lip, stroke, 'stroke-width': lip * 0.5,
+fill: '#ffffff', 'fill-opacity': 0.42, opacity: num(spec.highlightOpacity, 0.34),
 transform, 'pointer-events': 'none',
 } },
 ];
+}
+function plugBound(item) {
+return item?.props?.smartPlug === true && /^switch\.[a-z0-9_]+$/.test(item.entity);
+}
+function outletBadge(x, y, r, state) {
+const on = state === 'on', unknown = !on && state !== 'off';
+const fill = unknown ? '#9e3f49' : on ? '#087864' : '#576276';
+const symbol = unknown ? 'M-2.6-2.5a2.7 2.7 0 1 1 4 2.4L0 1V2M0 5v.1'
+: 'M-2-5V-2M2-5V-2M-4-2H4A4 4 0 0 1-4-2ZM0 2V5';
+return { tag: 'g', attrs: { transform: `translate(${x} ${y}) scale(${r / 8})`,
+'pointer-events': 'none', 'data-outlet': unknown ? 'unknown' : state }, children: [
+{ tag: 'circle', attrs: { cx: 0, cy: 0, r: 8, fill, stroke: '#fff', 'stroke-width': 1.2 } },
+{ tag: 'path', attrs: { d: symbol, stroke: '#fff', 'stroke-width': 1.6, 'stroke-linecap': 'round',
+fill: on ? '#fff' : 'none' } },
+] };
 }
 function markerNodes(item, type, theme, P, states, ctx) {
 const r = type.render || {};
 const [fx, fy] = item.at || [0, 0];
 const cx = P.X(fx), cy = P.Y(fy);
 const st = item.entity && states ? states[item.entity] : null;
-const sk = stateOf(type, st);
+const outlet = plugBound(item);
+const sk = stateOf(outlet ? {} : type, st);
 const sty = (type.states && (type.states[sk.key] || type.states.off)) || {};
 const isLamp = (item.kind || type.kind) === 'fixture';
-const out = isLamp ? Light().lampOutput(item, type, st, (ctx && ctx.lightCfg) || null) : null;
+const out = isLamp ? ctx.lampOutput || Light().lampOutput(item, type, st, ctx.lightCfg) : null;
 const litColour = isLamp && sk.on ? lampColour(st, theme, out && out.kelvin) : null;
 const sch = (st && sk.key === 'unavailable') ? null : schemeOf(item, type, ctx && ctx.schemes);
 const liveRim = sch && sch.accent !== sch.line ? sch.accent : colour(sty.stroke, theme, theme.offRim);
@@ -6883,7 +8474,10 @@ const fill = litColour || (sch ? sch.fill : colour(sty.fill, theme, theme.offFil
 const stroke = litColour
 ? colour('@lampRim', theme, theme.offRim)
 : (sch ? (sk.on ? liveRim : sch.line) : colour(sty.stroke, theme, theme.offRim));
-const glyphC = sch ? sch.glyph : colour(sty.glyph, theme, theme.glyphOff);
+const lampRGB = litColour && Light().parseColour(litColour);
+const glyphC = lampRGB ? (0.213 * lampRGB[0] + 0.715 * lampRGB[1] + 0.072 * lampRGB[2] > 145 ? '#563713' : '#fffdf6')
+: sch ? sch.glyph : colour(sty.glyph, theme, theme.glyphOff);
+const relief = isLamp && !ctx?.lowDetail && (!st || !sk.dead);
 const nodes = [];
 const shape = r.shape || 'disc';
 const props = item.props || {};
@@ -6943,7 +8537,7 @@ attrs: Object.assign({ cx, cy, r: P.S(ft), fill: `url(#${glow.gradient.id})` }, 
 if (light) nodes.push({ tag: 'g', layer: 'light', light, attrs: {} });
 }
 const coneOn = props.cone !== undefined ? props.cone !== false : defs.cone !== false;
-if (r.cone && coneOn && (!ctx || ctx.coverage !== false)) {
+if (!outlet && r.cone && coneOn && (!ctx || ctx.coverage !== false)) {
 for (const n of coneNodes(r.cone, {
 cx, cy, P, theme, facing, live: sk.on,
 fov: num(props.fov, num(defs.fov, 90)),
@@ -6955,7 +8549,13 @@ motion: !ctx || ctx.motion !== false,
 const family = r.family;
 if (family && Shapes().MARKERS[family]) {
 const a2 = (st && st.attributes) || {};
-const pct = num(a2.percentage, num(a2.current_position, num(a2.battery_level, num(parseFloat(st && st.state), 60))));
+const cover = family === 'cover' || (family === 'contact' && type.domains?.includes('cover'));
+const reported = a2.current_position;
+const position = cover && st && !sk.dead
+? Number.isFinite(reported) && reported >= 0 && reported <= 100 ? reported
+: st.state === 'closed' ? 0 : st.state === 'open' ? 100 : undefined
+: undefined;
+const pct = cover ? position : num(a2.percentage, num(a2.current_position, num(a2.battery_level, num(parseFloat(st && st.state), 60))));
 const ext2 = markerExtent(item, type, P);
 const kitSt = typeof props.light === 'string' && props.light && states ? states[props.light] : null;
 const kitLamp = typeof props.light === 'string' && props.light ? {
@@ -6969,8 +8569,13 @@ cx, cy, R: ext2.rx, RY: (type.render || {}).resize2 ? ext2.ry : undefined,
 fill, line: stroke, glyph: glyphC,
 accent: litColour || (sch ? sch.accent : colour('@fanRim', theme, '#2fb5a4')),
 facing, on: sk.on, pct,
+device: type.kind === 'device' ? item.type : undefined,
+unbound: !item.entity,
+positionUnknown: cover && !!item.entity && position === undefined,
+lockState: family === 'lock' && item.entity ? st?.state || 'unknown' : undefined,
+relief: !ctx?.lowDetail && (!st || !sk.dead),
 bright: isLamp ? bright : 1,
-spin: sk.on && (!ctx || ctx.motion !== false),
+spin: sk.on && !outlet && (!ctx || ctx.motion !== false),
 period: sk.on ? `${(2.6 - 2.15 * (clamp(num(a2.percentage, 100), 0, 100) / 100)).toFixed(2)}s` : null,
 gangs: gangStates(item, states, sk.on),
 lamp: kitLamp,
@@ -7024,10 +8629,37 @@ transform: facing ? `rotate(${facing} ${cx} ${cy})` : null,
 },
 });
 } else if (shape === 'line') {
-const len = num(item.props && item.props.len, num(type.defaults && type.defaults.len, num(r.len, 4)));
-const rot = num(item.props && item.props.rot, num(type.defaults && type.defaults.rot, 0)) * RAD;
+const rot = facing * RAD;
 const hx = (Math.cos(rot) * len) / 2, hy = (Math.sin(rot) * len) / 2;
-nodes.push({ tag: 'line', attrs: { x1: P.X(fx - hx), y1: P.Y(fy - hy), x2: P.X(fx + hx), y2: P.Y(fy + hy), stroke: litColour || stroke, 'stroke-width': num(r.thickness, 4), 'stroke-linecap': 'round' } });
+const w = num(r.thickness, 4);
+nodes.push({ tag: 'line', attrs: { x1: P.X(fx - hx), y1: P.Y(fy - hy), x2: P.X(fx + hx), y2: P.Y(fy + hy), stroke: litColour || stroke, 'stroke-width': w, 'stroke-linecap': 'round' } });
+const end = P.S(len) / 2;
+if (relief && w > 0 && end >= w) {
+const transform = `translate(${cx} ${cy}) rotate(${facing})`;
+const detail = (d, width, extra) => nodes.push({ tag: 'path', attrs: {
+d, transform, fill: 'none', stroke, 'stroke-width': width, 'pointer-events': 'none', ...extra,
+} });
+const lens = { stroke: litColour ? '#ffffff' : fill, opacity: litColour ? 0.38 : 0.84 };
+const rail = (y, half = end) => `M${-half} ${y}H${half}`;
+if (item.type === 'tube') {
+detail(rail(-w * 0.08), w * 0.54, lens);
+detail(`M${-end} ${-w * 0.7}v${w * 1.4}M${end} ${-w * 0.7}v${w * 1.4}`, w * 0.82);
+} else if (item.type === 'strip' || item.type === 'wall_washer') {
+const wash = item.type === 'wall_washer';
+const pitch = 2 * end / Math.max(1, Math.round(2 * end / (w * (wash ? 3 : 1.6))));
+if (wash) detail(rail(w * 0.58), w * 0.62);
+detail(rail(wash ? -w * 0.16 : 0, end - pitch * 0.25), w * (wash ? 0.88 : 0.56), {
+...lens, 'stroke-dasharray': `${pitch * 0.5} ${pitch * 0.5}`,
+});
+} else if (item.type === 'linear') {
+detail(rail(-w * 0.56) + rail(w * 0.56), w * 0.32);
+detail(rail(0, end - w * 0.5), w * 0.42, lens);
+} else if (item.type === 'mirror_light') {
+const plate = Math.min(end * 0.55, w * 2);
+detail(`M${-plate} ${-w * 0.5}v${-w * 1.4}h${2 * plate}v${w * 1.4}Z`, w * 0.42, { fill });
+detail(rail(0), w * 0.48, { ...lens, 'stroke-linecap': 'round' });
+}
+}
 nodes.push(...affordanceNodes(r.affordance, cx, cy, facing, fill, stroke));
 } else if (shape === 'fan') {
 const a = (st && st.attributes) || {};
@@ -7074,11 +8706,25 @@ x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: num(r.radius, 3.5),
 fill: colour(s2.fill, theme, fill), stroke: colour(s2.stroke, theme, stroke), 'stroke-width': anyOn ? 1.6 : 1.2,
 },
 });
+if (!ctx?.lowDetail) nodes.push({ tag: 'rect', attrs: {
+x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: num(r.radius, 3.5),
+fill: 'url(#fpsFold)', 'pointer-events': 'none',
+} });
 const step = w / Math.max(1, chans.length);
+const radius = Math.min(num(r.socket, 2.8), step * 0.39, h * 0.38);
+let pins = '';
 chans.forEach((c, i) => {
 const cOn = states && states[c.entity] && states[c.entity].state === 'on';
-nodes.push({ tag: 'circle', attrs: { cx: cx - w / 2 + step * (i + 0.5), cy, r: num(r.socket, 2.8), fill: colour(cOn ? (type.states.on || {}).socketOn : (type.states.on || {}).socketOff, theme, theme.glyphOff) } });
+const x = cx - w / 2 + step * (i + 0.5);
+nodes.push({ tag: 'circle', attrs: { cx: x, cy, r: radius,
+fill: colour(cOn ? (type.states.on || {}).socketOn : (type.states.on || {}).socketOff, theme, theme.glyphOff) } });
+if (!ctx?.lowDetail && radius >= 2) pins += `M${x - radius * 0.34} ${cy - radius * 0.25}v${radius * 0.5}m${radius * 0.68} 0v${-radius * 0.5}`;
 });
+if (pins) nodes.push({ tag: 'path', attrs: { d: pins, stroke: '#172338', 'stroke-width': radius * 0.27, 'stroke-linecap': 'round' } });
+if (!chans.length) {
+nodes.push({ tag: 'path', attrs: { d: `M${cx - 2} ${cy - 5}v3m4-3v3M${cx - 4} ${cy - 2}h8a4 4 0 0 1-8 0M${cx} ${cy + 2}v3`,
+fill: 'none', stroke: theme.glyphOff, 'stroke-width': 1.4, 'stroke-linecap': 'round' } });
+}
 if (chans.length) nodes.push({ tag: 'text', text: `${live}/${chans.length}`, attrs: { x: cx, y: cy + h / 2 + 11, 'font-size': 8, 'text-anchor': 'middle', fill: theme.glyphOff } });
 } else if (shape === 'perimeter') {
 const inset = num(props.inset, num(defs.inset, 1));
@@ -7087,12 +8733,14 @@ const rm = item.room
 : ctx.room;
 let affordAt = { x: cx, y: cy, angle: facing };
 if (rm) {
-const outline = insetPolygon(roomPoints(rm), inset);
+const points = roomPoints(rm);
+const outline = insetPolygon(points, inset);
 if (r.affordance && r.affordance.placement === 'run') {
 const nearest = closestPointOnLoop(outline, fx, fy);
 if (nearest) affordAt = { x: P.X(nearest.x), y: P.Y(nearest.y), angle: nearest.angle };
 }
-const d = outline.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+const loop = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+const d = loop(outline);
 const ink = litColour || stroke;
 const w = num(r.thickness, 1.5);
 if (glow && modelOn) {
@@ -7135,16 +8783,26 @@ d, fill: 'none', stroke: ink, 'stroke-width': w, 'stroke-linejoin': 'round',
 if (look === 'strip') {
 nodes.push(line({ 'stroke-width': w * 2.6, opacity: 0.28 }));
 nodes.push(line({ 'stroke-width': Math.max(0.8, w * 0.6) }));
+if (relief) nodes.push(line({
+'stroke-width': w * 1.4, 'stroke-dasharray': `${pitch * 0.34} ${pitch * 0.66}`,
+'pointer-events': 'none',
+}));
 } else if (look === 'channel') {
-nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), inset - 0.12).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': Math.max(0.8, w * 0.7), 'stroke-linejoin': 'round' } });
-nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), inset + 0.12).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': Math.max(0.8, w * 0.7), 'stroke-linejoin': 'round' } });
+if (relief) nodes.push(line({ 'stroke-width': P.S(0.24), opacity: 0.22, 'pointer-events': 'none' }));
+for (const offset of [-0.12, 0.12]) {
+nodes.push(line({
+d: loop(insetPolygon(points, inset + offset)),
+'stroke-width': Math.max(0.8, w * 0.7),
+}));
+}
 } else if (look === 'perimeter_slot') {
 nodes.push(line({}));
 nodes.push(line({ 'stroke-width': w * 2.2, opacity: 0.5, 'stroke-dasharray': `1 ${Math.max(3, pitch - 1)}`, 'stroke-linecap': 'butt' }));
 } else if (look === 'rope') {
 nodes.push(line({ 'stroke-dasharray': `${Math.max(2, pitch * 0.55)} ${Math.max(2, pitch * 0.45)}`, 'stroke-linecap': 'round' }));
 } else if (look === 'wall_wash') {
-nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), Math.max(0, inset - num(props.beam, num(defs.beam, 2.2)) / 2)).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': P.S(num(props.beam, num(defs.beam, 2.2))) * 0.5, opacity: 0.22, 'stroke-linejoin': 'round' } });
+const spill = num(props.beam, num(defs.beam, 2.2)) / 2;
+nodes.push(line({ d: loop(insetPolygon(points, Math.max(0, inset - spill))), 'stroke-width': P.S(spill), opacity: 0.22 }));
 nodes.push(line({}));
 } else {
 nodes.push(line({}));
@@ -7157,12 +8815,18 @@ else nodes.push({ tag: 'circle', attrs: { cx, cy, r: 5, fill, stroke, 'stroke-wi
 nodes.push({ tag: 'circle', attrs: { cx, cy, r: markerRadius(item, type, P), fill, stroke, 'stroke-width': 1.4 } });
 nodes.push(...rotated(Shapes().icon('camera', cx, cy, glyphC, 0.72), facing, cx, cy));
 } else {
-nodes.push({ tag: 'circle', attrs: { cx, cy, r: markerRadius(item, type, P), fill, stroke, 'stroke-width': sk.on ? 1.6 : 1.2 } });
+const radius = markerRadius(item, type, P);
+nodes.push({ tag: 'circle', attrs: { cx, cy, r: radius, fill, stroke, 'stroke-width': sk.on ? 1.6 : 1.2 } });
+if (relief) nodes.push({ tag: 'circle', attrs: { cx, cy, r: radius * 0.94, fill: 'url(#fpsLens)', 'pointer-events': 'none' } });
 const spin = r.rotateIcon ? facing : 0;
-if (r.icon) nodes.push(...rotated(Shapes().icon(r.icon, cx, cy, glyphC, num(r.iconScale, 0.8)), spin, cx, cy));
+const iconScale = num(r.iconScale, 0.8) * (isLamp ? radius / Math.max(1, num(r.size, 8.5)) * 1.16 : 1);
+if (r.icon) nodes.push(...rotated(Shapes().icon(r.icon, cx, cy, glyphC, iconScale), spin, cx, cy));
 else if (r.glyph) nodes.push({ tag: 'text', text: r.glyph, attrs: { x: cx, y: cy + 3.4, 'font-size': 10, 'text-anchor': 'middle', fill: glyphC, 'pointer-events': 'none' } });
 }
-if (sty.badge) {
+if (outlet) {
+const radius = markerExtent(item, type, P).rx;
+nodes.push(outletBadge(cx + radius * 0.78, cy - radius * 0.7, Math.min(7, Math.max(4, radius * 0.48)), st?.state));
+} else if (sty.badge) {
 const text = badgeText(sty.badge, st, item, ctx && ctx.share ? ctx.share[item.id] : undefined);
 if (text) {
 const readout = !!r.readout;
@@ -7286,6 +8950,7 @@ const ext = floor.extent || { w: 40, h: 40 };
 const { projector: P, width, height } = frameOf(project, floor, theme, opts);
 const warnings = [];
 const flat = opts.compositing === 'flat';
+const lowDetail = opts.lowDetail === true;
 const FLAT_WASH = { day: 1, tint: 0.55, spill: 0.5 };
 const lightOut = opts.light === 'data' || opts.light === 'both' ? opts.light : 'svg';
 const lightSvg = lightOut !== 'data', lightData = lightOut !== 'svg';
@@ -7299,10 +8964,11 @@ const order = ['sheet', 'gridUnder', 'flooring', 'flooringField', 'grid', 'dayli
 layers.defs.push({ tag: 'style', text: MOTION_CSS });
 layers.defs.push(glowGradientNode({ id: 'fpsGlow', colour: theme.glow }));
 const glowDefs = new Set(['fpsGlow']);
+if (!lowDetail) layers.defs.push(...Shapes().reliefDefs());
 layers.sheet.push({ tag: 'rect', attrs: { x: 0, y: 0, width, height, fill: theme.sheet } });
 const reuseOn = Object.prototype.hasOwnProperty.call(opts, 'reuse');
 const staticObjs = [project, floor, library, theme, bDoc, flDoc];
-const staticNums = [P.ppf, P.X(0), P.Y(0), width, height, flat, lightOut, opts.lightMode || '', opts.lampStops || ''].join(',');
+const staticNums = [P.ppf, P.X(0), P.Y(0), width, height, flat, lowDetail, lightOut, opts.lightMode || '', opts.lampStops || ''].join(',');
 const before = reuseOn && opts.reuse ? opts.reuse[REUSE] : null;
 const prior = before && before.nums === staticNums && before.objs.every((o, i) => o === staticObjs[i]) ? before : null;
 const record = reuseOn ? { objs: staticObjs, nums: staticNums, rooms: new Map(), walls: null, items: new Map() } : null;
@@ -7316,8 +8982,14 @@ const pts = roomPoints(room), w = wound(pts);
 return w === pts ? roomPathOf(room) : w.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
 };
 const patternIds = new Set();
-const zoneCfg = (Light().mergeConfig(project.lighting, floor.lighting, opts.lighting) || {}).zones
-|| Light().DEFAULTS.zones;
+const lightCfg = Light().mergeConfig(project.lighting, floor.lighting, opts.lighting);
+const zoneCfg = lightCfg.zones || Light().DEFAULTS.zones;
+const transmission = new Map();
+for (const op of floor.openings || []) transmission.set(op, openingTransmission(op, bDoc, null, states));
+const sameOpenings = prior && prior.transmission && prior.transmission.size === transmission.size
+&& (floor.openings || []).every((op) => prior.transmission.get(op) === transmission.get(op));
+const sameZones = sameOpenings && prior.spillFt === zoneCfg.spillFt && prior.zonesEnabled === zoneCfg.enabled;
+if (record) Object.assign(record, { transmission, spillFt: zoneCfg.spillFt, zonesEnabled: zoneCfg.enabled });
 const edgeIsExteriorHere = (edge, run) => edgeIsExterior(floor, edge, run);
 const defaults = Object.assign({ exterior: 'wall_exterior', interior: 'wall_partition' }, bDoc.defaults || {});
 const zoneShapesOf = (room) => {
@@ -7355,7 +9027,7 @@ if (!edge) continue;
 const mine = (primaryRoom(floor, owner) || owner).id === room.id;
 const shared = !mine && (roomEdges(room) || []).some((e) => edgesCoincide(e, edge));
 if (!mine && !shared) continue;
-const t = openingTransmission(op, bDoc, null, states);
+const t = transmission.get(op);
 if (t <= 0.02) continue;
 const tDef = (bDoc.openingTypes || {})[op.type] || {};
 const at = num(op.at, edge.lo);
@@ -7410,7 +9082,13 @@ const clip = again ? again.clip : { tag: 'clipPath', attrs: { id: clipId }, chil
 layers.defs.push(clip);
 const roomRecord = record ? { d, clip: seal(clip) } : null;
 if (roomRecord) record.rooms.set(room, roomRecord);
-if (!room.part_of) {
+if (sameZones && again && again.zone) {
+layers.defs.push(...again.zoneDefs);
+if (lightData) zoneShapes.set(room.id, again.zone);
+roomRecord.zone = again.zone;
+roomRecord.zoneDefs = again.zoneDefs;
+} else if (!room.part_of) {
+const defsFrom = layers.defs.length;
 const zone = zoneShapesOf(room);
 if (lightData) zoneShapes.set(room.id, zone);
 if (flat) {
@@ -7437,11 +9115,15 @@ tag: 'mask',
 attrs: { id: `fpsZone-${room.id}`, maskUnits: 'userSpaceOnUse', x: -width, y: -height, width: width * 3, height: height * 3 },
 children,
 });
+if (roomRecord) {
+roomRecord.zone = zone;
+roomRecord.zoneDefs = layers.defs.slice(defsFrom).map(seal);
+}
 }
 const [bx, by, bw, bh] = roomBBox(room);
 paintSurface(flDoc, room.flooring || room.floor || 'plain', P, {
 bounds: { x0: bx, y0: by, x1: bx + bw, y1: by + bh }, room,
-overrides: room.flooringOptions, theme, layers, patternIds, warnings,
+overrides: room.flooringOptions, lowDetail, theme, layers, patternIds, warnings,
 d, clipId, base: layers.flooring, field: layers.flooringField, tag: { roomId: room.id },
 again: again && again.fl ? again : null, record: roomRecord,
 });
@@ -7463,9 +9145,10 @@ const options = Flooring().resolveTokens({
 ...(Flooring().resolve(flDoc, r.topFinish).options || {}), ...r.topFinishOptions,
 }, theme);
 const key = JSON.stringify([r.topFinish, Object.keys(options).sort().map(k => [k, options[k]])]);
-if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
+if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bands: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
 const entry = wallSurfaces.get(key);
 entry.paths.push(d);
+entry.bands.push([P.X(band.x0), P.Y(band.y0), P.X(band.x1), P.Y(band.y1)]);
 for (const k of ['x0', 'y0']) entry.bounds[k] = Math.min(entry.bounds[k], band[k]);
 for (const k of ['x1', 'y1']) entry.bounds[k] = Math.max(entry.bounds[k], band[k]);
 };
@@ -7479,20 +9162,40 @@ for (const warning of wallConflictWarnings(walls.conflicts)) warnings.push(warni
 const drawn = drawWalls(walls, bDoc, theme, P, collectWallSurface);
 wallList = drawn.list;
 const material = [];
-for (const { r, paths, bounds } of wallSurfaces.values()) {
+for (const { r, paths, bands, bounds } of wallSurfaces.values()) {
 const clipId = `fpsWallSurface-${material.length}`;
 layers.defs.push({ tag: 'clipPath', attrs: { id: clipId },
 children: [{ tag: 'path', attrs: { d: [...new Set(paths)].join(' ') } }] });
 const children = [];
 paintSurface(flDoc, r.topFinish, P, {
-bounds, overrides: r.topFinishOptions,
+bounds, lowDetail, overrides: r.topFinishOptions,
 theme, layers, patternIds, warnings, clipId,
 d: `M ${P.X(bounds.x0)} ${P.Y(bounds.y0)} h ${P.S(bounds.x1-bounds.x0)} v ${P.S(bounds.y1-bounds.y0)} h ${-P.S(bounds.x1-bounds.x0)} Z`,
 base: children, field: children, tag: {},
 });
+if (Flooring().resolve(flDoc, r.topFinish).generator === 'terrazzo' && bands.length <= 128) {
+for (const group of children) if (group.children) {
+group.children = group.children.filter(n => {
+if (n.tag !== 'ellipse') return true;
+const { cx, cy, rx, ry } = n.attrs, d = Math.max(rx, ry) + 1;
+return bands.some(([l, t, r, b]) => cx + d >= l && cx - d <= r && cy + d >= t && cy - d <= b);
+});
+}
+}
 material.push({ tag: 'g', attrs: { 'clip-path': `url(#${clipId})` }, children });
 }
-layers.boundaries = [...drawn.fills, ...drawn.outlines, ...material, ...drawn.lines];
+const shadows = [];
+if (!lowDetail) {
+const d = drawn.fills.filter(n => (n.attrs['fill-opacity'] ?? 1) === 1
+&& n.attrs.fill !== 'none' && n.attrs.fill !== 'transparent'
+&& n.wallTypes.every(k => bDoc.types?.[k]?.transmission === 0)).map(n => n.attrs.d).join(' ');
+if (d) for (const [spread, opacity] of [[0.44, 0.07], [0.21, 0.14]]) {
+const w = P.S(spread);
+shadows.push({ tag: 'path', wallTypes: [], attrs: { d, fill: '#161323', stroke: '#161323', opacity,
+'stroke-width': w, 'stroke-linejoin': 'round', transform: `translate(${w * 0.28} ${w * 0.36})` } });
+}
+}
+layers.boundaries = [...shadows, ...drawn.fills, ...drawn.outlines, ...material, ...drawn.lines];
 }
 if (record) {
 record.walls = {
@@ -7520,44 +9223,53 @@ const skyRoomOf = (room) => {
 const primary = primaryRoom(floor, room) || room;
 return room.daylight || !primary.daylight ? room : Object.assign({}, room, { daylight: primary.daylight });
 };
-const farBarrier = (beyond, op) => {
-const inward = op.edge.inward;
-const mid = pointOn(op.edge, (op.from + op.to) / 2);
-const horizontal = Math.abs(inward[1]) > 0.9;
-let best = null;
+const farBarrier = (beyond, op, travel, faceFt = 0) => {
+const ray = vmul(travel, -1);
+const mid = vadd(pointOn(op.edge, (op.from + op.to) / 2), vmul(op.edge.inward, faceFt));
+let edge = null, distFt = Infinity;
 for (const e2 of roomEdges(beyond)) {
-if (e2.diagonal || !e2.inward || e2.inward[0] * inward[0] + e2.inward[1] * inward[1] < 0.99) continue;
-const t = horizontal ? mid[0] : mid[1];
-if (t < e2.lo - 1e-6 || t > e2.hi + 1e-6) continue;
-const p = pointOn(e2, t);
-const dist = -((p[0] - mid[0]) * inward[0] + (p[1] - mid[1]) * inward[1]);
-if (dist <= 0.05 || (best && best.distFt <= dist)) continue;
-const run = edgeRuns(e2, beyond, floor, defaults, (c) => edgeIsExteriorHere(e2, c))
-.find((r) => t >= r.from - 1e-6 && t <= r.to + 1e-6);
-const def = run ? ((bDoc.types || {})[run.type] || {}) : {};
-const barrier = run && def.encloses !== false && num(def.transmission, 0) < 0.95;
-best = { distFt: dist, heightFt: barrier ? num(def.heightFt, 10) : 0 };
+if (vdot(e2.inward, ray) >= 0) continue;
+const hit = rayHit(mid, ray, e2.a, e2.b);
+if (hit > 0.05 && hit < distFt) { edge = e2; distFt = hit; }
 }
-return best;
+if (!edge) return null;
+const t = paramOn(edge, vadd(mid, vmul(ray, distFt)));
+const run = edgeRuns(edge, beyond, floor, defaults, (c) => edgeIsExteriorHere(edge, c))
+.find((r) => t >= r.from - 1e-6 && t <= r.to + 1e-6);
+const def = run && (bDoc.types || {})[run.type];
+if (!def || def.encloses === false || num(def.transmission, 0) >= 0.95) return null;
+return { distFt, heightFt: num(def.heightFt, 10),
+opaque: num(def.transmission, 0) <= 0.02 && (run.explicit || def.heightFt > 0) };
 };
-const skyViewOf = (op) => {
+const beyondOpening = (op) => {
 const mid = pointOn(op.edge, (op.from + op.to) / 2);
 let beyond = null;
 for (const dFt of [0.12, 0.6, 1.5, 3]) {
 beyond = roomAt(floor, mid[0] - op.edge.inward[0] * dFt, mid[1] - op.edge.inward[1] * dFt);
 if (beyond) break;
 }
+return beyond;
+};
+const skyViewOf = (op) => {
+const beyond = beyondOpening(op);
 if (!beyond) return 1;
 const bSky = Sun().skyShare(skyRoomOf(beyond), sunCfg);
 if (bSky <= 0.02) return 0;
-const far = farBarrier(beyond, op);
+const far = farBarrier(beyond, op, op.edge.inward);
 if (!far || far.heightFt <= 0) return bSky;
 const hidden = far.heightFt / (far.heightFt + Math.max(0.5, far.distFt));
 return bSky * ((1 - hidden) + 0.3 * hidden);
 };
 const baseFills = [];
 const sideLights = [];
-if (neutral || (sunScene && sunScene.day > 0.02)) {
+const travel = !neutral && sunScene && sunScene.beamLength > 0 ? Sun().sunTravel(sunScene) : null;
+const skyKey = record && JSON.stringify(sunScene);
+const dayDefsFrom = layers.defs.length;
+if (sameOpenings && prior.daylight && prior.daylight.skyKey === skyKey) {
+layers.defs.push(...prior.daylight.defs);
+layers.daylight = prior.daylight.nodes.slice();
+record.daylight = prior.daylight;
+} else if (neutral || (sunScene && sunScene.day > 0.02)) {
 for (const room of floor.rooms || []) {
 if (neutral) { baseFills.push({ room, level: sunCfg.ambient.nightFloor + sunCfg.ambient.scatter }); continue; }
 const clipId = `fpsClip-${room.id}`;
@@ -7575,7 +9287,7 @@ const wallFace = wallFaceAt(wallList(), room.id, edge, at, at + w);
 return {
 at: [pointOn(edge, at), pointOn(edge, at + w)],
 width: w, height: num(o.h, props.h || 3.5),
-transmission: openingTransmission(o, bDoc, null, states),
+transmission: transmission.get(o),
 inward: (o.overhead || props.overhead) ? undefined : edge.inward,
 sillFt, headFt: isFinite(tall) ? sillFt + tall : undefined,
 faceFt: wallFace.innerFt,
@@ -7598,7 +9310,12 @@ faceFt: runFace.innerFt,
 });
 }
 for (const op of ops) {
-if (op.inward && op.edge && op.edge.inward && skyViewOf(op) <= 0.02) op.inward = undefined;
+if (!travel || !op.inward || vdot(op.inward, travel) <= 0.08 || !(op.transmission > 0)) continue;
+const beyond = beyondOpening(op);
+if (!beyond) continue;
+if (Sun().skyShare(skyRoomOf(beyond), sunCfg) <= 0.02) { op.inward = undefined; continue; }
+const far = farBarrier(beyond, op, travel, op.faceFt);
+if (far && far.opaque) op.obstruction = far;
 }
 const skyRoom = skyRoomOf(room);
 const dl = Sun().roomDaylight(skyRoom, ops, sunScene, sunCfg);
@@ -7727,22 +9444,21 @@ for (const sl of sideLights) {
 const key = (primaryRoom(floor, sl.room) || sl.room).id;
 const a = pointOn(sl.op.edge, sl.op.from), b = pointOn(sl.op.edge, sl.op.to);
 const inward = sl.op.edge.inward;
-const horizontal = Math.abs(inward[1]) > 0.9;
-const lo = horizontal ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]);
-const hi = horizontal ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]);
-const line = horizontal ? a[1] : a[0];
-const prev = merged.find((m) => m.key === key && m.horizontal === horizontal
-&& Math.abs(m.line - line) < 0.05 && m.inward[0] * inward[0] + m.inward[1] * inward[1] > 0.99
+const tangent = vunit(vsub(b, a));
+const lo = vdot(a, tangent), hi = vdot(b, tangent);
+if (hi - lo < 1e-6) continue;
+const line = vdot(a, inward);
+const prev = merged.find((m) => m.key === key && vdot(m.tangent, tangent) > 0.999999
+&& Math.abs(m.line - line) < 0.05 && vdot(m.inward, inward) > 0.999999
 && Math.abs(m.strength - sl.strength) < 0.03 && Math.abs(m.depthFt - sl.depthFt) < 0.3
 && lo <= m.hi + 0.3 && hi >= m.lo - 0.3);
 if (prev) { prev.lo = Math.min(prev.lo, lo); prev.hi = Math.max(prev.hi, hi); continue; }
-merged.push({ key, room: sl.room, horizontal, line, lo, hi, inward, strength: sl.strength, depthFt: sl.depthFt });
+merged.push({ key, room: sl.room, tangent, line, lo, hi, inward, strength: sl.strength, depthFt: sl.depthFt });
 }
 const sideNodes = [];
-merged.forEach(({ key, room, horizontal, line, lo, hi, inward, strength, depthFt }, i) => {
-const a = horizontal ? [lo, line] : [line, lo], b = horizontal ? [hi, line] : [line, hi];
-const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-const tx = (b[0] - a[0]) / tl, ty = (b[1] - a[1]) / tl;
+merged.forEach(({ key, room, tangent, line, lo, hi, inward, strength, depthFt }, i) => {
+const origin = vmul(inward, line), [tx, ty] = tangent;
+const a = vadd(origin, vmul(tangent, lo)), b = vadd(origin, vmul(tangent, hi));
 const reach = depthFt * 3, flare = reach * 0.35;
 const quad = [a, b,
 [b[0] + inward[0] * reach + tx * flare, b[1] + inward[1] * reach + ty * flare],
@@ -7782,13 +9498,17 @@ day: { kind: 'soft', softPx: P.S(0.9) },
 children: sideNodes,
 });
 }
+if (record) record.daylight = {
+skyKey, defs: layers.defs.slice(dayDefsFrom).map(seal), nodes: layers.daylight.map(seal),
+};
 }
-const lightCfg = Light().mergeConfig(project.lighting, floor.lighting, opts.lighting);
 const motion = opts.motion !== false && lightCfg.motion !== false;
 const coverage = Object.assign({ enabled: true }, project.coverage || {}, floor.coverage || {}).enabled !== false;
+const items = lightItems(floor.items);
+const lampOutputs = new Map();
 const roomLamps = new Map();
 if (lightCfg.enabled) {
-for (const item of lightItems(floor.items)) {
+for (const item of items) {
 const type = resolveType(library, item);
 if (!type || (item.kind || type.kind) !== 'fixture') continue;
 let room = item.room ? (floor.rooms || []).find((x) => x.id === item.room) : null;
@@ -7798,6 +9518,7 @@ const key = (primaryRoom(floor, room) || room).id;
 const st = item.entity && states ? states[item.entity] : null;
 const sk = stateOf(type, st);
 const output = Light().lampOutput(item, type, st, lightCfg);
+lampOutputs.set(item, output);
 if (!roomLamps.has(key)) roomLamps.set(key, []);
 roomLamps.get(key).push({
 item, type, state: st, on: sk.on, output,
@@ -7833,7 +9554,8 @@ fill: colour('@nightScrim', theme, '#060a14'), opacity: scrim, 'pointer-events':
 },
 });
 }
-const enclosures = new Map();
+const enclosures = new Map(prior && prior.enclosures);
+if (record) record.enclosures = enclosures;
 const enclosureOf = (key) => {
 if (enclosures.has(key)) return enclosures.get(key);
 let total = 0, barrier = 0;
@@ -7941,7 +9663,7 @@ opacity: carried * (flat ? FLAT_WASH.spill : 1),
 const shares = shareMap(floor.items, library);
 const lampLights = [];
 const customSchemes = Array.isArray(project.schemes) ? project.schemes : null;
-for (const item of lightItems(floor.items)) {
+for (const item of items) {
 const type = resolveType(library, item);
 if (!type) {
 layers.markers.push({ tag: 'circle', itemId: item.id, attrs: { cx: P.X(item.at[0]), cy: P.Y(item.at[1]), r: 7, fill: 'none', stroke: theme.deadRim, 'stroke-dasharray': '3 3' } });
@@ -7977,16 +9699,29 @@ fill: fSch ? fSch.fill : colour((type.render && type.render.fill) || '@furnFill'
 line: fSch ? fSch.line : colour((type.render && type.render.line) || '@furnLine', theme, theme.furnLine),
 on: fOn,
 state: fSt,
-motion,
+motion: motion && !plugBound(item),
 accent: fOn ? lampColour(fSt, theme, null) : null,
 };
+const shape = (type.render && type.render.shape) || 'rect';
+c.furnitureType = item.type?.replace(/^furniture\./, '');
+c.relief = !lowDetail;
+if (shape === 'hedge' || shape === 'tree') c.random = Flooring().prng(String(item.id));
+if (shape === 'hedge' && !fSch) {
+c.fill = colour(type.render.fill, theme, '#527e42');
+c.line = colour(type.render.line, theme, '#274d30');
+}
 const target = type.aboveDaylight ? layers.overDaylight : layers.furniture;
 const surface = type.render && type.render.surface;
 if (surface && p.treadFinish) c.surfacePaths = [];
-const furnitureNodes = Shapes().furniture((type.render && type.render.shape) || 'rect', c);
+const furnitureNodes = Shapes().furniture(shape, c);
+if (plugBound(item)) {
+const r = Math.min(8, Math.max(4, Math.min(c.W, c.H) * 0.23));
+furnitureNodes.push(outletBadge(c.X + c.W - Math.min(c.W / 2, r),
+c.Y + Math.min(c.H / 2, r), r, fSt?.state));
+}
 if (c.surfacePaths && c.surfacePaths.length) {
 const built = Flooring().build(flDoc, p.treadFinish, P, {
-bounds: { x0: c.x, y0: c.y, x1: c.x+w, y1: c.y+h }, overrides: p.treadFinishOptions, theme,
+bounds: { x0: c.x, y0: c.y, x1: c.x+w, y1: c.y+h }, overrides: p.treadFinishOptions, theme, lowDetail,
 });
 const finishes = [];
 for (const opacity of [...new Set(c.surfacePaths.map(v => v.opacity))]) {
@@ -8018,7 +9753,7 @@ warnings: warnings.slice(itemWarnFrom).map((w) => ({ ...w })),
 const ctx = {
 room: roomAt(floor, item.at[0], item.at[1]), darkFloor, night: scrim > 0.08,
 nightness: lightCfg.scrim > 0 ? clamp(scrim / lightCfg.scrim, 0, 1) : 0,
-lightCfg, motion, coverage, floor, states, library, share: shares, schemes: customSchemes, flat,
+lightCfg, lampOutput: lampOutputs.get(item), lowDetail, motion, coverage, floor, states, library, share: shares, schemes: customSchemes, flat,
 };
 const zoneRoom = item.room
 ? ((floor.rooms || []).find((r) => r.id === item.room) || null)
@@ -8076,7 +9811,7 @@ return { key: `f${Math.round(lv * 60)}-${Math.round(ff * 20)}`,
 stops: [[0, lv], [ff, lv], [ff + (1 - ff) * 0.35, lv * 0.62], [ff + (1 - ff) * 0.7, lv * 0.22], [1, 0]] };
 }
 const k = L.peakFc / Math.max(1e-9, Light().faintestFc(lightCfg));
-return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}`, stops: Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg, opts.lampStops) };
+return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}` };
 };
 const shapeNodes = (L, fill, opacity) => {
 if (L.kind === 'stroke') {
@@ -8103,10 +9838,14 @@ continue;
 }
 const key = zoneId ? `zone:${zoneId}` : 'none';
 const prof = profileOf(L);
-gradient(`fpsField-${prof.key}`, '#000', prof.stops, 1);
+const fieldId = `fpsField-${prof.key}`;
 const tintId = `fpsTint-${prof.key}-${hex}-${Math.round(tintK * 40)}`;
-gradient(tintId, `#${hex}`, prof.stops.map(([t, a]) => [t, tintK * Math.pow(a / maxWash, 1.6)]), 1);
-bucket(cuts, key).push(...shapeNodes(L, `url(#fpsField-${prof.key})`, 1));
+if (!made.has(fieldId) || !made.has(tintId)) {
+const stops = prof.stops || Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg, opts.lampStops);
+gradient(fieldId, '#000', stops, 1);
+gradient(tintId, `#${hex}`, stops.map(([t, a]) => [t, tintK * Math.pow(a / maxWash, 1.6)]), 1);
+}
+bucket(cuts, key).push(...shapeNodes(L, `url(#${fieldId})`, 1));
 bucket(tints, key).push(...shapeNodes(L, `url(#${tintId})`, 1));
 }
 const held = (key) => (key.startsWith('zone:') ? { mask: `url(#fpsZone-${key.slice(5)})` }
@@ -8177,6 +9916,8 @@ const oy = Math.min(y + h / 2, b.y + bh / 2) - Math.max(y - h / 2, b.y - bh / 2)
 return ox > 0 && oy > 0 ? ox * oy * b.weight : 0;
 };
 const chipHits = [];
+const hostWidth = num(opts.labelViewport, 0);
+const fitScale = hostWidth > 0 && hostWidth < 900 ? clamp(width * 0.72 / hostWidth, 1, 2.8) : 1;
 for (const room of floor.rooms || []) {
 if (room.noLabel || room.part_of || chipCfg.show === false) continue;
 const name = (room.name || room.id).toUpperCase();
@@ -8187,22 +9928,32 @@ chipCfg.counts !== false
 && lvl.total > num(chipCfg.hideWhenAtMost, 1)
 && !(chipCfg.hideRooms || []).includes(room.id)));
 const count = showCount ? `${lvl.on}/${lvl.total}` : '';
-const scale = Math.max(0.25, Math.min(4, num(room.chip_scale, 1)));
-const wName = name.length * 6.2 * scale;
-const wCount = count ? (count.length * 6.6 + 10) * scale : 0;
-const w = wName + wCount + 18 * scale;
-const h = 18 * scale;
+const baseCount = count ? count.length * 6.6 + 10 : 0;
+const baseWidth = name.length * 6.2 + baseCount + 18;
+let scale = clamp(num(room.chip_scale, 1), 0.25, 4);
+const autoSize = fitScale > 1 && scale === 1 && !room.chip_at && !room.chip_rotate;
+if (autoSize) {
+const [, , bw, bh] = roomBBox(room);
+scale = Math.max(1, Math.min(fitScale, P.S(bw - 0.8) / baseWidth, P.S(bh - 1) / 18));
+}
 const centre = room.chip_at || roomCentroid(room);
-let at = centre;
-if (!room.chip_at && labelBlockers.length) {
-const halfFt = ((w / 2) * 0.9) / (P.ppf || 22);
+const place = size => {
+const w = baseWidth * size, h = 18 * size;
+const halfFt = (w / 2) * (autoSize && size > 1 ? 1 : 0.9) / (P.ppf || 22);
+const halfHeight = h / (2 * (P.ppf || 22)) + 0.48;
 const insideRoom = (fx, fy) => pointInRoom(room, fx, fy)
 && pointInRoom(room, fx - halfFt, fy)
-&& pointInRoom(room, fx + halfFt, fy);
+&& pointInRoom(room, fx + halfFt, fy)
+&& pointInRoom(room, fx, fy - halfHeight)
+&& pointInRoom(room, fx, fy + halfHeight);
 const cost = (fx, fy) => {
 const px = P.X(fx), py = P.Y(fy);
 let sum = 0;
-for (const b of labelBlockers) sum += overlap(px, py, w, h, b);
+for (const b of labelBlockers) {
+const amount = overlap(px, py, w, h, b);
+if (autoSize && size > 1 && !b.rect && amount) return Infinity;
+sum += amount;
+}
 return sum;
 };
 let best = null;
@@ -8219,8 +9970,16 @@ for (const [dx, dy] of [[0, -d], [0, d], [-d, 0], [d, 0], [-d, -d], [d, -d], [-d
 consider(centre[0] + dx, centre[1] + dy);
 }
 }
-if (best) at = best.at;
+return best && Number.isFinite(best.cost) ? best.at : null;
+};
+let at = room.chip_at || place(scale);
+if (autoSize && !at && scale > 1) {
+scale = (1 + scale) / 2;
+at = place(scale);
+if (!at) { scale = 1; at = place(scale); }
 }
+at = at || centre;
+const wCount = baseCount * scale, w = baseWidth * scale, h = 18 * scale;
 const cx = P.X(at[0]), cy = P.Y(at[1]);
 const rot = room.chip_rotate ? `rotate(${room.chip_rotate} ${cx} ${cy})` : undefined;
 chipHits.push({ roomId: (primaryRoom(floor, room) || room).id, x: cx - w / 2, y: cy - h / 2, width: w, height: h, rot });
@@ -8247,12 +10006,20 @@ stroke: theme.roomLabelHalo, 'stroke-width': 3 * scale, 'paint-order': 'stroke',
 }),
 });
 if (count) {
+if (chipCfg.style === 'pill') layers.labels.push({
+tag: 'rect', roomId: room.id, attrs: {
+x: cx + w / 2 - wCount - 4 * scale, y: cy - h / 2 + 2 * scale,
+width: wCount + 2 * scale, height: h - 4 * scale, rx: h / 2 - 2 * scale,
+fill: lvl.on ? theme.lampRim : theme.chipBorder, opacity: lvl.on ? 0.47 : 0.3,
+'pointer-events': 'none', transform: rot,
+},
+});
 layers.labels.push({
 tag: 'text', text: count, roomId: room.id,
 attrs: {
-x: cx + w / 2 - wCount / 2 - 6 * scale, y: cy + 4 * scale, 'font-size': 10.5 * scale, 'font-weight': 700,
+x: cx + w / 2 - wCount / 2 - 3 * scale, y: cy + 4 * scale, 'font-size': 10.5 * scale, 'font-weight': 700,
 'text-anchor': 'middle', 'pointer-events': 'none', transform: rot,
-fill: lvl.on ? theme.lampRim : (chipCfg.style === 'pill' ? theme.glyphOff : theme.roomLabel),
+fill: chipCfg.style === 'pill' ? theme.chipInk : (lvl.on ? theme.lampRim : theme.roomLabel),
 },
 });
 }
@@ -8394,6 +10161,7 @@ roomStroke ? { stroke: 'transparent', 'stroke-width': roomStroke } : {},
 ),
 });
 }
+const chipIndex = out.length, decor = [];
 for (const c of chips || []) {
 out.push({
 target: 'chip', id: c.roomId, tag: 'rect',
@@ -8439,7 +10207,8 @@ const w = num(p.w, num(d.w, 3)), h = num(p.h, num(d.h, 3));
 const fx = P.X(item.at[0]), fy = P.Y(item.at[1]);
 const fw = P.S(w), fh = P.S(h);
 const frot = num(p.rot, num(d.rot, 0));
-items.push({ target: 'item', id: item.id, tag: 'rect', area: fw * fh, attrs: {
+const targets = opts?.furnitureBelowChips && !item.entity ? decor : items;
+targets.push({ target: 'item', id: item.id, tag: 'rect', area: fw * fh, attrs: {
 x: fx, y: fy, width: fw, height: fh,
 transform: frot ? `rotate(${frot} ${fx + fw / 2} ${fy + fh / 2})` : null,
 } });
@@ -8483,6 +10252,11 @@ transform: mrot ? `rotate(${mrot} ${mx} ${my})` : null,
 const r = Math.max(num(t.render && t.render.tap, 17), markerRadius(item, t, P));
 items.push({ target: 'item', id: item.id, tag: 'circle', area: Math.PI * r * r, attrs: { cx: P.X(item.at[0]), cy: P.Y(item.at[1]), r } });
 }
+}
+if (decor.length) {
+decor.sort((a, b) => b.area - a.area);
+for (const it of decor) delete it.area;
+out.splice(chipIndex, 0, ...decor);
 }
 items.sort((a, b) => b.area - a.area);
 for (const it of items) { delete it.area; out.push(it); }
@@ -8597,7 +10371,7 @@ slicePlan, defsFor,
 build, planFrame, toSvg, nodeToSvg, patchChildren, STYLE_ONLY, lightItems, resolveType, specLine, hitTargets,
 openingEdgeOf, pointOn, edgeIsExterior,
 makeProjector, roomPoints, roomBBox, roomCentroid, pointInRoom, roomAt, roomEdges,
-primaryRoom, colour, stateOf, lampColour, openingIsOpen, openingState, openingTransmission, coneNodes, MOTION_CSS,
+primaryRoom, colour, stateOf, plugBound, lampColour, openingIsOpen, openingState, openingTransmission, coneNodes, MOTION_CSS,
 variantOf, schemeOf, markerRadius, markerExtent, labelText, thresholdColour, labelMetrics,
 coveringOpenness, coveringTransmission, insetPolygon, polygonArea,
 WALL_NORMAL, outwardDeg, WALL_TOL, wallFaceAt,
@@ -9005,13 +10779,23 @@ if (!c.style) return;
 c.style.left = pct(v.x0, L.width); c.style.top = pct(v.y0, L.height);
 c.style.width = pct(v.sw, L.width); c.style.height = pct(v.sh, L.height);
 };
-const release = (c) => { if (c.width || c.height) { c.width = 0; c.height = 0; } show(c, false); };
+const release = (key) => {
+const c = els[key], p = pools[key];
+if (c.width || c.height) { c.width = 0; c.height = 0; }
+show(c, false);
+if (day) { p.mask.trim(0); p.low.trim(0); }
+else p.trim(0);
+};
 const api = {
 elements: Object.values(els),
 canvases: els,
 paint(L, o) {
 opt = o || {};
-if (!L || (day && !L.day)) { api.clear(); return 'kept'; }
+const tinted = !day && L && (L.spill.length || L.tints.length);
+if (!L || (day ? !L.day : !tinted && !(L.night && L.night.strength > 0))) {
+api.clear();
+return 'kept';
+}
 const blend = L.compositing === 'blend';
 const want = viewFor({ sceneW: L.width, sceneH: L.height, unitPx: o.unitPx, fraction: o.fraction,
 maxPx: o.maxPx, visible: o.visible });
@@ -9024,12 +10808,12 @@ place(els.main, v, L);
 drawInto(els.main, L, v, pools.main, blend ? 'night' : 'all');
 if (day && els.main.style) els.main.style.mixBlendMode = blend ? 'screen' : '';
 show(els.main, true);
-if (day) { } else if (blend) {
+if (day) { } else if (blend && tinted) {
 place(els.tint, v, L);
 drawNight(els.tint, L, v, pools.tint, 'light');
 if (els.tint.style) els.tint.style.mixBlendMode = 'multiply';
 show(els.tint, true);
-} else release(els.tint);
+} else release('tint');
 view = v;
 }
 const windowed = view.sw < L.width - 1e-6 || view.sh < L.height - 1e-6;
@@ -9049,7 +10833,7 @@ els.base.style.clipPath = clip;
 els.base.style.webkitClipPath = clip;
 }
 show(els.base, true);
-} else if (baseView) { release(els.base); baseView = null; baseSig = null; }
+} else if (baseView || els.base.width) { release('base'); baseView = null; baseSig = null; }
 const drew = s !== sig || !holds || o.force;
 sig = s;
 return drew ? 'drawn' : 'kept';
@@ -9060,8 +10844,7 @@ return 'failed';
 },
 clear() { api.release(); },
 release() {
-for (const c of Object.values(els)) release(c);
-for (const p of Object.values(pools)) for (const q of (p.trim ? [p] : Object.values(p))) q.trim(0);
+for (const k of Object.keys(els)) release(k);
 sig = null; baseSig = null; view = null; baseView = null;
 },
 reset() { sig = null; view = null; baseSig = null; baseView = null; },
@@ -9181,8 +10964,8 @@ return { TIERS, LIGHT_BUDGET, HOLD_MS, settings, fromSignals, resolve, stepDown,
   const Shapes = self.Shapes, Flooring = self.Flooring, SunModel = self.SunModel;
   const Controls = self.Controls, EntityBindings = self.EntityBindings;
   const Lighting = self.Lighting, PlanScene = self.PlanScene, LightCanvas = self.LightCanvas, Quality = self.Quality;
-  const FPS_DATA = {"generatedAt":"2026-09-21T00:00:00.000Z","version":"0.0.2","project":{"name":"Aria House","schemaVersion":1,"ppf":22,"origin":[34,34],"activeTheme":"frosted","compass":{"up":"N","right":"E","down":"S","left":"W","show":true},"sun":{"enabled":true,"location":{"lat":28,"lon":0},"screenUpBearing":0,"ambient":{"referenceExposure":0.16,"outdoor":1}},"lighting":{"scrim":0.55,"maxWash":0.46,"targetFc":18,"bounce":0.6,"zones":{"enabled":true,"spillFt":4}},"coverage":{"enabled":true},"chips":{"show":true,"counts":true,"hideWhenAtMost":1,"hideRooms":[],"style":"pill"},"shortcuts":[{"id":"goodnight","label":"Goodnight","entity":"scene.demo_goodnight","section":"house"},{"id":"away","label":"Away","entity":"script.demo_away","section":"house"}],"dashboard":{"house":{"title":"Aria House","weather":"weather.demo_home","people":["person.demo_maya","person.demo_leo","person.demo_nora"],"counts":[{"icon":"bulb","label":"lights","domain":"light"},{"icon":"fanBlades","label":"fans","types":["fan","fan_exhaust"]},{"icon":"snowflake","label":"AC","types":["ac"]},{"icon":"screen","label":"media","types":["tv","speaker"]}],"stats":[{"icon":"energy","label":"now","entity":"sensor.demo_power","format":"power","signed":true,"name":"Home power"},{"icon":"solar","label":"solar","entity":"sensor.demo_solar","format":"power","name":"Solar now"},{"icon":"power","label":"battery","entity":"sensor.demo_battery","format":"percent","name":"Battery"},{"icon":"droplet","label":"tank","entity":"sensor.demo_tank","format":"percent","name":"Water tank"},{"icon":"timer","entity":"sensor.demo_washer","valueEntity":"sensor.demo_washer_remaining","format":"duration","prefix":"Washing ·","suffix":"left","tone":"warm","name":"Washer","showWhen":{"entity":"sensor.demo_washer","is":["running"]}}]}},"floors":[{"id":"ground","name":"Ground floor","level_ft":0,"icon":"mdi:home-floor-g","extent":{"w":64,"h":48},"grid":{"size":0.5,"snap":true,"reference":null},"sun":null,"popup":null,"rooms":[{"shape":"rect","points":null,"rect":[8,8,15,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bed_main","name":"Main bedroom","flooring":"wool_cream"},{"shape":"rect","points":null,"rect":[23,8,7,7],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"ens","name":"Ensuite","flooring":"marble_calacatta"},{"shape":"rect","points":null,"rect":[23,15,7,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"wardrobe","name":"Walk-in","flooring":"wool_cream"},{"shape":"rect","points":null,"rect":[30,8,12,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bed2","name":"Bedroom","flooring":"oak_honey"},{"shape":"rect","points":null,"rect":[42,8,7,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bath","name":"Bath","flooring":"hex_sage"},{"shape":"rect","points":null,"rect":[49,8,7,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"study","name":"Study","flooring":"oak_honey"},{"shape":"rect","points":null,"rect":[8,21,8,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"foyer","name":"Entrance","flooring":"marble_carrara"},{"shape":"rect","points":null,"rect":[16,21,40,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"hall","name":"Hallway","flooring":"marble_carrara"},{"shape":"rect","points":null,"rect":[8,27,19,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"living","name":"Living room","flooring":"parquet_oak_chevron"},{"shape":"rect","points":null,"rect":[27,27,13,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"dining","name":"Dining","flooring":"parquet_oak_chevron"},{"shape":"rect","points":null,"rect":[40,27,10,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"kitchen","name":"Kitchen","flooring":"porcelain_greige"},{"shape":"rect","points":null,"rect":[50,27,6,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"utility","name":"Utility","flooring":"linoleum_sage"},{"shape":"rect","points":null,"rect":[0,0,64,8],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"garden_n","name":"Garden","flooring":"grass"},{"shape":"rect","points":null,"rect":[0,8,8,13],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"drive","name":"Driveway","flooring":"paver_sand"},{"shape":"rect","points":null,"rect":[0,21,8,6],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"porch","name":"Porch","flooring":"travertine_honey"},{"shape":"rect","points":null,"rect":[0,27,8,11],"outdoor":true,"noLabel":true,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"side_w","name":null,"flooring":"gravel"},{"shape":"rect","points":null,"rect":[56,8,8,30],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"yard","name":"Service","flooring":"gravel"},{"shape":"rect","points":null,"rect":[8,38,32,10],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"terrace","name":"Terrace","flooring":"deck_teak"},{"shape":"rect","points":null,"rect":[40,38,24,10],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"lawn","name":"Lawn","flooring":"grass"},{"shape":"rect","points":null,"rect":[0,38,8,10],"outdoor":true,"noLabel":true,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"lawn_w","name":null,"flooring":"grass"}],"openings":[{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_front_door","cover":null,"id":"front","type":"door","room":"foyer","wall":"w","at":22.25,"w":3.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_foyer_hall","type":"opening","room":"foyer","wall":"e","at":22.5,"w":4},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_foyer_liv","type":"arch","room":"foyer","wall":"s","at":10.5,"w":4},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bed_main","type":"door","room":"bed_main","wall":"s","at":19,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bed2","type":"door","room":"bed2","wall":"s","at":32,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bath","type":"door","room":"bath","wall":"s","at":44,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_study","type":"door","room":"study","wall":"s","at":51.5,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_hall_din","type":"opening","room":"dining","wall":"n","at":30,"w":5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_kitchen","type":"door","room":"kitchen","wall":"n","at":46.5,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_ens","type":"door","room":"ens","wall":"w","at":10,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_wardrobe","type":"opening","room":"wardrobe","wall":"w","at":16.5,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_utility","type":"door","room":"utility","wall":"w","at":28,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_liv_din","type":"opening","room":"living","wall":"e","at":27.5,"w":9},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_living_slider","cover":null,"id":"slide_liv","type":"door_sliding","room":"living","wall":"s","at":12,"w":7},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_dining_slider","cover":null,"id":"slide_din","type":"door_sliding","room":"dining","wall":"s","at":30,"w":6},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_back_door","cover":null,"id":"d_back","type":"door","room":"kitchen","wall":"s","at":46,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_yard","type":"door","room":"utility","wall":"e","at":35,"w":2.5},{"h":5,"sill":2,"swing":"in","sensor":"binary_sensor.demo_bed_main_window","cover":null,"id":"w_bed_main_n","type":"window","room":"bed_main","wall":"n","at":11,"w":7,"covering":{"entity":null,"type":"roller","position":35}},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_bed2_n","type":"window","room":"bed2","wall":"n","at":33,"w":6,"covering":{"entity":null,"type":"roller","position":100}},{"h":3,"sill":4.5,"swing":"in","sensor":null,"cover":null,"id":"w_bath_n","type":"window","room":"bath","wall":"n","at":44.5,"w":2.5},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_study_n","type":"window","room":"study","wall":"n","at":51,"w":4,"covering":{"entity":null,"type":"venetian","position":55}},{"h":2.5,"sill":5,"swing":"in","sensor":null,"cover":null,"id":"w_ens_n","type":"window","room":"ens","wall":"n","at":25.5,"w":2},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_bed_main_w","type":"window","room":"bed_main","wall":"w","at":12,"w":5},{"h":6,"sill":1,"swing":"in","sensor":null,"cover":null,"id":"w_living_w","type":"window","room":"living","wall":"w","at":29,"w":6,"covering":{"entity":null,"type":"drape","position":70}},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_study_e","type":"window","room":"study","wall":"e","at":12,"w":4},{"h":3,"sill":4,"swing":"in","sensor":null,"cover":null,"id":"w_utility_e","type":"window","room":"utility","wall":"e","at":30.5,"w":2},{"h":4,"sill":3,"swing":"in","sensor":null,"cover":null,"id":"w_kitchen_s","type":"window","room":"kitchen","wall":"s","at":41,"w":4},{"h":6,"sill":1,"swing":"in","sensor":null,"cover":null,"id":"w_living_s","type":"window","room":"living","wall":"s","at":21,"w":5,"covering":{"entity":"cover.demo_living_drape","type":"drape","position":100}},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"sky_hall","type":"skylight","room":"hall","wall":"n","at":24,"w":4}],"boundaries":[{"id":"wall_n","room":"bed_main","wall":"n","type":"wall_exterior","props":{"thicknessFt":0.85,"topFinish":"granite_black"}},{"id":"wall_w","room":"living","wall":"w","type":"wall_exterior","props":{"thicknessFt":0.85,"topFinish":"granite_black"}},{"id":"terr_e","room":"terrace","wall":"e","type":"glass_railing"},{"id":"terr_s","room":"terrace","wall":"s","type":"parapet_glass"},{"id":"porch_w","room":"porch","wall":"w","type":"open_edge"},{"id":"lawn_s","room":"lawn","wall":"s","type":"railing_cable"}],"items":[{"id":"f1","kind":"fixture","type":"spot","at":[11.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f2","kind":"fixture","type":"spot","at":[17.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f3","kind":"fixture","type":"spot","at":[23.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f4","kind":"fixture","type":"spot","at":[11.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f5","kind":"fixture","type":"spot","at":[17.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f6","kind":"fixture","type":"spot","at":[23.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f7","kind":"fixture","type":"spot","at":[30.5,30.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f8","kind":"fixture","type":"spot","at":[36.5,30.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f9","kind":"fixture","type":"spot","at":[30.5,34.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f10","kind":"fixture","type":"spot","at":[36.5,34.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f11","kind":"fixture","type":"spot","at":[42.5,29.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f12","kind":"fixture","type":"spot","at":[47.5,29.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f13","kind":"fixture","type":"spot","at":[42.5,32.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f14","kind":"fixture","type":"spot","at":[47.5,32.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f15","kind":"fixture","type":"spot","at":[42.5,35.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f16","kind":"fixture","type":"spot","at":[47.5,35.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f17","kind":"fixture","type":"spot","at":[11.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f18","kind":"fixture","type":"spot","at":[15.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f19","kind":"fixture","type":"spot","at":[19.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f20","kind":"fixture","type":"spot","at":[11.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f21","kind":"fixture","type":"spot","at":[15.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f22","kind":"fixture","type":"spot","at":[19.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f23","kind":"fixture","type":"spot","at":[33.5,11.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f24","kind":"fixture","type":"spot","at":[38.5,11.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f25","kind":"fixture","type":"spot","at":[33.5,17.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f26","kind":"fixture","type":"spot","at":[38.5,17.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f27","kind":"fixture","type":"spot","at":[52.5,11],"room":null,"entity":"light.demo_study","props":{"watt":7,"variant":"recessed"}},{"id":"f28","kind":"fixture","type":"spot","at":[52.5,18],"room":null,"entity":"light.demo_study","props":{"watt":7,"variant":"recessed"}},{"id":"f29","kind":"fixture","type":"spot","at":[45.5,11.5],"room":null,"entity":"light.demo_bath","props":{"watt":7,"variant":"recessed"}},{"id":"f30","kind":"fixture","type":"spot","at":[45.5,17.5],"room":null,"entity":"light.demo_bath","props":{"watt":7,"variant":"recessed"}},{"id":"f31","kind":"fixture","type":"spot","at":[26.5,11.5],"room":null,"entity":"light.demo_ens","props":{"watt":7,"variant":"recessed"}},{"id":"f32","kind":"fixture","type":"spot","at":[53,32.5],"room":null,"entity":"light.demo_utility","props":{"watt":7,"variant":"recessed"}},{"id":"f33","kind":"fixture","type":"spot","at":[12,24],"room":null,"entity":"light.demo_foyer","props":{"watt":7,"variant":"recessed"}},{"id":"f34","kind":"fixture","type":"spot","at":[26.5,18],"room":null,"entity":"light.demo_wardrobe","props":{"watt":7,"variant":"recessed"}},{"id":"f35","kind":"fixture","type":"spot","at":[20,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f36","kind":"fixture","type":"spot","at":[31,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f37","kind":"fixture","type":"spot","at":[42,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f38","kind":"fixture","type":"spot","at":[53,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f39","kind":"fixture","type":"pendant","at":[33.5,31.5],"room":null,"entity":"light.demo_dining_pendant","props":{"watt":12,"count":3,"variant":"cluster"}},{"id":"f40","kind":"fixture","type":"cove","at":[17.5,28],"room":null,"entity":"light.demo_living_cove","props":{"watt":20,"len":16}},{"id":"f41","kind":"fixture","type":"strip","at":[43.25,27.8],"room":null,"entity":"light.demo_kitchen_under","props":{"watt":9,"len":5}},{"id":"f42","kind":"fixture","type":"mirror_light","at":[25.5,8.6],"room":null,"entity":"light.demo_ens_mirror","props":{"watt":6}},{"id":"f43","kind":"fixture","type":"string","at":[24,43],"room":null,"entity":"light.demo_terrace","props":{"watt":24,"len":26}},{"id":"f44","kind":"fixture","type":"bollard","at":[4,30.5],"room":null,"entity":"light.demo_path","props":{"watt":6}},{"id":"f45","kind":"fixture","type":"bollard","at":[4,35.5],"room":null,"entity":"light.demo_path","props":{"watt":6}},{"id":"f46","kind":"fixture","type":"step_light","at":[4,23],"room":null,"entity":"light.demo_porch","props":{"watt":4}},{"id":"f47","kind":"fixture","type":"flood","at":[58,26],"room":null,"entity":"light.demo_yard","props":{"watt":30}},{"id":"d48","kind":"device","type":"fan","at":[17.5,31.5],"room":null,"entity":"fan.demo_living","props":{"sweep":4,"blades":4,"variant":"paddle3"}},{"id":"d49","kind":"device","type":"fan","at":[15.5,14.5],"room":null,"entity":"fan.demo_bed_main","props":{"sweep":3.5,"blades":4}},{"id":"d50","kind":"device","type":"fan","at":[36,14.5],"room":null,"entity":"fan.demo_bed2","props":{"sweep":3.5,"blades":4,"variant":"blades3"}},{"id":"d51","kind":"device","type":"fan_exhaust","at":[55.6,34],"room":null,"entity":"fan.demo_utility_exhaust","props":{"rot":90}},{"id":"d52","kind":"device","type":"ac","at":[10,27.8],"room":null,"entity":"climate.demo_living","props":{"rot":180}},{"id":"d53","kind":"device","type":"ac","at":[9,9],"room":null,"entity":"climate.demo_bed_main","props":{"rot":180}},{"id":"d54","kind":"device","type":"ac","at":[31,9],"room":null,"entity":"climate.demo_bed2","props":{"rot":180}},{"id":"d55","kind":"device","type":"thermostat","at":[16.6,22],"room":null,"entity":"climate.demo_house"},{"id":"d56","kind":"device","type":"tv","at":[17.5,27.7],"room":null,"entity":"media_player.demo_tv","props":{"rot":180}},{"id":"d57","kind":"device","type":"speaker","at":[9.2,27.8],"room":null,"entity":"media_player.demo_speaker","props":{"rot":135}},{"id":"d58","kind":"device","type":"wall_switch","at":[15.2,21.6],"room":null,"entity":"switch.demo_hall_plate","props":{"gangs":3}},{"id":"d59","kind":"device","type":"wall_switch","at":[26,27.6],"room":null,"entity":"switch.demo_living_plate","props":{"gangs":2}},{"id":"d60","kind":"device","type":"camera","at":[6.6,21.7],"room":null,"entity":"camera.demo_porch","props":{"rot":200,"fov":100,"range":16,"variant":"turret","cone":true}},{"id":"d61","kind":"device","type":"pir","at":[36,22.4],"room":null,"entity":"binary_sensor.demo_hall_motion","props":{"rot":90}},{"id":"d62","kind":"device","type":"doorbell","at":[7.6,21.8],"room":null,"entity":"binary_sensor.demo_doorbell","props":{"rot":270}},{"id":"d63","kind":"device","type":"smoke","at":[24,23.8],"room":null,"entity":"binary_sensor.demo_hall_smoke"},{"id":"d64","kind":"device","type":"leak","at":[51.5,28.4],"room":null,"entity":"binary_sensor.demo_utility_leak"},{"id":"d65","kind":"device","type":"router","at":[52.8,9.4],"room":null,"entity":"sensor.demo_router","props":{"rot":180}},{"id":"d66","kind":"device","type":"plug","at":[25.8,37.4],"room":null,"entity":"switch.demo_living_plug"},{"id":"d67","kind":"device","type":"extension","at":[50.6,9.4],"room":null,"entity":"sensor.demo_study_board","props":{"channels":[{"entity":"switch.demo_board_1","label":"Desk"},{"entity":"switch.demo_board_2","label":"Monitor"},{"entity":"switch.demo_board_3","label":"Charger"}]}},{"id":"d68","kind":"device","type":"hood","at":[43.5,27.9],"room":null,"entity":"fan.demo_hood","props":{"rot":180}},{"id":"d69","kind":"device","type":"induction","at":[43.5,28.4],"room":null,"entity":"switch.demo_hob"},{"id":"d70","kind":"device","type":"washer","at":[51.5,36.4],"room":null,"entity":"sensor.demo_washer"},{"id":"d71","kind":"device","type":"geyser","at":[48.3,15.5],"room":null,"entity":"switch.demo_bath_geyser"},{"id":"d72","kind":"device","type":"ac_outdoor","at":[58,11],"room":null,"entity":"sensor.demo_ac_outdoor_1"},{"id":"d73","kind":"device","type":"ac_outdoor","at":[58,14],"room":null,"entity":"sensor.demo_ac_outdoor_2"},{"id":"d74","kind":"device","type":"inverter","at":[61,17.5],"room":null,"entity":"sensor.demo_inverter"},{"id":"d75","kind":"device","type":"battery","at":[61,20.5],"room":null,"entity":"sensor.demo_battery"},{"id":"d76","kind":"device","type":"water_level","at":[58.5,31],"room":null,"entity":"sensor.demo_tank"},{"id":"d77","kind":"device","type":"db_panel","at":[58,22.8],"room":null,"entity":"sensor.demo_db"},{"id":"d78","kind":"device","type":"ev_charger","at":[7.4,9.5],"room":null,"entity":"sensor.demo_ev"},{"id":"d79","kind":"device","type":"contact","at":[1.6,13.5],"room":null,"entity":"binary_sensor.demo_gate"},{"id":"d80","kind":"device","type":"irrigation_valve","at":[61,35.5],"room":null,"entity":"switch.demo_irrigation"},{"id":"d81","kind":"device","type":"weather_station","at":[61.5,41],"room":null,"entity":"sensor.demo_weather"},{"id":"u82","kind":"furniture","type":"rug","at":[12,28.5],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":11,"h":7}},{"id":"u83","kind":"furniture","type":"tv_unit","at":[15,27.5],"room":null,"entity":null,"scheme":"smoked_oak","props":{"w":5,"h":1.5,"shelves":2}},{"id":"u84","kind":"furniture","type":"sofa","at":[13,33],"room":null,"entity":null,"scheme":"ivory_boucle","props":{"w":8,"h":3}},{"id":"u85","kind":"furniture","type":"armchair","at":[9.5,29.5],"room":null,"entity":null,"scheme":"cognac_leather","props":{"w":2.5,"h":2.5}},{"id":"u86","kind":"furniture","type":"armchair","at":[23,29.5],"room":null,"entity":null,"scheme":"cognac_leather","props":{"w":2.5,"h":2.5}},{"id":"u87","kind":"furniture","type":"coffee_table","at":[15.5,30.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":3.5,"h":2}},{"id":"u88","kind":"furniture","type":"side_table","at":[10,33],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u89","kind":"furniture","type":"plant","at":[24.5,35.5],"room":null,"entity":null,"scheme":null,"props":{"w":1.5,"h":1.5,"variant":"monstera"}},{"id":"u90","kind":"furniture","type":"round_table","at":[31,29],"room":null,"entity":null,"scheme":"oak","props":{"w":5,"h":5,"seats":6}},{"id":"u91","kind":"furniture","type":"sideboard","at":[38.5,29],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":4}},{"id":"u92","kind":"furniture","type":"plant","at":[38,27.5],"room":null,"entity":null,"scheme":null,"props":{"w":1.5,"h":1.5,"variant":"fern"}},{"id":"u93","kind":"furniture","type":"counter","at":[40.5,27.5],"room":null,"entity":null,"scheme":"carrara","props":{"w":5.5,"h":2,"sink":true,"sinkAt":0.75}},{"id":"u94","kind":"furniture","type":"fridge","at":[40.5,35.5],"room":null,"entity":null,"scheme":"stainless","props":{"w":2.5,"h":2.5}},{"id":"u95","kind":"furniture","type":"island","at":[42,30],"room":null,"entity":null,"scheme":"carrara","props":{"w":6,"h":2.5}},{"id":"u96","kind":"furniture","type":"washer_unit","at":[50.5,35.5],"room":null,"entity":null,"scheme":"pearl_white","props":{"w":2,"h":2}},{"id":"u97","kind":"furniture","type":"storage_rack","at":[54,27.5],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":1.5,"h":4,"shelves":4}},{"id":"u98","kind":"furniture","type":"softener_unit","at":[50.5,33],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":1.5,"h":1.5}},{"id":"u99","kind":"furniture","type":"rug","at":[10,12],"room":null,"entity":null,"scheme":"oatmeal_fabric","props":{"w":11,"h":8}},{"id":"u100","kind":"furniture","type":"bed","at":[11.5,12.5],"room":null,"entity":null,"scheme":"ivory_boucle","props":{"w":6.5,"h":7,"faces":"s"}},{"id":"u101","kind":"furniture","type":"nightstand","at":[9.5,12.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u102","kind":"furniture","type":"nightstand","at":[18.5,12.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u103","kind":"furniture","type":"dressing_table","at":[8.5,19.5],"room":null,"entity":null,"scheme":"whitewash","props":{"w":3.5,"h":1.5}},{"id":"u104","kind":"furniture","type":"basin","at":[23.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":1.5}},{"id":"u105","kind":"furniture","type":"wc","at":[28,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":1.5,"h":2}},{"id":"u106","kind":"furniture","type":"shower","at":[26.5,12],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":2.5}},{"id":"u107","kind":"furniture","type":"wardrobe","at":[24,15.2],"room":null,"entity":null,"scheme":"whitewash","props":{"w":5,"h":1.5}},{"id":"u108","kind":"furniture","type":"rug","at":[31.5,12],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":9,"h":7.5}},{"id":"u109","kind":"furniture","type":"bed","at":[33.5,11.5],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":5.5,"h":6.5,"faces":"s"}},{"id":"u110","kind":"furniture","type":"nightstand","at":[31.5,11.5],"room":null,"entity":null,"scheme":"oak","props":{"w":1.5,"h":1.5}},{"id":"u111","kind":"furniture","type":"wardrobe","at":[39.5,9],"room":null,"entity":null,"scheme":"oak","props":{"w":2,"h":5}},{"id":"u112","kind":"furniture","type":"desk","at":[37,19],"room":null,"entity":null,"scheme":"oak","props":{"w":4,"h":2}},{"id":"u113","kind":"furniture","type":"bathtub","at":[42.5,12],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":5.5,"h":2.5}},{"id":"u114","kind":"furniture","type":"basin","at":[45.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":1.5}},{"id":"u115","kind":"furniture","type":"wc","at":[42.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":1.5,"h":2}},{"id":"u116","kind":"furniture","type":"desk","at":[49.5,8.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":5.5,"h":2.5,"drawers":3}},{"id":"u117","kind":"furniture","type":"chair","at":[52,11.5],"room":null,"entity":null,"scheme":"slate_fabric","props":{"w":1.5,"h":1.5,"variant":"office"}},{"id":"u118","kind":"furniture","type":"bookshelf","at":[49.5,12],"room":null,"entity":null,"scheme":"oak","props":{"w":1.5,"h":5,"shelves":4}},{"id":"u119","kind":"furniture","type":"shoe_rack","at":[12,25.8],"room":null,"entity":null,"scheme":"oak","props":{"w":2.5,"h":1}},{"id":"u120","kind":"furniture","type":"console_table","at":[12.5,21.3],"room":null,"entity":null,"scheme":"walnut","props":{"w":3,"h":1.2}},{"id":"u121","kind":"furniture","type":"pergola","at":[10,39.5],"room":null,"entity":null,"scheme":"teak","props":{"w":13,"h":7}},{"id":"u122","kind":"furniture","type":"deck_chair","at":[11,41],"room":null,"entity":null,"scheme":"teak","props":{"w":3.5,"h":2}},{"id":"u123","kind":"furniture","type":"deck_chair","at":[11,44],"room":null,"entity":null,"scheme":"teak","props":{"w":3.5,"h":2}},{"id":"u124","kind":"furniture","type":"side_table","at":[16,42.5],"room":null,"entity":null,"scheme":"teak","props":{"w":1.5,"h":1.5}},{"id":"u125","kind":"furniture","type":"table","at":[28,40.5],"room":null,"entity":null,"scheme":"teak","props":{"w":5,"h":3,"seats":4}},{"id":"u126","kind":"furniture","type":"parasol","at":[34.5,40.5],"room":null,"entity":null,"scheme":"oatmeal_fabric","props":{"w":3,"h":3}},{"id":"u127","kind":"furniture","type":"bbq","at":[37,45],"room":null,"entity":null,"scheme":"matte_black","props":{"w":2.5,"h":1.5}},{"id":"u128","kind":"furniture","type":"planter","at":[24,46],"room":null,"entity":null,"scheme":"clay_paint","props":{"w":14,"h":1.5}},{"id":"u129","kind":"furniture","type":"solar","at":[43,39.5],"room":null,"entity":null,"scheme":null,"props":{"cols":4,"rows":2,"w":9,"h":4,"wattPerPanel":450}},{"id":"d130","kind":"device","type":"solar","at":[47.5,41.5],"room":null,"entity":"sensor.demo_solar","props":{"onRule":"numeric"}},{"id":"u131","kind":"furniture","type":"tree","at":[57,43.5],"room":null,"entity":null,"scheme":null,"props":{"w":4,"h":4,"variant":"deciduous"}},{"id":"u132","kind":"furniture","type":"tree","at":[51,44.5],"room":null,"entity":null,"scheme":null,"props":{"w":3,"h":3,"variant":"flowering"}},{"id":"u133","kind":"furniture","type":"tree","at":[18,1.5],"room":null,"entity":null,"scheme":null,"props":{"w":4.5,"h":4.5,"variant":"deciduous"}},{"id":"u134","kind":"furniture","type":"tree","at":[44,1.5],"room":null,"entity":null,"scheme":null,"props":{"w":4,"h":4,"variant":"pine"}},{"id":"u135","kind":"furniture","type":"hedge","at":[0,6.3],"room":null,"entity":null,"scheme":null,"props":{"w":64,"h":1.2}},{"id":"u136","kind":"furniture","type":"car","at":[1,8.5],"room":null,"entity":null,"scheme":"pearl_white","props":{"w":6,"h":12}},{"id":"u137","kind":"furniture","type":"gate_leaf","at":[0.5,9.5],"room":null,"entity":null,"scheme":"matte_black","props":{"w":0.5,"h":8}},{"id":"u138","kind":"furniture","type":"bird_bath","at":[3,33],"room":null,"entity":null,"scheme":"limestone","props":{"w":1.5,"h":1.5}},{"id":"u139","kind":"furniture","type":"clothesline","at":[57.5,34.5],"room":null,"entity":null,"scheme":null,"props":{"w":5,"h":0.5}},{"id":"u140","kind":"furniture","type":"shed","at":[58.5,27.5],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":4,"h":3}}]}]},"library":{"types":{"fixture.spot":{"label":"Spot / downlight","kind":"fixture","category":"lighting","render":{"family":"spot","variant":"recessed","shape":"disc","size":7,"tap":18,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":5,"count":1,"efficacy":95,"beam":2.4,"kelvin":3000,"variant":"recessed","size":7,"rot":0}},"fixture.bulb":{"label":"Bulb / pendant","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":18,"icon":"bulb","iconScale":0.75,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":9,"count":1,"efficacy":90,"beam":3.2,"kelvin":2700,"size":8.5}},"fixture.fan_light":{"label":"Fan light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":18,"icon":"bulb","iconScale":0.75,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light"],"defaults":{"watt":18,"count":1,"efficacy":85,"beam":3.4,"kelvin":3000,"size":8.5}},"fixture.floor_lamp":{"label":"Floor / table lamp","kind":"fixture","category":"lighting","render":{"family":"floor_lamp","variant":"torchiere","size":8.5,"tap":18,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":85,"beam":2.8,"kelvin":2700,"variant":"torchiere","size":8.5,"rot":0}},"fixture.string":{"label":"Festoon / string","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":16,"icon":"bulb","iconScale":0.75,"glow":{"enabled":true,"spread":3.2},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":20,"count":1,"efficacy":60,"beam":4.5,"kelvin":2200,"size":8.5}},"fixture.step_light":{"label":"Step / niche light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":6,"tap":16,"icon":"bulb","iconScale":0.55,"glow":{"enabled":true,"spread":1.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":3,"count":1,"efficacy":70,"beam":1.2,"kelvin":2700,"size":6}},"fixture.flood":{"label":"Flood light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":9.5,"tap":18,"icon":"bulb","iconScale":0.8,"glow":{"enabled":true,"spread":4.5},"cone":{"style":"vision","opacity":0.14},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"fov":100,"range":16,"rot":0,"watt":30,"count":1,"efficacy":100,"beam":6.5,"kelvin":5000,"cone":false,"size":9.5}},"fixture.tube":{"label":"Tubelight","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":5,"tap":16,"glow":{"enabled":true,"spread":3.2},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":25,"len":4,"rot":0,"count":1,"efficacy":110,"beam":3,"kelvin":4000}},"fixture.strip":{"label":"LED strip","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":3,"tap":16,"affordance":{"shape":"bar","width":36,"height":10,"placement":"run"},"glow":{"enabled":true,"spread":2},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"len":4,"rot":0,"count":1,"efficacy":90,"beam":2,"kelvin":3000}},"fixture.linear":{"label":"Linear / wall wash","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":4,"tap":16,"glow":{"enabled":true,"spread":2.6},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"len":4,"rot":0,"count":1,"efficacy":95,"beam":2.6,"kelvin":3000}},"fixture.cove":{"label":"Perimeter cove","kind":"fixture","category":"lighting","render":{"shape":"perimeter","thickness":1.5,"tap":16,"affordance":{"shape":"bar","width":36,"height":10,"placement":"run"},"glow":{"enabled":true,"spread":2.2},"variant":"cove"},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light"],"defaults":{"watt":18,"inset":1,"count":1,"efficacy":80,"beam":2.2,"kelvin":2700,"variant":"cove","pitch":0.5}},"device.fan":{"label":"Ceiling fan","kind":"device","category":"climate","render":{"shape":"fan","size":8.5,"tap":17,"blades":3,"family":"fan","variant":"blades3","resize":{"prop":"sweep","unit":"ft","min":1,"max":12}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"percentage"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan"],"defaults":{"rot":0,"blades":3,"sweep":2,"variant":"blades3","watt":18,"efficacy":85,"kelvin":3000}},"device.fan_exhaust":{"label":"Exhaust fan","kind":"device","category":"climate","render":{"shape":"fan","size":7,"tap":17,"blades":4,"cone":{"style":"air","opacity":0.14},"family":"fan","variant":"caged","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"blades":4,"range":6,"size":7,"variant":"caged","cone":false}},"device.ac":{"label":"Air conditioner","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.16},"family":"cool","variant":"split","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.525}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"temperature"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate"],"defaults":{"rot":270,"range":9,"tons":1.5,"size":8.5,"variant":"split","cone":false,"d":4.5},"onRule":"notOff"},"device.ac_outdoor":{"label":"Air conditioner (outdoor)","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"outdoor","resize":{"prop":"w","unit":"ft","min":0.5,"max":20},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.8}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch","sensor"],"defaults":{"rot":0,"w":3,"h":1.2,"variant":"outdoor","d":6.8}},"device.heater":{"label":"Room heater","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"cone":{"style":"air","opacity":0.16},"family":"heat","variant":"radiant","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","climate"],"defaults":{"rot":0,"watt":1500,"range":8,"size":8.5,"variant":"radiant","cone":false}},"device.geyser":{"label":"Geyser / water heater","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","water_heater"],"defaults":{"rot":0,"litres":25,"watt":2000,"size":8.5,"variant":"boiler"}},"device.thermostat":{"label":"Thermostat","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"thermostat","iconScale":0.8,"family":"thermostat","variant":"dial","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"temperature"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"dial"},"onRule":"notOff"},"device.humidifier":{"label":"Humidifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["humidifier","switch"],"defaults":{"rot":0,"litres":4,"size":8.5,"variant":"drop"}},"device.air_purifier":{"label":"Air purifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"robot","variant":"purifier","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"range":8,"size":8.5,"variant":"purifier","cone":false}},"device.tv":{"label":"TV / projector","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"cone":{"style":"screen","opacity":0.14},"family":"screen","variant":"flat","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"diagonal":55,"throw":0,"fov":120,"range":12,"size":8.5,"variant":"flat","cone":false,"d":2.2}},"device.stb":{"label":"Set-top box","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"family":"screen","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"size":8.5,"variant":"box"}},"device.speaker":{"label":"Speaker","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"cone":{"style":"sound","opacity":0.14},"family":"speaker","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":1.05}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"fov":120,"range":14,"size":8.5,"variant":"box","cone":false,"d":8.9}},"device.console":{"label":"Games console","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"gamepad","iconScale":0.8,"family":"screen","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"size":8.5,"variant":"box"}},"device.remote_hub":{"label":"IR / RF hub","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.12},"family":"network","variant":"ap","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["remote","switch"],"defaults":{"rot":0,"range":25,"size":8.5,"variant":"ap","cone":false}},"device.pir":{"label":"Motion / presence","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"motion","variant":"dome","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"fov":110,"range":16,"size":8.5,"variant":"dome","cone":false}},"device.occupancy":{"label":"Occupancy (mmWave)","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"motion","variant":"radar","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"fov":100,"range":20,"size":8.5,"variant":"radar","cone":false}},"device.contact":{"label":"Door / window contact","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"reed","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"reed"}},"device.camera":{"label":"Camera","kind":"device","category":"sensing","render":{"shape":"camera","size":8.5,"tap":17,"cone":{"style":"vision","opacity":0.16},"family":"camera","variant":"turret","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_substream","_stream","_hd","_sd"],"suffix":["_person_detection","_motion","_occupancy","_motion_detection"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["camera"],"defaults":{"rot":0,"fov":90,"range":22,"size":8.5,"variant":"turret","cone":false,"mount":"wall"}},"device.smoke":{"label":"Smoke alarm","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"range":12,"size":8.5,"variant":"smoke"}},"device.gas":{"label":"Gas leak","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"range":8,"size":8.5,"variant":"smoke"}},"device.leak":{"label":"Water leak","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.vibration":{"label":"Vibration","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"family":"motion","variant":"vibration","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"vibration"}},"device.doorbell":{"label":"Doorbell","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"alarm","variant":"bell","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_stream"],"suffix":["_person_detection","_motion","_ding","_occupancy"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","event"],"defaults":{"rot":0,"fov":120,"range":14,"size":8.5,"variant":"bell","cone":false}},"device.siren":{"label":"Siren","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"cone":{"style":"sound","opacity":0.16},"family":"alarm","variant":"horn","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["siren","switch"],"defaults":{"rot":0,"range":30,"db":105,"fov":360,"size":8.5,"variant":"horn","cone":false}},"device.label":{"label":"Entity value label","kind":"device","category":"sensing","render":{"shape":"label","tap":20,"tapAction":"moreInfo"},"states":{"on":{"fill":"transparent","stroke":"@offRim","glyph":"@wallThick"},"off":{"fill":"transparent","stroke":"@offRim","glyph":"@wallThick"},"unavailable":{"fill":"transparent","stroke":"@deadRim","glyph":"@deadRim"}},"defaults":{"template":"{{ value }}","color":"@wallThick","backgroundColor":"transparent","fontSize":12,"fontWeight":600,"rot":0,"paddingX":7,"paddingY":4,"borderColor":"@offRim","borderWidth":1,"borderStyle":"solid","borderRadius":4,"thresholdTarget":"text","thresholds":[]},"onRule":"notOff"},"device.lock":{"label":"Smart lock","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"deadbolt","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["lock"],"defaults":{"rot":0,"size":8.5,"variant":"deadbolt"}},"device.temp_sensor":{"label":"Temperature","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"thermostat","iconScale":0.7,"readout":true,"family":"thermostat","variant":"probe","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"probe"},"onRule":"numeric"},"device.humidity":{"label":"Humidity","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"droplet","iconScale":0.7,"readout":true,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"drop"},"onRule":"numeric"},"device.air_quality":{"label":"Air quality","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"vacuum","iconScale":0.7,"readout":true,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"disc"},"onRule":"numeric"},"device.plug":{"label":"Smart plug / relay","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"plug","iconScale":0.8,"family":"plug","variant":"socket","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":3,"max":26,"aspect":0.55}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":2300,"size":8.5,"variant":"socket","d":4.7}},"device.switch_module":{"label":"Switch module","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"module","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"gangs":2,"size":8.5,"variant":"module"}},"device.wall_switch":{"label":"Wall switch (1 to 5 gang)","kind":"device","category":"power","render":{"shape":"disc","size":9,"tap":17,"family":"switch","variant":"rocker","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"count"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"count"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","light"],"defaults":{"rot":0,"gangs":2,"size":9,"variant":"rocker"},"channels":true},"device.extension":{"label":"Extension board (multi-outlet)","kind":"device","category":"power","render":{"shape":"channelBox","width":32,"height":15,"radius":3.5,"socket":2.8,"tap":17},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","socketOn":"@powerRim","socketOff":"@glyphOff","badge":"count"},"off":{"fill":"@offFill","stroke":"@offRim","socketOn":"@powerRim","socketOff":"@glyphOff","badge":"count"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0},"channels":true},"device.energy_meter":{"label":"Energy meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"readout":true,"family":"energy","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.solar":{"label":"Solar array","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"solar","iconScale":0.8,"readout":true,"family":"solar","variant":"panel","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@readoutFill","stroke":"@solarRim","glyph":"@solarRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"cols":4,"rows":2,"wattPerPanel":545,"tilt":12,"azimuth":180,"size":8.5,"variant":"panel"},"onRule":"numeric","aboveDaylight":true},"device.inverter":{"label":"Inverter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"inverter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"kw":5,"size":8.5,"variant":"inverter"},"onRule":"numeric"},"device.battery":{"label":"Battery storage","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"battery","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"kwh":5,"size":8.5,"variant":"battery"},"onRule":"numeric"},"device.ev_charger":{"label":"EV charger","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"plug","iconScale":0.8,"family":"plug","variant":"ev","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"kw":7.4,"size":8.5,"variant":"ev"}},"device.water":{"label":"Tank level","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"readout":true,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@readoutFill","stroke":"@levelOk","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"litres":5000,"size":8.5,"variant":"tank"},"onRule":"numeric","thresholds":[{"at":70,"color":"@levelOk"},{"at":35,"color":"@levelWarn"},{"at":0,"color":"@levelLow"}]},"device.pump":{"label":"Pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":750,"lpm":60,"size":8.5,"variant":"pump"}},"device.valve":{"label":"Valve","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"valve","variant":"gate","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["valve","switch"],"defaults":{"rot":0,"size":8.5,"variant":"gate"}},"device.washer":{"label":"Washing machine","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"frontload","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"frontload"}},"device.dryer":{"label":"Dryer","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"frontload","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"frontload"}},"device.dishwasher":{"label":"Dishwasher","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"dishwasher","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"dishwasher"}},"device.vacuum":{"label":"Robot vacuum","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"onRule":"notOff"},"device.lawn_mower":{"label":"Robot lawn mower","kind":"device","category":"power","render":{"shape":"disc","size":9,"tap":18,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"mower","rotateIcon":true,"resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["lawn_mower"],"defaults":{"rot":0,"size":9,"variant":"mower"},"onRule":"notOff"},"device.router":{"label":"Router / AP","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.12},"family":"network","variant":"router","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","binary_sensor"],"defaults":{"rot":0,"range":35,"size":8.5,"variant":"router","cone":false}},"device.curtain":{"label":"Curtain","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"curtain","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":5,"variant":"curtain"},"onRule":"notOff"},"device.blind":{"label":"Blind / shade","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"venetian","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":3,"variant":"venetian"},"onRule":"notOff"},"device.shutter":{"label":"Roller shutter","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"shutter","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":6,"variant":"shutter"},"onRule":"notOff"},"device.awning":{"label":"Awning","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"awning","resize":{"prop":"w","unit":"ft","min":0.5,"max":30}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":8,"variant":"awning"},"onRule":"notOff"},"device.damper":{"label":"HVAC damper","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"damper","resize":{"prop":"w","unit":"ft","min":0.25,"max":10}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":1.5,"variant":"damper"},"onRule":"notOff"},"device.garage":{"label":"Garage door","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"garage","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":9,"variant":"garage"},"onRule":"notOff"},"device.gate_motor":{"label":"Gate motor","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"gate","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":6,"variant":"gate"},"onRule":"notOff"},"device.skylight_cover":{"label":"Skylight cover","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"family":"cover","variant":"roller","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":4,"h":4,"variant":"roller"},"onRule":"notOff"},"furniture.bed":{"label":"Bed (king/queen)","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bed"},"defaults":{"w":6.6,"h":6.6,"faces":"s"},"aboveDaylight":false},"furniture.bed_single":{"label":"Bed (single)","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bed"},"defaults":{"w":3.5,"h":6.5,"faces":"s"},"aboveDaylight":false},"furniture.bunk":{"label":"Bunk bed","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bunk"},"defaults":{"w":3.5,"h":6.5,"faces":"s"},"aboveDaylight":false},"furniture.wardrobe":{"label":"Wardrobe","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"wardrobe"},"defaults":{"w":2,"h":6},"aboveDaylight":false},"furniture.dresser":{"label":"Dresser","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"wardrobe"},"defaults":{"w":3.5,"h":1.6},"aboveDaylight":false},"furniture.nightstand":{"label":"Nightstand","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"nightstand"},"defaults":{"w":1.5,"h":1.5,"radius":2},"aboveDaylight":false},"furniture.shoe_rack":{"label":"Shoe rack","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bookshelf"},"defaults":{"w":3,"h":1.2},"aboveDaylight":false},"furniture.mirror":{"label":"Mirror","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"mirror"},"defaults":{"w":2.5,"h":0.3},"aboveDaylight":false},"furniture.sofa":{"label":"Sofa","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"sofa"},"defaults":{"w":6.5,"h":3,"variant":"straight"},"aboveDaylight":false},"furniture.sectional":{"label":"Sectional","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"sectional"},"defaults":{"w":9,"h":3.2,"variant":"l_left"},"aboveDaylight":false},"furniture.armchair":{"label":"Armchair","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"armchair"},"defaults":{"w":2.8,"h":2.8},"aboveDaylight":false},"furniture.coffee_table":{"label":"Coffee table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"coffee_table"},"defaults":{"w":3.5,"h":2,"radius":3},"aboveDaylight":false},"furniture.side_table":{"label":"Side table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"table_round"},"defaults":{"w":1.6,"h":1.6,"seats":0},"aboveDaylight":false},"furniture.tv_unit":{"label":"TV unit","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"tv_unit"},"defaults":{"w":5,"h":1.4,"shelves":2,"variant":"console"},"aboveDaylight":false},"furniture.screen":{"label":"TV / screen (furniture)","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"screen"},"defaults":{"w":4.5,"h":0.4,"variant":"flat"},"aboveDaylight":false},"furniture.bookshelf":{"label":"Bookshelf","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"bookshelf"},"defaults":{"w":3,"h":1},"aboveDaylight":false},"furniture.rug":{"label":"Rug","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"rug"},"defaults":{"w":8,"h":5},"aboveDaylight":false},"furniture.piano":{"label":"Piano","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"piano"},"defaults":{"w":5,"h":2.2},"aboveDaylight":false},"furniture.pooja":{"label":"Pooja unit","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"pooja"},"defaults":{"w":3,"h":2},"aboveDaylight":false},"furniture.bench":{"label":"Bench","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"bench"},"defaults":{"w":4,"h":1.4},"aboveDaylight":false},"furniture.curtain_drape":{"label":"Curtain (furniture)","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"curtain"},"defaults":{"w":6,"h":0.6},"aboveDaylight":false},"furniture.dining_table":{"label":"Dining table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_dining"},"defaults":{"w":6,"h":3.5},"aboveDaylight":false},"furniture.round_table":{"label":"Round table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_round"},"defaults":{"w":4,"h":4,"seats":4},"aboveDaylight":false},"furniture.chair":{"label":"Chair","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"chair"},"defaults":{"w":1.5,"h":1.5,"variant":"dining"},"aboveDaylight":false},"furniture.sideboard":{"label":"Sideboard","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"wardrobe"},"defaults":{"w":4,"h":1.4},"aboveDaylight":false},"furniture.counter":{"label":"Kitchen counter","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"counter"},"defaults":{"w":8,"h":2,"sink":true,"sinkAt":0.5},"aboveDaylight":false},"furniture.island":{"label":"Island","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"counter"},"defaults":{"w":6,"h":3,"sink":false},"aboveDaylight":false},"furniture.hob":{"label":"Hob / cooktop","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"hob"},"defaults":{"w":2.5,"h":2},"aboveDaylight":false},"furniture.oven":{"label":"Oven","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"oven"},"defaults":{"w":2,"h":2},"aboveDaylight":false},"furniture.microwave":{"label":"Microwave","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"microwave"},"defaults":{"w":1.8,"h":1.4},"aboveDaylight":false},"furniture.fridge":{"label":"Fridge","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"fridge"},"defaults":{"w":2.8,"h":3},"aboveDaylight":false},"furniture.sink":{"label":"Sink","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"sink"},"defaults":{"w":2.2,"h":1.6},"aboveDaylight":false},"furniture.appliance":{"label":"Appliance","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"appliance"},"defaults":{"w":2.5,"h":2.5},"aboveDaylight":false},"furniture.washer_unit":{"label":"Washing machine (furniture)","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"washer"},"defaults":{"w":2.2,"h":2.4},"aboveDaylight":false},"furniture.wc":{"label":"WC","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"wc"},"defaults":{"w":1.4,"h":2.4,"variant":"close_coupled"},"aboveDaylight":false},"furniture.basin":{"label":"Wash basin","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"basin"},"defaults":{"w":2,"h":1.5,"variant":"counter_top"},"aboveDaylight":false},"furniture.shower":{"label":"Shower","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"shower"},"defaults":{"w":3,"h":3,"screen":1,"variant":"square"},"aboveDaylight":false},"furniture.bathtub":{"label":"Bathtub","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"bathtub"},"defaults":{"w":5.5,"h":2.6,"variant":"alcove"},"aboveDaylight":false},"furniture.bidet":{"label":"Bidet","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"bidet"},"defaults":{"w":1.3,"h":2},"aboveDaylight":false},"furniture.stairs":{"label":"Stairs","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"stairs","bindable":true,"surface":"treads"},"defaults":{"w":3.5,"h":10,"steps":9,"axis":"ns","dir":"up","variant":"straight","lighting":"none","lightEvery":1,"sequence":"together","newel":0.22,"sweep":330,"continues":"cut","cutAt":0.6,"indicators":false,"well":0},"aboveDaylight":false},"furniture.lift":{"label":"Lift","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"lift"},"defaults":{"w":3.5,"h":4.5,"variant":"traction"},"aboveDaylight":false},"furniture.glazing":{"label":"Glazing / skylight","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"glazing","fill":"@apertureGlass","line":"@apertureGlass","variant":"plain"},"defaults":{"w":4,"h":4,"transmission":0.8,"variant":"plain","pitch":1},"aboveDaylight":false},"furniture.hatch":{"label":"Access hatch","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"hatch"},"defaults":{"w":2,"h":2},"aboveDaylight":false},"furniture.pergola":{"label":"Pergola","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"pergola"},"defaults":{"w":10,"h":10,"pitch":1},"aboveDaylight":false},"furniture.water":{"label":"Water tank (furniture)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"water"},"defaults":{"w":4.25,"h":8.5,"wall":0.33,"litres":5000,"variant":"rect"},"aboveDaylight":false},"furniture.solar":{"label":"Solar array (furniture)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"solar"},"defaults":{"w":5.4,"h":3.2,"cols":1,"rows":1,"gap":0.15,"cells":3,"wattPerPanel":545,"tilt":12,"azimuth":180},"aboveDaylight":true},"furniture.car":{"label":"Car","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"car"},"defaults":{"w":6,"h":13,"doors":4,"variant":"sedan"},"aboveDaylight":false},"furniture.bike":{"label":"Bicycle","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"bike"},"defaults":{"w":2,"h":6,"variant":"city"},"aboveDaylight":false},"furniture.scooter":{"label":"Motor scooter / moped","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"scooter"},"defaults":{"w":2.4,"h":6.2,"variant":"classic"},"aboveDaylight":false},"furniture.motorcycle":{"label":"Motorcycle","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"motorcycle"},"defaults":{"w":2.6,"h":7,"variant":"standard"},"aboveDaylight":false},"furniture.plant":{"label":"Plant","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"plant","fill":"#62964d","line":"#2d5637"},"defaults":{"w":1.5,"h":1.5,"variant":"potted","flowerColor":"#e88baf"},"aboveDaylight":false},"furniture.tree":{"label":"Tree","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"tree","fill":"#62964d","line":"#2d5637"},"defaults":{"w":6,"h":6,"variant":"deciduous","flowerColor":"#e88baf","fruitColor":"#e6a33a"},"aboveDaylight":false},"furniture.desk":{"label":"Desk","kind":"furniture","category":"furniture","group":"Study","render":{"shape":"desk"},"defaults":{"w":4.5,"h":2.2,"drawers":3},"aboveDaylight":false},"furniture.appliance_generic":{"label":"Appliance (generic)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"appliance"},"defaults":{"w":2.5,"h":2.5},"aboveDaylight":false},"furniture.rect":{"label":"Plain box","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"rect"},"defaults":{"w":3,"h":3},"aboveDaylight":false},"furniture.table":{"label":"Table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_dining"},"defaults":{"w":5,"h":3},"aboveDaylight":false},"logic.automation":{"label":"Automation","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"robot","iconScale":0.85},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["automation"]},"logic.scene":{"label":"Scene","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"sparkle","iconScale":0.8},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["scene"],"onRule":"momentary"},"logic.script":{"label":"Script / routine","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"play","iconScale":0.8},"states":{"on":{"fill":"@activeTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["script"]},"logic.toggle":{"label":"Toggle helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"toggle","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_boolean"]},"logic.button":{"label":"Button helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"press","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_button","button"],"onRule":"momentary"},"logic.number":{"label":"Number helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"slider","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_number","number"],"onRule":"numeric"},"logic.select":{"label":"Dropdown helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"list","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"state"},"off":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"state"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_select","select"],"onRule":"momentary"},"logic.timer":{"label":"Timer helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"timer","iconScale":0.85},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim","badge":"state"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["timer"],"offStates":["idle"]},"logic.counter":{"label":"Counter helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"counter","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["counter"],"onRule":"numeric"},"device.pump_borewell":{"label":"Borewell pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor"],"defaults":{"rot":0,"watt":1100,"lpm":60,"head":200,"size":8.5,"variant":"pump"}},"device.pump_sump":{"label":"Sump pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor"],"defaults":{"rot":0,"watt":750,"lpm":90,"size":8.5,"variant":"pump"}},"device.pump_booster":{"label":"Booster / pressure pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":550,"lpm":40,"size":8.5,"variant":"pump"}},"device.pump_pool":{"label":"Pool pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":900,"lpm":200,"size":8.5,"variant":"pump"}},"device.water_level":{"label":"Tank level sensor","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"readout":true,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"tank"},"onRule":"numeric"},"device.water_quality":{"label":"Water quality / TDS","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.water_meter":{"label":"Water meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.flow_meter":{"label":"Flow meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.water_softener":{"label":"Water softener","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"tank"}},"device.ro_purifier":{"label":"RO / water purifier","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tap","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"litres":10,"size":8.5,"variant":"tap"}},"device.chlorinator":{"label":"Pool chlorinator","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"size":8.5,"variant":"tank"}},"device.irrigation_valve":{"label":"Irrigation valve","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"valve","variant":"solenoid","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","valve"],"defaults":{"rot":0,"size":8.5,"variant":"solenoid"}},"device.sprinkler":{"label":"Sprinkler head","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"cone":{"style":"air","opacity":0.14},"family":"valve","variant":"solenoid","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","valve"],"defaults":{"rot":0,"fov":180,"range":14,"size":8.5,"variant":"solenoid","cone":false}},"device.generator":{"label":"Generator","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"symbol","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","binary_sensor"],"defaults":{"rot":0,"watt":5000,"size":8.5,"variant":"symbol"}},"device.ups":{"label":"UPS","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"energy","variant":"battery","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"battery"}},"device.transformer":{"label":"Transformer","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"module","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"module"}},"device.db_panel":{"label":"Distribution board","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"breaker","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"breaker"}},"device.air_compressor":{"label":"Air compressor","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"symbol","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"symbol"}},"device.vacuum_dock":{"label":"Vacuum dock","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"dock","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum","sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"dock"},"offStates":["docked","idle","off"]},"device.vacuum_handheld":{"label":"Handheld vacuum","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"handheld","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum","switch","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"handheld"},"offStates":["docked","idle","off"]},"device.mop_robot":{"label":"Mopping robot","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"offStates":["docked","idle","off"]},"device.ac_window":{"label":"Window AC","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.13},"family":"cool","variant":"window","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.7}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"watt":1100,"fov":100,"range":14,"size":8.5,"variant":"window","cone":false,"d":6},"onRule":"notOff"},"device.ac_cassette":{"label":"Cassette AC","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"cool","variant":"cassette","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate"],"defaults":{"rot":0,"watt":2200,"range":16,"size":8.5,"variant":"cassette","cone":false},"onRule":"notOff"},"device.heat_pump":{"label":"Heat pump","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"outdoor","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.8}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","water_heater"],"defaults":{"rot":0,"watt":2500,"size":8.5,"variant":"outdoor","d":6.8},"onRule":"notOff"},"device.boiler":{"label":"Boiler","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","water_heater","switch"],"defaults":{"rot":0,"watt":3000,"size":8.5,"variant":"boiler"},"onRule":"notOff"},"device.radiator":{"label":"Radiator","kind":"device","category":"climate","render":{"family":"heat","variant":"convector","tap":17,"resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"size":8.5,"variant":"convector"},"onRule":"notOff"},"device.towel_rail":{"label":"Heated towel rail","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"convector","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","climate"],"defaults":{"rot":0,"watt":150,"size":8.5,"variant":"convector"}},"device.floor_heating":{"label":"Underfloor heating","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"element","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"watt":1200,"size":8.5,"variant":"element"},"onRule":"notOff"},"device.dehumidifier":{"label":"Dehumidifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["humidifier","switch"],"defaults":{"rot":0,"watt":300,"litres":12,"size":8.5,"variant":"drop"}},"device.air_curtain":{"label":"Air curtain","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"fanBlades","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"fan","variant":"slim","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","fan"],"defaults":{"rot":0,"fov":140,"range":8,"size":8.5,"variant":"slim","cone":false}},"device.hood":{"label":"Cooker hood / chimney","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"fanBlades","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"fan","variant":"caged","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"fov":90,"range":6,"size":8.5,"variant":"caged","cone":false}},"device.oven":{"label":"Oven (smart)","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","climate"],"defaults":{"rot":0,"watt":2200,"size":8.5,"variant":"oven"}},"device.microwave":{"label":"Microwave (smart)","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":900,"size":8.5,"variant":"oven"}},"device.induction":{"label":"Induction hob","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"element","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":2000,"size":8.5,"variant":"element"}},"device.coffee":{"label":"Coffee machine","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1400,"size":8.5,"variant":"oven"}},"device.kettle":{"label":"Kettle","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":2000,"size":8.5,"variant":"boiler"}},"device.air_fryer":{"label":"Air fryer","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"oven"}},"device.rice_cooker":{"label":"Rice cooker","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":700,"size":8.5,"variant":"oven"}},"device.freezer":{"label":"Freezer","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":200,"litres":200,"size":8.5,"variant":"portable"}},"device.wine_cooler":{"label":"Wine cooler","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":120,"size":8.5,"variant":"portable"}},"device.ice_maker":{"label":"Ice maker","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":300,"size":8.5,"variant":"portable"}},"device.water_dispenser":{"label":"Water dispenser","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tap","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":500,"size":8.5,"variant":"tap"}},"device.co_sensor":{"label":"Carbon monoxide sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"}},"device.co2_sensor":{"label":"CO₂ sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"},"onRule":"numeric"},"device.noise_sensor":{"label":"Noise level sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"family":"speaker","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"onRule":"numeric"},"device.lux_sensor":{"label":"Light level sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"disc"},"onRule":"numeric"},"device.pressure_sensor":{"label":"Pressure sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.heat_detector":{"label":"Heat detector","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"}},"device.glass_break":{"label":"Glass-break sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"family":"contact","variant":"reed","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"reed"}},"device.panic_button":{"label":"Panic button","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"button","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","button","input_button"],"defaults":{"rot":0,"size":8.5,"variant":"button"}},"device.keypad":{"label":"Alarm keypad","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"keypad","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"keypad"}},"device.alarm_panel":{"label":"Alarm panel","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"keypad","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["alarm_control_panel"],"defaults":{"rot":0,"size":8.5,"variant":"keypad"},"onRule":"notOff"},"device.nvr":{"label":"NVR / recorder","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"camera","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_stream"],"suffix":["_motion","_person_detection"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"server"}},"device.intercom":{"label":"Intercom","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"family":"speaker","variant":"horn","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor","media_player"],"defaults":{"rot":0,"size":8.5,"variant":"horn"}},"device.rain_sensor":{"label":"Rain sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.soil_moisture":{"label":"Soil moisture sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"},"onRule":"numeric"},"device.weather_station":{"label":"Weather station","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","weather"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.mosquito_trap":{"label":"Mosquito / pest trap","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"size":8.5,"variant":"disc"}},"device.access_point":{"label":"Wi-Fi access point","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.1},"family":"network","variant":"ap","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"range":40,"fov":360,"size":8.5,"variant":"ap","cone":false}},"device.network_switch":{"label":"Network switch","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"ports","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"size":8.5,"variant":"ports"}},"device.nas":{"label":"NAS / storage","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"server"}},"device.server":{"label":"Server","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"watt":150,"size":8.5,"variant":"server"}},"device.printer":{"label":"Printer","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"sense","variant":"square","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"square"}},"fixture.pool_light":{"label":"Pool light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"count":1,"efficacy":90,"kelvin":5000,"spread":10,"size":8.5}},"fixture.garden_spike":{"label":"Garden spike light","kind":"fixture","category":"lighting","render":{"family":"garden_spike","variant":"spot","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":7,"count":1,"efficacy":90,"kelvin":2700,"spread":5,"variant":"spot","size":8.5,"rot":0}},"fixture.bollard":{"label":"Bollard light","kind":"fixture","category":"lighting","render":{"family":"bollard","variant":"cylinder","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":90,"kelvin":3000,"spread":7,"variant":"cylinder","size":8.5,"rot":0}},"fixture.signage":{"label":"Signage light","kind":"fixture","category":"lighting","render":{"family":"signage","variant":"plate","size":8.5,"tap":17,"resize":{"prop":"w","unit":"ft","min":0.3,"max":15},"resize2":{"prop":"d","unit":"ft","min":0.1,"max":6,"aspect":0.4}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":90,"kelvin":3000,"spread":3,"variant":"plate","w":0.8,"rot":0,"d":0.34}},"fixture.wall_washer":{"label":"Wall washer","kind":"fixture","category":"lighting","render":{"shape":"line","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"thickness":3,"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"count":1,"efficacy":90,"kelvin":3000,"spread":9,"len":4}},"fixture.chandelier":{"label":"Chandelier","kind":"fixture","category":"lighting","render":{"family":"chandelier","variant":"classic","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":40,"count":6,"efficacy":90,"kelvin":2700,"spread":12,"variant":"classic","size":8.5,"rot":0}},"fixture.pendant":{"label":"Pendant","kind":"fixture","category":"lighting","render":{"family":"pendant","variant":"dome","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":9,"count":1,"efficacy":90,"kelvin":2700,"spread":6,"variant":"dome","size":8.5,"rot":0}},"fixture.mirror_light":{"label":"Mirror light","kind":"fixture","category":"lighting","render":{"shape":"line","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"thickness":2.5,"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":10,"count":1,"efficacy":90,"kelvin":4000,"spread":4,"len":2.5}},"fixture.emergency":{"label":"Emergency light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":5,"count":1,"efficacy":90,"kelvin":6000,"spread":8,"size":8.5}},"furniture.pool":{"label":"Swimming pool","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"pool"},"defaults":{"w":24,"h":12,"rot":0,"ladder":1,"variant":"rectangular"},"aboveDaylight":false},"furniture.lawn":{"label":"Lawn","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"lawn"},"defaults":{"w":20,"h":14,"rot":0},"aboveDaylight":false},"furniture.garden_bed":{"label":"Garden bed","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"garden_bed"},"defaults":{"w":8,"h":3,"rot":0},"aboveDaylight":false},"furniture.hedge":{"label":"Hedge","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"hedge"},"defaults":{"w":10,"h":1.5,"rot":0},"aboveDaylight":false},"furniture.pond":{"label":"Pond","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"pond"},"defaults":{"w":8,"h":5,"rot":0},"aboveDaylight":false},"furniture.fountain":{"label":"Fountain","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"fountain"},"defaults":{"w":4,"h":4,"rot":0},"aboveDaylight":false},"furniture.gazebo":{"label":"Gazebo","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"gazebo"},"defaults":{"w":10,"h":10,"rot":0},"aboveDaylight":false},"furniture.bbq":{"label":"Barbecue / grill","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"grill"},"defaults":{"w":4,"h":2,"rot":0,"variant":"cart"},"aboveDaylight":false},"furniture.outdoor_kitchen":{"label":"Outdoor kitchen","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"counter"},"defaults":{"w":8,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.deck_chair":{"label":"Sun lounger","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"deck_chair"},"defaults":{"w":6,"h":2.2,"rot":0},"aboveDaylight":false},"furniture.hammock":{"label":"Hammock","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"hammock"},"defaults":{"w":8,"h":3,"rot":0},"aboveDaylight":false},"furniture.swing_set":{"label":"Swing set","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"swing_set"},"defaults":{"w":8,"h":4,"rot":0},"aboveDaylight":false},"furniture.slide":{"label":"Slide","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"slide"},"defaults":{"w":3,"h":8,"rot":0},"aboveDaylight":false},"furniture.trampoline":{"label":"Trampoline","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"trampoline"},"defaults":{"w":10,"h":10,"rot":0},"aboveDaylight":false},"furniture.sandpit":{"label":"Sandpit","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"sandpit"},"defaults":{"w":6,"h":6,"rot":0,"radius":6},"aboveDaylight":false},"furniture.fire_pit":{"label":"Fire pit","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"fire_pit"},"defaults":{"w":4,"h":4,"rot":0},"aboveDaylight":false},"furniture.parasol":{"label":"Parasol","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"parasol"},"defaults":{"w":8,"h":8,"rot":0},"aboveDaylight":true},"furniture.statue":{"label":"Statue / sculpture","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"statue"},"defaults":{"w":2,"h":2,"rot":0},"aboveDaylight":false},"furniture.planter":{"label":"Planter","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"plant","fill":"#62964d","line":"#2d5637"},"defaults":{"w":2,"h":2,"rot":0,"variant":"potted","flowerColor":"#e88baf"},"aboveDaylight":false},"furniture.compost":{"label":"Compost bin","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"compost"},"defaults":{"w":3,"h":3,"rot":0},"aboveDaylight":false},"furniture.clothesline":{"label":"Clothesline","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"clothesline"},"defaults":{"w":12,"h":0.5,"rot":0},"aboveDaylight":false},"furniture.shed":{"label":"Garden shed","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"shed"},"defaults":{"w":8,"h":6,"rot":0},"aboveDaylight":false},"furniture.greenhouse":{"label":"Greenhouse","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"greenhouse"},"defaults":{"w":10,"h":8,"rot":0},"aboveDaylight":false},"furniture.dog_house":{"label":"Dog house","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"dog_house"},"defaults":{"w":3,"h":3,"rot":0},"aboveDaylight":false},"furniture.bird_bath":{"label":"Bird bath","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"bird_bath"},"defaults":{"w":2.5,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.gate_leaf":{"label":"Gate leaf","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"gate_leaf"},"defaults":{"w":8,"h":0.5,"rot":0},"aboveDaylight":false},"furniture.treadmill":{"label":"Treadmill","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"treadmill"},"defaults":{"w":6,"h":3,"rot":0},"aboveDaylight":false},"furniture.gym_bench":{"label":"Gym bench","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"gym_bench"},"defaults":{"w":4.5,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.exercise_bike":{"label":"Exercise bike","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"exercise_bike"},"defaults":{"w":3.5,"h":2,"rot":0},"aboveDaylight":false},"furniture.yoga_mat":{"label":"Yoga mat","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"rug"},"defaults":{"w":6,"h":2,"rot":0},"aboveDaylight":false},"furniture.pool_table":{"label":"Pool table","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"pool_table"},"defaults":{"w":9,"h":4.5,"rot":0},"aboveDaylight":false},"furniture.table_tennis":{"label":"Table tennis table","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"table_tennis"},"defaults":{"w":9,"h":5,"rot":0},"aboveDaylight":false},"furniture.play_mat":{"label":"Play mat","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"rug"},"defaults":{"w":6,"h":6,"rot":0},"aboveDaylight":false},"furniture.crib":{"label":"Cot / crib","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"crib"},"defaults":{"w":4.5,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.changing_table":{"label":"Changing table","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"changing_table"},"defaults":{"w":3,"h":2,"rot":0},"aboveDaylight":false},"furniture.dressing_table":{"label":"Dressing table","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"dressing_table"},"defaults":{"w":4,"h":1.8,"rot":0},"aboveDaylight":false},"furniture.ottoman":{"label":"Ottoman","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"ottoman"},"defaults":{"w":3,"h":1.8,"rot":0,"radius":4},"aboveDaylight":false},"furniture.recliner":{"label":"Recliner","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"recliner"},"defaults":{"w":3.4,"h":3.4,"rot":0,"variant":"single"},"aboveDaylight":false},"furniture.console_table":{"label":"Console table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"console_table"},"defaults":{"w":4,"h":1.4,"rot":0},"aboveDaylight":false},"furniture.bar_counter":{"label":"Bar counter","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"bar_counter"},"defaults":{"w":7,"h":2,"rot":0,"seats":3},"aboveDaylight":false},"furniture.kitchen_trolley":{"label":"Kitchen trolley","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"kitchen_trolley"},"defaults":{"w":2.5,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.wine_rack":{"label":"Wine rack","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"wine_rack"},"defaults":{"w":2.5,"h":1.2,"rot":0,"shelves":5},"aboveDaylight":false},"furniture.aquarium":{"label":"Aquarium","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"aquarium"},"defaults":{"w":4,"h":1.5,"rot":0},"aboveDaylight":false},"furniture.server_rack":{"label":"Server rack","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"rack"},"defaults":{"w":2.5,"h":2.5,"rot":0,"shelves":6},"aboveDaylight":false},"furniture.filing_cabinet":{"label":"Filing cabinet","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"filing_cabinet"},"defaults":{"w":1.5,"h":2,"rot":0,"shelves":4},"aboveDaylight":false},"furniture.safe":{"label":"Safe","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"safe"},"defaults":{"w":2,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.laundry_basket":{"label":"Laundry basket","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"laundry_basket"},"defaults":{"w":2,"h":1.5,"rot":0,"radius":5},"aboveDaylight":false},"furniture.ironing_board":{"label":"Ironing board","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"ironing_board"},"defaults":{"w":4.5,"h":1.4,"rot":0},"aboveDaylight":false},"furniture.storage_rack":{"label":"Storage rack","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"rack"},"defaults":{"w":6,"h":2,"rot":0,"shelves":4},"aboveDaylight":false},"furniture.sump":{"label":"Sump / underground tank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"sump"},"defaults":{"w":8,"h":6,"rot":0},"aboveDaylight":false},"furniture.septic":{"label":"Septic tank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"septic"},"defaults":{"w":8,"h":5,"rot":0},"aboveDaylight":false},"furniture.generator_set":{"label":"Generator set","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"generator_set"},"defaults":{"w":5,"h":3,"rot":0},"aboveDaylight":false},"furniture.ups_rack":{"label":"UPS / battery bank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"ups_rack"},"defaults":{"w":3,"h":2,"rot":0,"shelves":3},"aboveDaylight":false},"furniture.boiler_unit":{"label":"Boiler unit","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"boiler_unit"},"defaults":{"w":2.5,"h":2,"rot":0},"aboveDaylight":false},"furniture.softener_unit":{"label":"Softener / filter unit","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"softener_unit"},"defaults":{"w":2,"h":2,"rot":0},"aboveDaylight":false},"furniture.workbench":{"label":"Workbench","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"workbench"},"defaults":{"w":6,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.projector_screen":{"label":"Projector screen","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"screen"},"defaults":{"w":8,"h":0.6,"variant":"projector"},"aboveDaylight":false},"device.projector_screen":{"label":"Projector screen (motorised)","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"projection","resize":{"prop":"w","unit":"ft","min":1,"max":24}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover","switch"],"defaults":{"rot":0,"w":8,"diagonal":120,"variant":"projection"},"onRule":"notOff"}},"aliases":{"ac":"device.ac","ac_outdoor":"device.ac_outdoor","air_purifier":"device.air_purifier","air_quality":"device.air_quality","appliance":"furniture.appliance","appliance_generic":"furniture.appliance_generic","armchair":"furniture.armchair","awning":"device.awning","basin":"furniture.basin","bathtub":"furniture.bathtub","battery":"device.battery","bed":"furniture.bed","bed_single":"furniture.bed_single","bench":"furniture.bench","bidet":"furniture.bidet","bike":"furniture.bike","bicycle":"furniture.bike","blind":"device.blind","bookshelf":"furniture.bookshelf","bulb":"fixture.bulb","bunk":"furniture.bunk","camera":"device.camera","car":"furniture.car","chair":"furniture.chair","coffee_table":"furniture.coffee_table","console":"device.console","contact":"device.contact","cove":"fixture.cove","curtain":"device.curtain","damper":"device.damper","curtain_drape":"furniture.curtain_drape","desk":"furniture.desk","device.mmwave":"device.occupancy","device.motion":"device.pir","device.presence":"device.occupancy","device.water_heater":"device.geyser","dining_table":"furniture.dining_table","dishwasher":"device.dishwasher","doorbell":"device.doorbell","dresser":"furniture.dresser","dryer":"device.dryer","energy_meter":"device.energy_meter","ev_charger":"device.ev_charger","extension":"device.extension","fan":"device.fan","fan_exhaust":"device.fan_exhaust","fan_light":"fixture.fan_light","fixture.downlight":"fixture.spot","fixture.festoon":"fixture.string","fixture.tubelight":"fixture.tube","flood":"fixture.flood","floor_lamp":"fixture.floor_lamp","fridge":"furniture.fridge","furniture.sofa_l":"furniture.sectional","furniture.television":"furniture.screen","furniture.tv":"furniture.screen","furniture.washer":"furniture.washer_unit","garage":"device.garage","gas":"device.gas","gate_motor":"device.gate_motor","geyser":"device.geyser","glazing":"furniture.glazing","hatch":"furniture.hatch","heater":"device.heater","hob":"furniture.hob","humidifier":"device.humidifier","humidity":"device.humidity","inverter":"device.inverter","island":"furniture.island","leak":"device.leak","lawn_mower":"device.lawn_mower","lift":"furniture.lift","linear":"fixture.linear","label":"device.label","lock":"device.lock","mirror":"furniture.mirror","motorbike":"furniture.motorcycle","motorcycle":"furniture.motorcycle","nightstand":"furniture.nightstand","occupancy":"device.occupancy","pergola":"furniture.pergola","piano":"furniture.piano","pir":"device.pir","plant":"furniture.plant","plug":"device.plug","pooja":"furniture.pooja","pump":"device.pump","rect":"furniture.rect","remote_hub":"device.remote_hub","round_table":"furniture.round_table","router":"device.router","rug":"furniture.rug","screen":"furniture.screen","sectional":"furniture.sectional","shoe_rack":"furniture.shoe_rack","shower":"furniture.shower","shutter":"device.shutter","side_table":"furniture.side_table","sideboard":"furniture.sideboard","sink":"furniture.sink","siren":"device.siren","skylight_cover":"device.skylight_cover","smoke":"device.smoke","sofa":"furniture.sofa","scooter":"furniture.scooter","speaker":"device.speaker","spot":"fixture.spot","stairs":"furniture.stairs","stb":"device.stb","step_light":"fixture.step_light","string":"fixture.string","strip":"fixture.strip","switch_module":"device.switch_module","table":"furniture.table","temp_sensor":"device.temp_sensor","thermostat":"device.thermostat","tree":"furniture.tree","tube":"fixture.tube","tv":"device.tv","tv_unit":"furniture.tv_unit","vacuum":"device.vacuum","valve":"device.valve","vibration":"device.vibration","wardrobe":"furniture.wardrobe","washer":"device.washer","washer_unit":"furniture.washer_unit","wc":"furniture.wc","automation":"logic.automation","scene":"logic.scene","script":"logic.script","toggle":"logic.toggle","button":"logic.button","number":"logic.number","select":"logic.select","timer":"logic.timer","pump_borewell":"device.pump_borewell","pump_sump":"device.pump_sump","pump_booster":"device.pump_booster","pump_pool":"device.pump_pool","water_level":"device.water_level","water_quality":"device.water_quality","water_meter":"device.water_meter","flow_meter":"device.flow_meter","water_softener":"device.water_softener","ro_purifier":"device.ro_purifier","chlorinator":"device.chlorinator","irrigation_valve":"device.irrigation_valve","sprinkler":"device.sprinkler","generator":"device.generator","ups":"device.ups","transformer":"device.transformer","db_panel":"device.db_panel","air_compressor":"device.air_compressor","vacuum_dock":"device.vacuum_dock","vacuum_handheld":"device.vacuum_handheld","mop_robot":"device.mop_robot","ac_window":"device.ac_window","ac_cassette":"device.ac_cassette","heat_pump":"device.heat_pump","boiler":"device.boiler","radiator":"device.radiator","towel_rail":"device.towel_rail","floor_heating":"device.floor_heating","dehumidifier":"device.dehumidifier","air_curtain":"device.air_curtain","hood":"device.hood","induction":"device.induction","coffee":"device.coffee","kettle":"device.kettle","air_fryer":"device.air_fryer","rice_cooker":"device.rice_cooker","freezer":"device.freezer","wine_cooler":"device.wine_cooler","ice_maker":"device.ice_maker","water_dispenser":"device.water_dispenser","co_sensor":"device.co_sensor","co2_sensor":"device.co2_sensor","noise_sensor":"device.noise_sensor","lux_sensor":"device.lux_sensor","pressure_sensor":"device.pressure_sensor","heat_detector":"device.heat_detector","glass_break":"device.glass_break","panic_button":"device.panic_button","keypad":"device.keypad","alarm_panel":"device.alarm_panel","nvr":"device.nvr","intercom":"device.intercom","rain_sensor":"device.rain_sensor","soil_moisture":"device.soil_moisture","weather_station":"device.weather_station","mosquito_trap":"device.mosquito_trap","access_point":"device.access_point","network_switch":"device.network_switch","nas":"device.nas","server":"device.server","printer":"device.printer","pool_light":"fixture.pool_light","garden_spike":"fixture.garden_spike","bollard":"fixture.bollard","signage":"fixture.signage","wall_washer":"fixture.wall_washer","chandelier":"fixture.chandelier","pendant":"fixture.pendant","mirror_light":"fixture.mirror_light","emergency":"fixture.emergency","pool":"furniture.pool","lawn":"furniture.lawn","garden_bed":"furniture.garden_bed","hedge":"furniture.hedge","pond":"furniture.pond","fountain":"furniture.fountain","gazebo":"furniture.gazebo","bbq":"furniture.bbq","outdoor_kitchen":"furniture.outdoor_kitchen","deck_chair":"furniture.deck_chair","hammock":"furniture.hammock","swing_set":"furniture.swing_set","slide":"furniture.slide","trampoline":"furniture.trampoline","sandpit":"furniture.sandpit","fire_pit":"furniture.fire_pit","parasol":"furniture.parasol","statue":"furniture.statue","planter":"furniture.planter","compost":"furniture.compost","clothesline":"furniture.clothesline","shed":"furniture.shed","greenhouse":"furniture.greenhouse","dog_house":"furniture.dog_house","bird_bath":"furniture.bird_bath","gate_leaf":"furniture.gate_leaf","treadmill":"furniture.treadmill","gym_bench":"furniture.gym_bench","exercise_bike":"furniture.exercise_bike","yoga_mat":"furniture.yoga_mat","pool_table":"furniture.pool_table","table_tennis":"furniture.table_tennis","play_mat":"furniture.play_mat","crib":"furniture.crib","changing_table":"furniture.changing_table","dressing_table":"furniture.dressing_table","ottoman":"furniture.ottoman","recliner":"furniture.recliner","console_table":"furniture.console_table","bar_counter":"furniture.bar_counter","kitchen_trolley":"furniture.kitchen_trolley","wine_rack":"furniture.wine_rack","aquarium":"furniture.aquarium","server_rack":"furniture.server_rack","filing_cabinet":"furniture.filing_cabinet","safe":"furniture.safe","laundry_basket":"furniture.laundry_basket","ironing_board":"furniture.ironing_board","storage_rack":"furniture.storage_rack","sump":"furniture.sump","septic":"furniture.septic","generator_set":"furniture.generator_set","ups_rack":"furniture.ups_rack","boiler_unit":"furniture.boiler_unit","softener_unit":"furniture.softener_unit","workbench":"furniture.workbench"},"categories":[{"id":"lighting","label":"Lighting"},{"id":"climate","label":"Climate & air"},{"id":"media","label":"Media"},{"id":"sensing","label":"Sensors & security"},{"id":"power","label":"Power & water"},{"id":"covers","label":"Covers & openings"},{"id":"furniture","label":"Furniture"},{"id":"appliance","label":"Appliances"},{"id":"logic","label":"Automation & helpers"}]},"themes":{"active":"frosted","themes":{"frosted":{"label":"Frosted Glass Light","name":"Frosted Glass Light","plan":{"sheet":"#f3f5f9","floorWood":"#e8ddcd","floorTile":"#dfe6ee","floorMarble":"#eef1f5","floorOutdoor":"#dde5db","floorDefault":"#e6eaf0","wallThick":"#2c3346","wallThin":"#7e879b","aperture":"#f3f5f9","apertureGlass":"#6fd3ff","furnFill":"#d9dfe8","furnLine":"#a9b3c4","gridLine":"#dbe2ec","gridLineStrong":"#c3ccdb","roomLabel":"#3a4459","roomLabelHalo":"#ffffff","chipBg":"#ffffff","chipInk":"#243049","chipBorder":"#c9d2e0","handle":"#ffffff","lampWarm":"#ffc88c","daylightWash":"#fff6d8","sunBeam":"#fff3c4","lampRim":"#e0a52c","offFill":"#f2f5fa","offRim":"#7f8798","glyphOff":"#8b95a8","deadFill":"#fdf0f0","deadRim":"#c05a5a","activeTint":"#e8fbf7","fanRim":"#2fb5a4","coolTint":"#e8f2ff","coolRim":"#3d8bd6","warmTint":"#fff1e4","warmRim":"#d97a1c","mediaTint":"#efe7ff","mediaRim":"#7b5bd6","logicTint":"#e6f0ff","logicRim":"#3f6fd8","alertTint":"#fff2e0","alertRim":"#e08a2c","powerTint":"#eafaef","powerRim":"#2e8b4d","solarRim":"#e0a52c","readoutFill":"#ffffff","levelOk":"#2fa85c","levelWarn":"#e8a83c","levelLow":"#e05555","glow":"#ffc88c","glowOpacity":0.55,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#eef1f6","panelBg":"#ffffff","panelBorder":"#d8dfea","ink":"#243049","inkSoft":"#5f6982","accent":"#2e74b8","accentInk":"#ffffff","danger":"#c05a5a","railBg":"#f6f8fc","swatchRing":"#7f889c","scrim":"#0e1424"}},"blueprint":{"label":"Blueprint Dark","name":"Blueprint Dark","plan":{"sheet":"#101828","floorWood":"#1c2740","floorTile":"#182338","floorMarble":"#1a2540","floorOutdoor":"#152232","floorDefault":"#1a2338","wallThick":"#8fc9ff","wallThin":"#4a6390","aperture":"#101828","apertureGlass":"#6fd3ff","furnFill":"#1e2b44","furnLine":"#3d5075","gridLine":"#1b2740","gridLineStrong":"#27385a","roomLabel":"#a9bcdd","roomLabelHalo":"#0d1524","chipBg":"#18233a","chipInk":"#dbe3f2","chipBorder":"#2f3f61","handle":"#0f1420","lampWarm":"#ffd08a","daylightWash":"#dfe9ff","sunBeam":"#cfe0ff","lampRim":"#ffb44d","offFill":"#1a2338","offRim":"#57668a","glyphOff":"#6b7ba0","deadFill":"#2a1a1e","deadRim":"#e0736f","activeTint":"#10302c","fanRim":"#3fd7c3","coolTint":"#10263f","coolRim":"#63b5ff","warmTint":"#33210f","warmRim":"#ff9d42","mediaTint":"#241a3d","mediaRim":"#a98bff","logicTint":"#152744","logicRim":"#6f9dff","alertTint":"#33260f","alertRim":"#ffb44d","powerTint":"#13301f","powerRim":"#4bd07c","solarRim":"#ffc861","readoutFill":"#0f1420","levelOk":"#4bd07c","levelWarn":"#ffc861","levelLow":"#ff7676","glow":"#ffd08a","glowOpacity":0.42,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#0f1420","panelBg":"#161d2c","panelBorder":"#26304a","ink":"#dbe3f2","inkSoft":"#8391ad","accent":"#6fd3ff","accentInk":"#08131c","danger":"#e0736f","railBg":"#121927","swatchRing":"#6b7ba0","scrim":"#000000"}},"ha":{"label":"Follow Home Assistant","name":"Follow Home Assistant","plan":{"sheet":"#f3f5f9","floorWood":"#e8ddcd","floorTile":"#dfe6ee","floorMarble":"#eef1f5","floorOutdoor":"#dde5db","floorDefault":"#e6eaf0","wallThick":"#2c3346","wallThin":"#7e879b","aperture":"#f3f5f9","apertureGlass":"#6fd3ff","furnFill":"#d9dfe8","furnLine":"#a9b3c4","gridLine":"#dbe2ec","gridLineStrong":"#c3ccdb","roomLabel":"#3a4459","roomLabelHalo":"#ffffff","chipBg":"#ffffff","chipInk":"#243049","chipBorder":"#c9d2e0","handle":"#ffffff","lampWarm":"#ffc88c","daylightWash":"#fff6d8","sunBeam":"#fff3c4","lampRim":"#e0a52c","offFill":"#f2f5fa","offRim":"#7f8798","glyphOff":"#8b95a8","deadFill":"#fdf0f0","deadRim":"#c05a5a","activeTint":"#e8fbf7","fanRim":"#2fb5a4","coolTint":"#e8f2ff","coolRim":"#3d8bd6","warmTint":"#fff1e4","warmRim":"#d97a1c","mediaTint":"#efe7ff","mediaRim":"#7b5bd6","logicTint":"#e6f0ff","logicRim":"#3f6fd8","alertTint":"#fff2e0","alertRim":"#e08a2c","powerTint":"#eafaef","powerRim":"#2e8b4d","solarRim":"#e0a52c","readoutFill":"#ffffff","levelOk":"#2fa85c","levelWarn":"#e8a83c","levelLow":"#e05555","glow":"#ffc88c","glowOpacity":0.55,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#eef1f6","panelBg":"#ffffff","panelBorder":"#d8dfea","ink":"#243049","inkSoft":"#5f6982","accent":"#2e74b8","accentInk":"#ffffff","danger":"#c05a5a","railBg":"#f6f8fc","swatchRing":"#7f889c","scrim":"#0e1424"},"follows":{"light":"frosted","dark":"blueprint"},"vars":{"sheet":["--ha-card-background","--card-background-color"],"wallThick":["--primary-text-color"],"wallThin":["--secondary-text-color"],"gridLine":["--divider-color"],"gridLineStrong":["--divider-color"],"roomLabel":["--secondary-text-color"],"roomLabelHalo":["--ha-card-background","--card-background-color"],"chipBg":["--secondary-background-color"],"chipInk":["--primary-text-color"],"chipBorder":["--divider-color"],"offFill":["--secondary-background-color"],"offRim":["--secondary-text-color"],"glyphOff":["--secondary-text-color"],"lampRim":["--state-icon-active-color","--primary-color"],"handle":["--primary-color"],"furnLine":["--divider-color"]}}}},"boundaries":{"schemaVersion":1,"_comment":"Boundary treatments — what sits on a room edge. A wall, a glass railing, a grill and an open edge differ in exactly three ways: how they DRAW, how much light they pass (transmission 0..1), and whether they read as enclosure. Making that one registry means 'change this balcony edge to glass railing' is a dropdown, and the daylight model picks it up for free because it only ever reads `transmission`.","_surface_comment":"A floor boundary run may override its type render with props.thicknessFt (ft), props.topFinish (a flooring key) and props.topFinishOptions (generator overrides). Only enclosing types have a horizontal wall top.","defaults":{"exterior":"wall_exterior","interior":"wall_partition"},"types":{"wall_exterior":{"label":"Exterior wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.75,"render":{"style":"solid","widthPx":5,"color":"@wallThick","fill":"@wallThick"}},"wall_partition":{"label":"Partition wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.35,"render":{"style":"solid","widthPx":1.6,"color":"@wallThin","fill":"@wallThin"}},"wall_load":{"label":"Load-bearing wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.9,"render":{"style":"solid","widthPx":6.5,"color":"@wallThick","fill":"@wallThick"}},"wall_half":{"label":"Half wall / parapet","group":"Solid","transmission":0.55,"encloses":true,"thicknessFt":0.5,"heightFt":3,"render":{"style":"double","widthPx":3.2,"gapPx":2.2,"color":"@wallThin","fill":"@wallThin"}},"wall_planter":{"label":"Planter wall","group":"Solid","transmission":0.35,"encloses":true,"thicknessFt":1.2,"heightFt":2.5,"render":{"style":"scallop","widthPx":3,"color":"@floorOutdoor","accent":"@wallThin"}},"glass_railing":{"label":"Glass railing (frameless)","group":"Railings","transmission":0.85,"encloses":true,"thicknessFt":0.2,"heightFt":3.5,"render":{"style":"glass","widthPx":3,"color":"@apertureGlass","postEveryFt":4}},"glass_full":{"label":"Full-height glazing","group":"Transparent","transmission":0.9,"encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","postEveryFt":6}},"grill":{"label":"Grill / bars","group":"Transparent","transmission":0.75,"encloses":true,"thicknessFt":0.2,"heightFt":4,"render":{"style":"bars","widthPx":2,"color":"@wallThin","pitchFt":0.45}},"louvre":{"label":"Louvre / jaali","group":"Transparent","transmission":0.45,"encloses":true,"thicknessFt":0.35,"render":{"style":"hatchAngle","widthPx":2.4,"color":"@wallThin","pitchFt":0.4,"angleDeg":35}},"metal_railing":{"label":"Metal railing (vertical rods)","group":"Railings","transmission":0.8,"encloses":true,"thicknessFt":0.15,"heightFt":3.5,"render":{"style":"bars","widthPx":1.6,"color":"@wallThin","pitchFt":0.4,"rail":true}},"railing_glass_framed":{"label":"Glass railing (framed)","group":"Railings","transmission":0.78,"encloses":true,"thicknessFt":0.3,"heightFt":3.5,"render":{"style":"glass","widthPx":3.4,"color":"@apertureGlass","postEveryFt":2}},"railing_cable":{"label":"Cable railing (stainless)","group":"Railings","transmission":0.9,"encloses":true,"thicknessFt":0.12,"heightFt":3.5,"render":{"style":"bars","widthPx":1.4,"color":"@wallThin","pitchFt":3,"rail":true}},"railing_grill":{"label":"Wrought iron / MS grill","group":"Railings","transmission":0.6,"encloses":true,"thicknessFt":0.2,"heightFt":3.5,"render":{"style":"hatchAngle","widthPx":2,"color":"@wallThin","pitchFt":0.25,"angleDeg":60}},"railing_wood":{"label":"Timber balustrade","group":"Railings","transmission":0.45,"encloses":true,"thicknessFt":0.25,"heightFt":3.5,"render":{"style":"bars","widthPx":2.4,"color":"@furnLine","pitchFt":0.6,"rail":true}},"railing_balustrade":{"label":"Stone / concrete balustrade","group":"Railings","transmission":0.4,"encloses":true,"thicknessFt":0.6,"heightFt":3,"render":{"style":"balusters","widthPx":3,"color":"@wallThin","pitchFt":0.65,"radiusPx":2.4}},"parapet_glass":{"label":"Parapet with glass above","group":"Railings","transmission":0.62,"encloses":true,"thicknessFt":0.5,"heightFt":3.5,"render":{"style":"double","widthPx":2.6,"gapPx":3.4,"color":"@wallThin","fill":"@wallThin","fillOpacity":0.45}},"mesh":{"label":"Mesh / netting","group":"Transparent","transmission":0.7,"encloses":true,"thicknessFt":0.1,"render":{"style":"dotted","widthPx":1.4,"color":"@wallThin","dash":"2 2"}},"open_edge":{"label":"Open (no barrier)","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"none"}},"threshold":{"label":"Threshold / cased opening","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"dashed","widthPx":1.2,"color":"@wallThin","dash":"5 4"}},"stepdown":{"label":"Step / level change","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"double","widthPx":1.2,"gapPx":3,"color":"@wallThin"}},"void_edge":{"label":"Void / double height","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"dashed","widthPx":1.6,"color":"@wallThin","dash":"8 4"}},"fence":{"label":"Fence","group":"Outdoor","transmission":0.55,"encloses":true,"thicknessFt":0.2,"heightFt":5,"render":{"style":"bars","widthPx":2,"color":"@furnLine","pitchFt":0.6}},"hedge":{"label":"Hedge","group":"Outdoor","transmission":0.2,"encloses":true,"thicknessFt":1.5,"heightFt":5,"render":{"style":"scallop","widthPx":4,"color":"@floorOutdoor","accent":"@furnLine"}},"compound_wall":{"label":"Compound wall","group":"Outdoor","transmission":0,"encloses":true,"thicknessFt":0.75,"heightFt":6,"render":{"style":"solid","widthPx":4.5,"color":"@wallThick","fill":"@wallThick"}},"gate":{"label":"Gate","group":"Outdoor","transmission":0.6,"encloses":true,"thicknessFt":0.2,"render":{"style":"bars","widthPx":2.4,"color":"@furnLine","pitchFt":0.5,"rail":true}},"glass_tinted":{"label":"Tinted glass","group":"Transparent","transmission":0.45,"tint":"#7fb3c8","encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","fill":"#7fb3c855","postEveryFt":6}},"glass_frosted":{"label":"Frosted / obscured glass","group":"Transparent","transmission":0.6,"tint":"#dfe7ec","encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","fill":"#dfe7ec66","postEveryFt":6}},"glass_partition":{"label":"Glass partition (interior)","group":"Transparent","transmission":0.92,"encloses":true,"thicknessFt":0.15,"render":{"style":"glass","widthPx":2.4,"color":"@apertureGlass","fill":"#cfe3ee33","postEveryFt":8}},"curtain_wall":{"label":"Curtain wall / structural glazing","group":"Transparent","transmission":0.8,"tint":"#9fc4d6","encloses":true,"thicknessFt":0.4,"render":{"style":"double","widthPx":2,"gapPx":4,"color":"@apertureGlass","fill":"#9fc4d644"}},"polycarbonate":{"label":"Polycarbonate sheet","group":"Transparent","transmission":0.65,"tint":"#e8e4c8","encloses":true,"thicknessFt":0.15,"render":{"style":"dashed","widthPx":2.6,"color":"@wallThin","dash":"10 3","fill":"#e8e4c855"}},"jali":{"label":"Jali / perforated screen","group":"Transparent","transmission":0.5,"encloses":true,"thicknessFt":0.5,"heightFt":8,"render":{"style":"scallop","widthPx":2,"color":"@wallThin","fill":"@wallThin"}}},"_openings_comment":"Openings are cut INTO a boundary. Each carries its own transmission, which multiplies the boundary's: a curtained window in a glass wall is 0.9 × 0.25. `defaultOpen` matters for doors — an unsensored door, or one whose sensor is dead, draws open, because claiming a door is shut when nothing knows is worse than the reverse.","openingTypes":{"door":{"label":"Door","transmission":0.15,"defaultOpen":true,"render":{"style":"swing"},"props":{"w":2.75,"h":6.75,"swing":"in","hinge":"start","leaves":1,"covering":null}},"door_double":{"label":"Double door","transmission":0.15,"defaultOpen":true,"render":{"style":"swing"},"props":{"w":5.5,"h":6.75,"swing":"in","hinge":"start","leaves":2,"covering":null}},"door_sliding":{"label":"Sliding door","transmission":0.5,"defaultOpen":true,"render":{"style":"slide"},"props":{"w":5,"h":6.75,"slideTo":"start","covering":null}},"door_pocket":{"label":"Pocket door","transmission":0.1,"defaultOpen":true,"render":{"style":"pocket"},"props":{"w":2.75,"h":6.75,"slideTo":"start","covering":null}},"door_folding":{"label":"Bi-fold / folding","transmission":0.4,"defaultOpen":true,"render":{"style":"fold"},"props":{"w":6,"h":6.75,"leaves":4,"covering":null}},"window":{"label":"Window","transmission":0.85,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":3,"h":4,"sill":2.5,"curtain":1,"covering":null}},"window_fixed":{"label":"Fixed glazing","transmission":0.9,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":4,"h":4,"sill":2.5,"curtain":1,"fixed":true,"covering":null}},"window_bay":{"label":"Bay window","transmission":0.85,"defaultOpen":false,"render":{"style":"bay"},"props":{"w":6,"h":4.5,"sill":1.5,"projectFt":1.5,"covering":null}},"clerestory":{"label":"Clerestory","transmission":0.8,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":6,"h":1.5,"sill":7,"covering":null}},"skylight":{"label":"Skylight","transmission":0.9,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":4,"h":4,"overhead":true,"covering":null}},"opening":{"label":"Cased opening","transmission":1,"defaultOpen":true,"render":{"style":"cased"},"props":{"w":5,"h":7,"covering":null}},"arch":{"label":"Arch","transmission":1,"defaultOpen":true,"render":{"style":"arch"},"props":{"w":5,"h":7.5,"covering":null}},"grill_vent":{"label":"Vent / grill","transmission":0.6,"defaultOpen":false,"render":{"style":"bars"},"props":{"w":3,"h":2,"sill":5,"covering":null}},"gate_pedestrian":{"label":"Pedestrian gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":3.5,"h":7,"swing":"in","hinge":"start","leaves":1},"hint":"A single narrow leaf for pedestrian access. Place beside a vehicle gate to track the two independently.","openTransmission":1},"gate_swing":{"label":"Single swing gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":10,"h":7,"swing":"in","hinge":"start","leaves":1},"hint":"One vehicle-width leaf hinges inward or outward from either jamb.","openTransmission":1},"gate_double":{"label":"Paired swing gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":12,"h":7,"swing":"in","hinge":"start","leaves":2,"leafRatio":0.5},"hint":"Two leaves meet between the posts. Adjust the first leaf share for an unequal vehicle/pedestrian pair.","openTransmission":1},"gate_sliding":{"label":"Sliding gate (tracked)","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true},"props":{"w":12,"h":7,"slideTo":"start"},"hint":"The full leaf slides alongside the boundary to either end; allow a clear run-back equal to the opening width.","openTransmission":1},"gate_cantilever":{"label":"Cantilever sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true,"cantilever":true},"props":{"w":12,"h":7,"slideTo":"start"},"hint":"A supported sliding leaf with a counterbalance tail, without a ground track.","openTransmission":1},"gate_sliding_pair":{"label":"Paired sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true},"props":{"w":16,"h":7,"slideTo":"both"},"hint":"Two half-width leaves slide away from the centre to opposite sides.","openTransmission":1},"gate_telescopic":{"label":"Telescopic sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"telescopic","gate":true},"props":{"w":12,"h":7,"slideTo":"start","leaves":3},"hint":"Two to six staggered leaves overlap to reduce the required run-back.","openTransmission":1},"gate_folding":{"label":"Folding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"fold","gate":true},"props":{"w":10,"h":7,"swing":"in","hinge":"start","leaves":4},"hint":"Linked leaves stack at one jamb, folding inward or outward. Hinge chooses the stacking end.","openTransmission":1},"gate_folding_pair":{"label":"Paired folding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"fold","gate":true,"split":true},"props":{"w":16,"h":7,"swing":"in","hinge":"start","leaves":4},"hint":"Two folding banks stack at opposite jambs. Leaves is the total panel count: 4, 8 or 12.","openTransmission":1},"gate_scissor":{"label":"Collapsible lattice gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"scissor","gate":true},"props":{"w":10,"h":7,"slideTo":"start","leaves":6},"hint":"An expanding lattice retracts to a compact stack at the selected end.","openTransmission":1},"garage_rolling":{"label":"Rolling garage shutter","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"roll","gate":false},"props":{"w":9,"h":7},"hint":"A slatted curtain rolls into a barrel above the lintel. Dashed overhead markings show the roll in plan; the threshold bar shows remaining closure.","openTransmission":1},"garage_sectional":{"label":"Sectional overhead garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"sectional","gate":false},"props":{"w":9,"h":7,"depth":7},"hint":"Hinged sections travel on tracks into the garage ceiling. Dashed panels show the overhead footprint when raised.","openTransmission":1},"garage_tilt":{"label":"Tilt-up garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"tilt","gate":false},"props":{"w":9,"h":7,"depth":7},"hint":"One rigid panel tilts overhead. The dashed footprint indicates the raised panel and its outward clearance.","openTransmission":1},"garage_side":{"label":"Side-sliding sectional garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"side_sectional","gate":false},"props":{"w":9,"h":7,"slideTo":"start","depth":9},"hint":"Sections turn through a corner and park along an inside side wall. Slide direction chooses that wall.","openTransmission":1}},"_coverings_comment":"What hangs in front of an opening. `open` and `closed` are the light that gets through at each extreme; the opening's own `covering.position` (0 closed .. 100 open, Home Assistant's own scale for a cover) picks a point between them. Bind `covering.entity` to a cover entity and the position follows it live — `current_position` when the cover reports one, otherwise its open/closed state. Adding one is a JSON entry: nothing in the renderer knows the word \"blind\".","coverings":{"none":{"label":"None","group":"Bare","open":1,"closed":1,"render":"none"},"mesh":{"label":"Insect mesh","group":"Fixed","open":0.92,"closed":0.92,"render":"mesh"},"film":{"label":"Solar film","group":"Fixed","open":0.62,"closed":0.62,"render":"none"},"frosted":{"label":"Frosted glazing","group":"Fixed","open":0.7,"closed":0.7,"render":"none"},"sheer":{"label":"Sheer curtain","group":"Curtains","open":1,"closed":0.55,"render":"drape"},"drape":{"label":"Curtain / drape","group":"Curtains","open":1,"closed":0.12,"render":"drape"},"blackout":{"label":"Blackout curtain","group":"Curtains","open":1,"closed":0.02,"render":"drape"},"day_night":{"label":"Day/night curtain pair","group":"Curtains","open":1,"closed":0.3,"render":"drape"},"roller":{"label":"Roller blind","group":"Blinds","open":1,"closed":0.08,"render":"roller"},"roman":{"label":"Roman blind","group":"Blinds","open":1,"closed":0.1,"render":"roller"},"honeycomb":{"label":"Honeycomb blind","group":"Blinds","open":1,"closed":0.06,"render":"roller"},"venetian":{"label":"Venetian blind","group":"Blinds","open":1,"closed":0.18,"render":"slats"},"vertical":{"label":"Vertical blind","group":"Blinds","open":1,"closed":0.16,"render":"slats"},"bamboo":{"label":"Bamboo / reed blind","group":"Blinds","open":1,"closed":0.22,"render":"slats"},"shutter":{"label":"Plantation shutter","group":"Shutters","open":1,"closed":0.06,"render":"slats"},"rolling_shutter":{"label":"Rolling shutter","group":"Shutters","open":1,"closed":0,"render":"roller"},"louvre_panel":{"label":"Louvred panel","group":"Shutters","open":1,"closed":0.2,"render":"slats"},"awning":{"label":"Awning","group":"Outside","open":1,"closed":0.35,"render":"awning"},"pergola_slat":{"label":"Adjustable pergola slats","group":"Outside","open":1,"closed":0.1,"render":"slats"}}},"flooring":{"schemaVersion":1,"fallback":"plain","types":{"plain":{"label":"Plain","group":"Basic","generator":"plain","reflectance":0.35,"options":{"color":"@floorDefault"}},"solid":{"label":"Solid colour","group":"Basic","generator":"plain","reflectance":0,"options":{"color":"#d8dce2","reflectance":0}},"concrete":{"label":"Concrete","group":"Basic","generator":"speckle","reflectance":0.3,"options":{"color":"#d6d8da","density":160}},"concrete_polished":{"label":"Polished concrete","group":"Basic","generator":"speckle","reflectance":0.42,"options":{"color":"#b9b9b6","density":70}},"microcement":{"label":"Microcement","group":"Basic","generator":"plain","reflectance":0.34,"options":{"color":"#c4c0b8"}},"epoxy":{"label":"Epoxy / resin","group":"Basic","generator":"plain","reflectance":0.5,"options":{"color":"#c8ccd0"}},"carpet":{"label":"Carpet","group":"Basic","generator":"speckle","reflectance":0.15,"options":{"color":"#c9c3bb","density":320}},"carpet_tile":{"label":"Carpet tile","group":"Basic","generator":"checker","reflectance":0.14,"options":{"color":"#9ea4a8","color2":"#8c9296","tileW":1.6}},"screed":{"label":"Screed / IPS","group":"Basic","generator":"speckle","reflectance":0.3,"options":{"color":"#cfcdc6","density":90}},"rubber_stud":{"label":"Rubber, studded","group":"Basic","generator":"speckle","reflectance":0.08,"options":{"color":"#4a4d50","density":260}},"vinyl_sheet":{"label":"Vinyl sheet","group":"Basic","generator":"plain","reflectance":0.32,"options":{"color":"#cfc9bf"}},"wood":{"label":"Wood planks","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"@floorWood","plankWidth":0.5,"plankLength":4,"angle":0,"variation":0.1}},"wood_wide":{"label":"Wide oak planks","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#e3d2b6","plankWidth":0.75,"plankLength":6,"angle":0,"variation":0.12}},"wood_diag":{"label":"Planks, diagonal","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"@floorWood","plankWidth":0.5,"plankLength":4,"angle":45}},"oak_natural":{"label":"Oak, natural","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#c9a678","plankWidth":0.6,"plankLength":5,"variation":0.1}},"walnut":{"label":"Walnut, dark","group":"Wood","generator":"plank","reflectance":0.1,"options":{"color":"#6b4a32","plankWidth":0.6,"plankLength":5,"variation":0.12}},"maple":{"label":"Maple, pale","group":"Wood","generator":"plank","reflectance":0.38,"options":{"color":"#dcc39a","plankWidth":0.5,"plankLength":5,"variation":0.08}},"teak":{"label":"Teak","group":"Wood","generator":"plank","reflectance":0.2,"options":{"color":"#a97441","plankWidth":0.55,"plankLength":5,"variation":0.1}},"bamboo":{"label":"Bamboo","group":"Wood","generator":"plank","reflectance":0.32,"options":{"color":"#d3b183","plankWidth":0.35,"plankLength":6,"variation":0.06}},"cork":{"label":"Cork","group":"Wood","generator":"speckle","reflectance":0.22,"options":{"color":"#c08b52","density":240}},"lvt_oak":{"label":"Vinyl plank, grey oak","group":"Wood","generator":"plank","reflectance":0.28,"options":{"color":"#b8ab9c","plankWidth":0.6,"plankLength":4,"variation":0.1}},"laminate":{"label":"Laminate","group":"Wood","generator":"plank","reflectance":0.27,"options":{"color":"#cbb08a","plankWidth":0.65,"plankLength":4.5,"variation":0.07}},"wood_tile":{"label":"Wooden-finish tile","group":"Wood","generator":"plank","reflectance":0.23,"options":{"color":"#bf9d72","plankWidth":0.66,"plankLength":4,"variation":0.16,"grain":3,"jointPx":0.9}},"herringbone":{"label":"Herringbone","group":"Wood","generator":"herringbone","reflectance":0.26,"options":{"color":"#e0d0b8","plankLength":1.5,"plankWidth":0.4,"angle":45}},"chevron":{"label":"Chevron","group":"Wood","generator":"chevron","reflectance":0.26,"options":{"color":"#dccbb0","plankLength":1.8,"plankWidth":0.45,"angle":0}},"deck":{"label":"Deck boards","group":"Wood","generator":"deck","reflectance":0.18,"options":{"color":"#b99a72","boardWidth":0.5,"angle":0}},"tile":{"label":"Tile 2×2","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"@floorTile","tileW":2,"tileH":2,"groutPx":1.1}},"tile_large":{"label":"Large format 4×2","group":"Stone","generator":"tile","reflectance":0.45,"options":{"color":"#e2e6ea","tileW":4,"tileH":2}},"tile_small":{"label":"Tile 1×1","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"#dbe3ea","tileW":1,"tileH":1}},"tile_diag":{"label":"Tile, diagonal","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"@floorTile","tileW":2,"tileH":2,"angle":45}},"marble":{"label":"Marble","group":"Stone","generator":"marble","reflectance":0.6,"options":{"color":"@floorMarble","veins":18,"seed":"marble"}},"marble_dark":{"label":"Marble, dark","group":"Stone","generator":"marble","reflectance":0.22,"options":{"color":"#c9ccd4","veinColor":"#6d7480","veins":22,"seed":"dark"}},"granite":{"label":"Granite","group":"Stone","generator":"terrazzo","reflectance":0.25,"options":{"color":"#cdd0d3","density":200,"chips":["#5c6068","#8d929a","#b0b4bb"]}},"terrazzo":{"label":"Terrazzo","group":"Stone","generator":"terrazzo","reflectance":0.45,"options":{"color":"#eceae4","density":110}},"mosaic":{"label":"Mosaic","group":"Stone","generator":"tile","reflectance":0.35,"options":{"color":"#cfe0e6","tileW":0.35,"tileH":0.35,"groutPx":0.7}},"checker":{"label":"Chequerboard","group":"Stone","generator":"checker","reflectance":0.35,"options":{"color":"#eceff4","color2":"#3a3f4a","tileW":1.5}},"travertine":{"label":"Travertine","group":"Stone","generator":"marble","reflectance":0.45,"options":{"color":"#ddc9a8","veinColor":"#c2a882","veins":12,"seed":"trav"}},"limestone":{"label":"Limestone","group":"Stone","generator":"tile","reflectance":0.42,"options":{"color":"#d6cfbe","tileW":2,"tileH":1.5,"groutPx":0.9}},"sandstone":{"label":"Sandstone","group":"Stone","generator":"tile","reflectance":0.35,"options":{"color":"#c9a97b","tileW":2,"tileH":1,"groutPx":1}},"slate":{"label":"Slate, riven","group":"Stone","generator":"tile","reflectance":0.1,"options":{"color":"#4c5257","tileW":1.5,"tileH":1,"groutPx":1.2}},"basalt":{"label":"Basalt, honed","group":"Stone","generator":"tile","reflectance":0.09,"options":{"color":"#42474b","tileW":2,"tileH":2,"groutPx":0.8}},"encaustic":{"label":"Encaustic / cement tile","group":"Stone","generator":"checker","reflectance":0.3,"options":{"color":"#e6e0d2","color2":"#4d6b74","tileW":0.8}},"vitrified_gloss":{"label":"Vitrified tile, gloss","group":"India","generator":"tile","reflectance":0.58,"options":{"color":"#efe9df","tileW":2,"tileH":2,"groutPx":0.6}},"vitrified_matte":{"label":"Vitrified tile, matte","group":"India","generator":"tile","reflectance":0.36,"options":{"color":"#ddd9d2","tileW":2,"tileH":2,"groutPx":0.8}},"vitrified_marble":{"label":"Marble-look tile 4×2, grey & gold veins","group":"India","generator":"marble","reflectance":0.62,"options":{"color":"#f4f5f7","veinColor":"#8e96a2","veinColor2":"#b08d3f","veins":60,"veinWidth":1.4,"veinOpacity":1.2,"seed":"statuario","tileW":4,"tileH":2,"grout":"#dee1e6","groutPx":0.5}},"double_charge":{"label":"Double-charge vitrified","group":"India","generator":"terrazzo","reflectance":0.5,"options":{"color":"#dcd7ce","density":260,"chips":["#b9b2a6","#efece5"]}},"kota":{"label":"Kota stone","group":"India","generator":"tile","reflectance":0.18,"options":{"color":"#8e9a92","tileW":2,"tileH":2,"groutPx":1}},"cuddapah":{"label":"Cuddapah black","group":"India","generator":"tile","reflectance":0.07,"options":{"color":"#3a3f42","tileW":2,"tileH":2,"groutPx":0.9}},"tandur":{"label":"Tandur grey","group":"India","generator":"tile","reflectance":0.24,"options":{"color":"#9a9a92","tileW":2,"tileH":2,"groutPx":0.9}},"makrana":{"label":"Makrana white marble","group":"India","generator":"marble","reflectance":0.65,"options":{"color":"#efece2","veinColor":"#cfc9b8","veins":14,"seed":"makrana"}},"jaisalmer":{"label":"Jaisalmer yellow marble","group":"India","generator":"marble","reflectance":0.5,"options":{"color":"#e6cf8f","veinColor":"#c9ae66","veins":12,"seed":"jaisalmer"}},"granite_black":{"label":"Granite, Black Galaxy","group":"India","generator":"terrazzo","reflectance":0.05,"options":{"color":"#1c1c1e","density":300,"chips":["#8d8f96","#c8b98a"]}},"granite_tan":{"label":"Granite, Tan Brown","group":"India","generator":"terrazzo","reflectance":0.1,"options":{"color":"#5a3b34","density":220,"chips":["#2c2523","#9a6a55"]}},"granite_steel":{"label":"Granite, Steel Grey","group":"India","generator":"terrazzo","reflectance":0.14,"options":{"color":"#4a4f54","density":240,"chips":["#2f3337","#7d848c"]}},"granite_kashmir":{"label":"Granite, Kashmir White","group":"India","generator":"terrazzo","reflectance":0.45,"options":{"color":"#ded8c8","density":240,"chips":["#8d7f6a","#b9412f"]}},"red_oxide":{"label":"Red oxide (IPS)","group":"India","generator":"plain","reflectance":0.25,"options":{"color":"#a5462f"}},"green_oxide":{"label":"Green oxide (IPS)","group":"India","generator":"plain","reflectance":0.22,"options":{"color":"#4f6b52"}},"athangudi":{"label":"Athangudi tile","group":"India","generator":"checker","reflectance":0.3,"options":{"color":"#eadfb8","color2":"#2f6b6b","tileW":0.7}},"terracotta":{"label":"Terracotta","group":"India","generator":"tile","reflectance":0.2,"options":{"color":"#b5643c","tileW":1,"tileH":1,"groutPx":1.2}},"brick":{"label":"Brick paving","group":"Outdoor","generator":"brick","reflectance":0.2,"options":{"color":"#c98b6b","brickW":0.75,"brickH":0.35}},"paver":{"label":"Concrete pavers","group":"Outdoor","generator":"brick","reflectance":0.28,"options":{"color":"#c3c6c2","brickW":1.5,"brickH":0.75}},"cobble":{"label":"Cobblestone","group":"Outdoor","generator":"gravel","reflectance":0.2,"options":{"color":"#b9b6ae","density":170,"stoneScale":2.4}},"gravel":{"label":"Gravel","group":"Outdoor","generator":"gravel","reflectance":0.2,"options":{"color":"#d8d4cb","density":140}},"soil":{"label":"Bare soil","group":"Outdoor","generator":"soil","reflectance":0.12,"options":{"color":"#6b4a35","density":130}},"grass":{"label":"Grass / lawn","group":"Outdoor","generator":"grass","reflectance":0.08,"options":{"color":"#56853d","density":110}},"water_surface":{"label":"Water","group":"Outdoor","generator":"plain","reflectance":0.06,"options":{"color":"#7fb6d9"}},"oak_whitewashed":{"label":"Oak, whitewashed","group":"Wood","generator":"plank","reflectance":0.42,"options":{"color":"#e1d6c1","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_smoked":{"label":"Oak, smoked","group":"Wood","generator":"plank","reflectance":0.19,"options":{"color":"#89715a","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_honey":{"label":"Oak, honey","group":"Wood","generator":"plank","reflectance":0.29,"options":{"color":"#c19a60","plankWidth":0.55,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_espresso":{"label":"Oak, espresso","group":"Wood","generator":"plank","reflectance":0.09,"options":{"color":"#514037","plankWidth":0.65,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"ash_natural":{"label":"Ash, natural","group":"Wood","generator":"plank","reflectance":0.37,"options":{"color":"#d8c7a5","plankWidth":0.55,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"birch":{"label":"Birch, pale","group":"Wood","generator":"plank","reflectance":0.39,"options":{"color":"#e0c6a0","plankWidth":0.45,"plankLength":4,"variation":0.14,"grain":3,"jointPx":0.55}},"cherry":{"label":"Cherry, warm red","group":"Wood","generator":"plank","reflectance":0.21,"options":{"color":"#ac7252","plankWidth":0.5,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"chestnut":{"label":"Chestnut","group":"Wood","generator":"plank","reflectance":0.23,"options":{"color":"#a98156","plankWidth":0.6,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"douglas_fir":{"label":"Douglas fir","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#cd9c69","plankWidth":0.5,"plankLength":7,"variation":0.14,"grain":3,"jointPx":0.55}},"pine_reclaimed":{"label":"Pine, reclaimed","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"#ae8960","plankWidth":0.8,"plankLength":7,"variation":0.14,"grain":3,"jointPx":0.55}},"walnut_light":{"label":"Walnut, natural","group":"Wood","generator":"plank","reflectance":0.2,"options":{"color":"#967357","plankWidth":0.65,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"bamboo_carbonised":{"label":"Bamboo, carbonised","group":"Wood","generator":"plank","reflectance":0.24,"options":{"color":"#ae8756","plankWidth":0.3,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"wood_ebonised":{"label":"Timber, ebonised","group":"Wood","generator":"plank","reflectance":0.06,"options":{"color":"#393330","plankWidth":0.6,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"wood_greywashed":{"label":"Timber, greywashed","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#b9b3a8","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"parquet_oak_basket":{"label":"Oak, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.28,"options":{"color":"#bb9567","blockSize":1.5,"jointPx":0.6}},"parquet_oak_chevron":{"label":"Oak, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.28,"options":{"color":"#bb9567","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"parquet_walnut_basket":{"label":"Walnut, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.15,"options":{"color":"#78583e","blockSize":1.5,"jointPx":0.6}},"parquet_walnut_chevron":{"label":"Walnut, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.15,"options":{"color":"#78583e","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"parquet_smoked_basket":{"label":"Smoked oak, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.21,"options":{"color":"#8c7b65","blockSize":1.5,"jointPx":0.6}},"parquet_smoked_chevron":{"label":"Smoked oak, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.21,"options":{"color":"#8c7b65","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"porcelain_ivory":{"label":"Porcelain, ivory","group":"Ceramic & porcelain","generator":"tile","reflectance":0.55,"options":{"color":"#ebe4d8","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_greige":{"label":"Porcelain, greige","group":"Ceramic & porcelain","generator":"tile","reflectance":0.4,"options":{"color":"#c6bdb0","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_charcoal":{"label":"Porcelain, charcoal","group":"Ceramic & porcelain","generator":"tile","reflectance":0.12,"options":{"color":"#55595a","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_sand":{"label":"Porcelain, sand","group":"Ceramic & porcelain","generator":"tile","reflectance":0.44,"options":{"color":"#d5c7ac","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_cotto":{"label":"Porcelain, cotto look","group":"Ceramic & porcelain","generator":"tile","reflectance":0.23,"options":{"color":"#ba7a59","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_white":{"label":"Ceramic, warm white","group":"Ceramic & porcelain","generator":"tile","reflectance":0.6,"options":{"color":"#f0ece3","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_sage":{"label":"Ceramic, sage","group":"Ceramic & porcelain","generator":"tile","reflectance":0.32,"options":{"color":"#a6b2a0","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_blue":{"label":"Ceramic, slate blue","group":"Ceramic & porcelain","generator":"tile","reflectance":0.25,"options":{"color":"#80949c","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"quarry_red":{"label":"Quarry tile, red","group":"Ceramic & porcelain","generator":"tile","reflectance":0.19,"options":{"color":"#a95f45","tileW":1,"tileH":1,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"quarry_brown":{"label":"Quarry tile, brown","group":"Ceramic & porcelain","generator":"tile","reflectance":0.14,"options":{"color":"#825a45","tileW":1,"tileH":1,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"hex_white":{"label":"Hexagon, chalk white","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.55,"options":{"color":"#e9e6dd","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_black":{"label":"Hexagon, charcoal","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.09,"options":{"color":"#3f4344","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_terracotta":{"label":"Hexagon, terracotta","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.23,"options":{"color":"#b97855","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_sage":{"label":"Hexagon, sage","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.33,"options":{"color":"#a0b09a","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_blue":{"label":"Hexagon, dusty blue","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.28,"options":{"color":"#8199a5","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_sand":{"label":"Hexagon, sand","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.42,"options":{"color":"#d7c5a5","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"marble_carrara":{"label":"Carrara, white and grey","group":"Marble & travertine","generator":"marble","reflectance":0.58,"options":{"color":"#e8e8e3","veinColor":"#9ca2a1","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_carrara"}},"marble_calacatta":{"label":"Calacatta, warm gold","group":"Marble & travertine","generator":"marble","reflectance":0.6,"options":{"color":"#f0ebe0","veinColor":"#9c988d","veinColor2":"#b79a62","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_calacatta"}},"marble_statuario":{"label":"Statuario, cool white","group":"Marble & travertine","generator":"marble","reflectance":0.62,"options":{"color":"#f0f1ef","veinColor":"#8b9398","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_statuario"}},"marble_nero":{"label":"Nero Marquina, black and white","group":"Marble & travertine","generator":"marble","reflectance":0.08,"options":{"color":"#282d30","veinColor":"#d8d9d5","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_nero"}},"marble_emperador":{"label":"Emperador, dark brown","group":"Marble & travertine","generator":"marble","reflectance":0.17,"options":{"color":"#665044","veinColor":"#bda489","veinColor2":"#e0ceb1","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_emperador"}},"marble_crema":{"label":"Crema Marfil, cream","group":"Marble & travertine","generator":"marble","reflectance":0.47,"options":{"color":"#e1cfb0","veinColor":"#b5a48a","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_crema"}},"marble_crema_breccia":{"label":"Crema Breccia, cloudy cream with rust cracks","group":"Marble & travertine","generator":"marble","reflectance":0.44,"options":{"color":"#ddd3c2","veinColor":"#a8977f","veinColor2":"#bca98e","veins":10,"veinWidth":0.6,"veinOpacity":0.75,"clasts":260,"clastColor":"#e8e1d4","clastColor2":"#cdbfa8","clastScale":0.9,"crackle":80,"crackleColor":"#937052","spots":120,"spotColor":"#f4f0e8","seed":"marble_crema_breccia"}},"stone_grey_cloud":{"label":"Stone-look tile 4×2, cloudy grey","group":"Ceramic & porcelain","generator":"marble","reflectance":0.22,"options":{"color":"#86837d","veinColor":"#a9a59d","veins":6,"veinWidth":0.8,"veinOpacity":0.7,"clasts":220,"clastColor":"#9d9a93","clastColor2":"#6b6863","clastScale":1.1,"tileW":4,"tileH":2,"grout":"#5f5c58","groutPx":0.6,"seed":"stone_grey_cloud"}},"inlay_floral_lattice":{"label":"Inlay panel, floral border and lattice squares","group":"Inlay","generator":"inlay","reflectance":0.45,"options":{"color":"#efe8da","color2":"#57524c","color3":"#a8704a","cols":2,"rows":2,"borderFt":0.45,"latticeFt":0.26}},"marble_rosso":{"label":"Rosso, red marble","group":"Marble & travertine","generator":"marble","reflectance":0.2,"options":{"color":"#984f43","veinColor":"#d4a88e","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_rosso"}},"marble_verde":{"label":"Verde, green marble","group":"Marble & travertine","generator":"marble","reflectance":0.14,"options":{"color":"#405e52","veinColor":"#a1b5a0","veinColor2":"#d4d8c4","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_verde"}},"marble_pietra":{"label":"Pietra grey","group":"Marble & travertine","generator":"marble","reflectance":0.2,"options":{"color":"#66676a","veinColor":"#b8b8b3","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_pietra"}},"marble_pink":{"label":"Rose marble","group":"Marble & travertine","generator":"marble","reflectance":0.4,"options":{"color":"#d6b7b0","veinColor":"#a98986","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_pink"}},"travertine_silver":{"label":"Travertine, silver","group":"Marble & travertine","generator":"marble","reflectance":0.36,"options":{"color":"#c2bfb3","veinColor":"#92948e","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"travertine_silver"}},"travertine_honey":{"label":"Travertine, honey","group":"Marble & travertine","generator":"marble","reflectance":0.36,"options":{"color":"#d1b184","veinColor":"#ad8c65","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"travertine_honey"}},"limestone_cream":{"label":"Limestone, cream","group":"Natural stone","generator":"tile","reflectance":0.45,"options":{"color":"#d9d0b9","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"limestone_blue":{"label":"Limestone, blue-grey","group":"Natural stone","generator":"tile","reflectance":0.24,"options":{"color":"#858d8d","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"slate_multicolour":{"label":"Slate, warm multicolour","group":"Natural stone","generator":"tile","reflectance":0.21,"options":{"color":"#807a6b","tileW":1.5,"tileH":1,"groutPx":0.8,"variation":0.22}},"slate_green":{"label":"Slate, green","group":"Natural stone","generator":"tile","reflectance":0.2,"options":{"color":"#6d7a6f","tileW":1.5,"tileH":1,"groutPx":0.8,"variation":0.22}},"sandstone_buff":{"label":"Sandstone, buff","group":"Natural stone","generator":"tile","reflectance":0.36,"options":{"color":"#d0b38a","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"sandstone_red":{"label":"Sandstone, red","group":"Natural stone","generator":"tile","reflectance":0.24,"options":{"color":"#b0755f","tileW":2,"tileH":1,"groutPx":0.8,"variation":0.22}},"basalt_large":{"label":"Basalt, large slabs","group":"Natural stone","generator":"tile","reflectance":0.12,"options":{"color":"#505658","tileW":3,"tileH":2,"groutPx":0.8,"variation":0.22}},"kota_brown":{"label":"Kota, brown","group":"Natural stone","generator":"tile","reflectance":0.29,"options":{"color":"#a29579","tileW":2,"tileH":2,"groutPx":0.8,"variation":0.22}},"tandur_blue":{"label":"Tandur, blue","group":"Natural stone","generator":"tile","reflectance":0.29,"options":{"color":"#8b9698","tileW":2,"tileH":2,"groutPx":0.8,"variation":0.22}},"terrazzo_cream":{"label":"Terrazzo, cream and earth","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.45,"options":{"color":"#e2d5bc","chips":["#a88766","#7e7367","#eee6d4"],"density":2200,"chipScale":1.8,"chipSides":5}},"terrazzo_blush":{"label":"Terrazzo, blush","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.36,"options":{"color":"#d7b8b0","chips":["#945f58","#ece0cd","#647976"],"density":2200,"chipScale":2,"chipSides":5}},"terrazzo_sage":{"label":"Terrazzo, sage","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.36,"options":{"color":"#b8c3ad","chips":["#687866","#e2d9ba","#929082"],"density":2200,"chipScale":1.6,"chipSides":5}},"terrazzo_charcoal":{"label":"Terrazzo, charcoal","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.15,"options":{"color":"#4c5255","chips":["#a4acac","#d5cbbb","#787775"],"density":2200,"chipScale":1.5,"chipSides":5}},"terrazzo_white_large":{"label":"Terrazzo, large marble chips","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.5,"options":{"color":"#eee7db","chips":["#b8aaa0","#535d60","#d0baa4"],"density":2200,"chipScale":3,"chipSides":5}},"terrazzo_blue":{"label":"Terrazzo, blue-grey","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.34,"options":{"color":"#a9bbc3","chips":["#506c7c","#e0dbcd","#849896"],"density":2200,"chipScale":1.8,"chipSides":5}},"granite_salt_pepper":{"label":"Granite, salt and pepper","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.32,"options":{"color":"#b7b9b7","chips":["#424747","#e6e4de","#8b9291"],"density":4800,"chipScale":0.45,"chipSides":5}},"granite_rose":{"label":"Granite, rose","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.27,"options":{"color":"#ba9b8c","chips":["#695d57","#dec2ab","#967b6a"],"density":4800,"chipScale":0.6,"chipSides":5}},"cement_indigo":{"label":"Cement tile, indigo and ivory","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e5ddc9","color2":"#3d5a72","color3":"#ae8050","tileW":0.8,"groutPx":0.65}},"cement_sage":{"label":"Cement tile, sage and chalk","group":"Patterned cement","generator":"encaustic","reflectance":0.36,"options":{"color":"#e7e3d5","color2":"#7b8e79","color3":"#b77c59","tileW":0.8,"groutPx":0.65}},"cement_terracotta":{"label":"Cement tile, terracotta and cream","group":"Patterned cement","generator":"encaustic","reflectance":0.32,"options":{"color":"#e4d6bb","color2":"#a65f46","color3":"#586f70","tileW":0.8,"groutPx":0.65}},"cement_mono":{"label":"Cement tile, charcoal and white","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e4e2d9","color2":"#424b50","color3":"#a8a397","tileW":0.8,"groutPx":0.65}},"athangudi_red":{"label":"Athangudi-inspired floral, red","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e5d1a7","color2":"#973c35","color3":"#d4a345","tileW":0.8,"groutPx":0.65}},"athangudi_green":{"label":"Athangudi-inspired floral, green","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e1d5ad","color2":"#35685b","color3":"#a8563f","tileW":0.8,"groutPx":0.65}},"sisal_natural":{"label":"Sisal, natural","group":"Textile & natural fibre","generator":"weave","reflectance":0.29,"options":{"color":"#c5ae82","color2":"#aa9064","threadWidth":0.1}},"jute_wheat":{"label":"Jute, wheat","group":"Textile & natural fibre","generator":"weave","reflectance":0.28,"options":{"color":"#c4a572","color2":"#9e8054","threadWidth":0.12}},"seagrass":{"label":"Seagrass, olive straw","group":"Textile & natural fibre","generator":"weave","reflectance":0.26,"options":{"color":"#b1ae82","color2":"#8d916b","threadWidth":0.1}},"wool_cream":{"label":"Wool, cream","group":"Textile & natural fibre","generator":"weave","reflectance":0.4,"options":{"color":"#ded5c3","color2":"#c1b59e","threadWidth":0.065}},"wool_greige":{"label":"Wool, greige","group":"Textile & natural fibre","generator":"weave","reflectance":0.29,"options":{"color":"#b6ab9d","color2":"#978b7e","threadWidth":0.065}},"carpet_navy":{"label":"Woven carpet, navy","group":"Textile & natural fibre","generator":"weave","reflectance":0.12,"options":{"color":"#43566b","color2":"#2d4055","threadWidth":0.07}},"carpet_moss":{"label":"Woven carpet, moss","group":"Textile & natural fibre","generator":"weave","reflectance":0.2,"options":{"color":"#78806b","color2":"#5a6350","threadWidth":0.07}},"carpet_rust":{"label":"Woven carpet, rust","group":"Textile & natural fibre","generator":"weave","reflectance":0.22,"options":{"color":"#a86e52","color2":"#81503b","threadWidth":0.07}},"carpet_charcoal":{"label":"Woven carpet, charcoal","group":"Textile & natural fibre","generator":"weave","reflectance":0.1,"options":{"color":"#53575a","color2":"#3c4043","threadWidth":0.07}},"tatami_woven":{"label":"Woven rush, tatami tone","group":"Textile & natural fibre","generator":"weave","reflectance":0.3,"options":{"color":"#bfc095","color2":"#9ba273","threadWidth":0.08}},"microcement_chalk":{"label":"Microcement, chalk","group":"Concrete & oxide","generator":"speckle","reflectance":0.48,"options":{"color":"#dfdcd3","density":180}},"microcement_greige":{"label":"Microcement, greige","group":"Concrete & oxide","generator":"speckle","reflectance":0.34,"options":{"color":"#b6ad9f","density":180}},"microcement_clay":{"label":"Microcement, clay","group":"Concrete & oxide","generator":"speckle","reflectance":0.29,"options":{"color":"#bb9681","density":180}},"microcement_graphite":{"label":"Microcement, graphite","group":"Concrete & oxide","generator":"speckle","reflectance":0.18,"options":{"color":"#686c6c","density":180}},"concrete_warm":{"label":"Concrete, warm grey","group":"Concrete & oxide","generator":"speckle","reflectance":0.34,"options":{"color":"#b7b2a7","density":180}},"concrete_dark":{"label":"Concrete, dark grey","group":"Concrete & oxide","generator":"speckle","reflectance":0.23,"options":{"color":"#7e8484","density":180}},"oxide_yellow":{"label":"Oxide cement, ochre","group":"Concrete & oxide","generator":"speckle","reflectance":0.3,"options":{"color":"#bf974e","density":180}},"oxide_black":{"label":"Oxide cement, black","group":"Concrete & oxide","generator":"speckle","reflectance":0.08,"options":{"color":"#434645","density":180}},"linoleum_sage":{"label":"Linoleum, sage","group":"Resilient & utility","generator":"speckle","reflectance":0.34,"options":{"color":"#a6b29c","density":160}},"linoleum_ochre":{"label":"Linoleum, ochre","group":"Resilient & utility","generator":"speckle","reflectance":0.33,"options":{"color":"#c8a15b","density":160}},"linoleum_blue":{"label":"Linoleum, denim","group":"Resilient & utility","generator":"speckle","reflectance":0.27,"options":{"color":"#7793a3","density":160}},"linoleum_greige":{"label":"Linoleum, greige","group":"Resilient & utility","generator":"speckle","reflectance":0.36,"options":{"color":"#bdb3a2","density":160}},"rubber_grey":{"label":"Rubber studs, grey","group":"Resilient & utility","generator":"stud","reflectance":0.24,"options":{"color":"#82898c","spacing":0.16}},"rubber_terracotta":{"label":"Rubber studs, terracotta","group":"Resilient & utility","generator":"stud","reflectance":0.21,"options":{"color":"#a46c54","spacing":0.16}},"rubber_blue":{"label":"Rubber studs, blue","group":"Resilient & utility","generator":"stud","reflectance":0.19,"options":{"color":"#4e728c","spacing":0.16}},"epoxy_flake":{"label":"Epoxy, grey flake","group":"Resilient & utility","generator":"terrazzo","reflectance":0.38,"options":{"color":"#b5babe","density":2200,"chipScale":0.5,"chips":["#697277","#e1e4e1","#909898"],"chipSides":5}},"lvt_warm_oak":{"label":"LVT, warm oak","group":"Resilient & utility","generator":"plank","reflectance":0.28,"options":{"color":"#c1a175","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"lvt_bleached":{"label":"LVT, bleached oak","group":"Resilient & utility","generator":"plank","reflectance":0.36,"options":{"color":"#d4c6ae","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"spc_walnut":{"label":"SPC, walnut look","group":"Resilient & utility","generator":"plank","reflectance":0.18,"options":{"color":"#8a6b52","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"laminate_grey":{"label":"Laminate, driftwood","group":"Resilient & utility","generator":"plank","reflectance":0.28,"options":{"color":"#a7a49b","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"deck_teak":{"label":"Decking, teak","group":"Outdoor","generator":"deck","reflectance":0.22,"options":{"color":"#aa7e4d","boardWidth":0.45}},"deck_ipe":{"label":"Decking, ipe","group":"Outdoor","generator":"deck","reflectance":0.14,"options":{"color":"#76573c","boardWidth":0.45}},"deck_composite_grey":{"label":"Composite decking, grey","group":"Outdoor","generator":"deck","reflectance":0.26,"options":{"color":"#949593","boardWidth":0.45}},"deck_weathered":{"label":"Decking, weathered silver","group":"Outdoor","generator":"deck","reflectance":0.3,"options":{"color":"#aaa69b","boardWidth":0.45}},"paver_clay_red":{"label":"Clay pavers, red","group":"Outdoor","generator":"brick","reflectance":0.21,"options":{"color":"#a66a50","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_clay_buff":{"label":"Clay pavers, buff","group":"Outdoor","generator":"brick","reflectance":0.34,"options":{"color":"#c6ab7c","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_charcoal":{"label":"Pavers, charcoal","group":"Outdoor","generator":"brick","reflectance":0.16,"options":{"color":"#61696a","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_sand":{"label":"Pavers, sandstone tone","group":"Outdoor","generator":"brick","reflectance":0.36,"options":{"color":"#c8b696","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"herringbone_oak":{"label":"oak, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.28,"options":{"color":"#bb9567","plankLength":1.5,"plankWidth":0.3,"angle":45}},"herringbone_walnut":{"label":"walnut, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.15,"options":{"color":"#78583e","plankLength":1.5,"plankWidth":0.3,"angle":45}},"herringbone_ash":{"label":"ash, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.36,"options":{"color":"#d6c5a3","plankLength":1.5,"plankWidth":0.3,"angle":45}}}},"controls":{"schemaVersion":2,"designs":{"sheet":{"label":"Bottom sheet","surface":"sheet","anchor":"bottom","size":{"width":"min(560px, 94vw)","maxHeight":"70vh"},"columns":3,"density":"comfortable","animation":"slide-up","backdrop":true,"grabBar":true},"rail":{"label":"Side rail","surface":"drawer","anchor":"right","size":{"width":"340px","maxHeight":"100%"},"columns":2,"density":"comfortable","animation":"slide-in","backdrop":false,"grabBar":false},"dock":{"label":"Docked panel","surface":"inline","anchor":"side","size":{"width":"320px"},"columns":2,"density":"comfortable","animation":"none","backdrop":false,"grabBar":false,"persistent":true},"popover":{"label":"Popover at the room","surface":"popover","anchor":"room","size":{"width":"300px","maxHeight":"50vh"},"columns":2,"density":"compact","animation":"fade","backdrop":true,"grabBar":false},"bar":{"label":"Compact bar","surface":"bar","anchor":"bottom","size":{"width":"100%","height":"62px"},"columns":0,"density":"compact","animation":"slide-up","backdrop":false,"grabBar":false,"inlineSections":true},"grid":{"label":"Tile grid","surface":"modal","anchor":"center","size":{"width":"min(880px, 94vw)","maxHeight":"82vh"},"columns":4,"density":"comfortable","animation":"fade","backdrop":true,"grabBar":false,"tiles":true,"flattenSections":true},"fullscreen":{"label":"Full screen","surface":"modal","anchor":"center","size":{"width":"100vw","maxHeight":"100vh"},"columns":5,"density":"comfortable","animation":"fade","backdrop":false,"grabBar":false}},"shortcutSchema":{"id":"unique within its layer; used to override or hide an inherited shortcut from a nearer one","label":"what the button says","entity":"the entity it acts on. Alone, its domain decides what a tap does — see domainActions below","service":"domain.service to call instead of the domain default, e.g. script.turn_on","data":"extra service data, e.g. {\"speed\": 3} for a script that takes variables","state":"the entity that decides whether the button looks lit; defaults to `entity`","slot":"header | section   (default: section)","section":"which section it lands in when slot is section (default: shortcuts)","confirm":"true to ask before running it","enabled":"false to hide one inherited from a further layer","order":"sort position within its row"},"domainActions":{"default":{"control":"toggle","tap":"toggle","onRule":"on"},"byDomain":{"light":{"control":"toggle","tap":"toggle"},"switch":{"control":"toggle","tap":"toggle"},"fan":{"control":"toggle","tap":"toggle"},"siren":{"control":"toggle","tap":"toggle"},"humidifier":{"control":"toggle","tap":"toggle"},"valve":{"control":"toggle","tap":"toggle"},"climate":{"control":"toggle","tap":"toggle","onRule":"notOff"},"media_player":{"control":"toggle","tap":{"service":"media_player.media_play_pause"},"offStates":["off","idle","standby"]},"cover":{"control":"toggle","tap":"toggle","offStates":["closed","closing"]},"lock":{"control":"toggle","tap":{"service":"lock.unlock"},"alt":{"service":"lock.lock"},"altLabel":"Lock","offStates":["locked","locking"]},"vacuum":{"control":"toggle","tap":"toggle","offStates":["off","idle","docked"]},"camera":{"control":"button","onRule":"notOff","verb":"View"},"scene":{"control":"button","tap":{"service":"scene.turn_on"},"onRule":"momentary","verb":"Activate"},"script":{"control":"button","tap":{"service":"script.turn_on"},"alt":{"service":"script.turn_off"},"verb":"Run"},"automation":{"control":"toggle","tap":"toggle","alt":{"service":"automation.trigger"},"altLabel":"Run now"},"input_boolean":{"control":"toggle","tap":"toggle"},"input_button":{"control":"button","tap":{"service":"input_button.press"},"onRule":"momentary","verb":"Press"},"button":{"control":"button","tap":{"service":"button.press"},"onRule":"momentary","verb":"Press"},"input_number":{"control":"number","onRule":"numeric","set":{"service":"input_number.set_value","field":"value"},"range":{"min":"min","max":"max","step":"step"}},"number":{"control":"number","onRule":"numeric","set":{"service":"number.set_value","field":"value"},"range":{"min":"min","max":"max","step":"step"}},"input_select":{"control":"select","onRule":"never","set":{"service":"input_select.select_option","field":"option"},"optionsFrom":"options"},"select":{"control":"select","onRule":"never","set":{"service":"select.select_option","field":"option"},"optionsFrom":"options"},"input_text":{"control":"text","onRule":"never","set":{"service":"input_text.set_value","field":"value"}},"text":{"control":"text","onRule":"never","set":{"service":"text.set_value","field":"value"}},"counter":{"control":"button","tap":{"service":"counter.increment"},"alt":{"service":"counter.reset"},"altLabel":"Reset","onRule":"numeric","verb":"Count"},"timer":{"control":"button","tap":{"service":"timer.start"},"alt":{"service":"timer.cancel"},"altLabel":"Cancel","offStates":["idle"],"verb":"Start"},"input_datetime":{"control":"readout","onRule":"never"},"schedule":{"control":"readout"},"sensor":{"control":"readout","onRule":"numeric"},"binary_sensor":{"control":"readout"},"person":{"control":"readout","onRule":"never"},"device_tracker":{"control":"readout","onRule":"never"}}},"default":{"enabled":true,"design":"sheet","openOn":{"chipTap":true,"floorTap":true,"chipHold":"allOn","markerHold":"moreInfo","markerTap":"auto"},"dismiss":{"close":true,"backdrop":true,"escape":true,"grabBar":true,"retap":true},"header":{"show":true,"showCount":true,"countFormat":"{on} of {total} on","buttons":[{"id":"all_on","label":"All on","action":"allOn","enabled":true},{"id":"all_off","label":"All off","action":"allOff","enabled":true},{"id":"details","label":"Details","action":"moreInfo","target":"master","enabled":true},{"id":"close","label":"Close","action":"close","enabled":true}]},"sections":[{"id":"brightness","type":"brightness","label":"Brightness","enabled":true,"filter":{"domains":["light"]}},{"id":"groups","type":"groups","label":"Groups","enabled":true,"groupBy":"type"},{"id":"lights","type":"entities","label":"Lights","enabled":true,"source":"lights","swatch":true,"shortLabels":true,"filter":{"sort":"name"}},{"id":"devices","type":"entities","label":"Devices","enabled":true,"source":"devices","swatch":false,"shortLabels":true,"filter":{"onlyControllable":true,"sort":"name"}},{"id":"sensors","type":"entities","label":"Sensors","enabled":false,"source":"devices","readOnly":true,"filter":{"kinds":["device"],"domains":["sensor","binary_sensor"],"sort":"name"}},{"id":"scenes","type":"entities","label":"Scenes","enabled":true,"sources":[{"source":"shortcuts","filter":{"domains":["scene","script"]}},{"source":"catalogue","filter":{"domains":["scene","script"],"match":"@room","matchMode":"word"}}],"filter":{"sort":"name"}},{"id":"automations","type":"entities","label":"Automations","enabled":false,"sources":[{"source":"shortcuts","filter":{"domains":["automation"]}},{"source":"catalogue","filter":{"domains":["automation"],"match":"@room","matchMode":"word"}}],"filter":{"sort":"name"}},{"id":"shortcuts","type":"entities","label":"Shortcuts","enabled":true,"sources":[{"source":"shortcuts","filter":{"excludeDomains":["scene","script","automation"]}},{"source":"all","filter":{"kinds":["logic"]}}],"filter":{"sort":"none"}},{"id":"climate","type":"entities","label":"Climate","enabled":false,"source":"all","filter":{"domains":["climate","fan","humidifier"],"sort":"name"}},{"id":"covers","type":"entities","label":"Covers","enabled":false,"source":"all","filter":{"domains":["cover"],"sort":"name"}},{"id":"everything","type":"entities","label":"Everything here","enabled":false,"source":"all","filter":{"hideUnavailable":true,"sort":"type"}},{"id":"extras","type":"entities","label":"More","enabled":false,"source":"explicit","entities":[]}]},"presets":{"full":{},"lights_only":{"sections":[{"id":"brightness","enabled":true},{"id":"groups","enabled":true},{"id":"lights","enabled":true},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"compact":{"design":"bar","header":{"showCount":false,"buttons":[{"id":"all_on","enabled":true},{"id":"all_off","enabled":true},{"id":"details","enabled":false},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"everything_grid":{"design":"grid","sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":false},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":true},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":true},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":true},{"id":"extras","enabled":false}]},"logic":{"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":true},{"id":"automations","enabled":true},{"id":"shortcuts","enabled":true},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"docked":{"design":"dock"},"popover_quick":{"design":"popover","header":{"showCount":true,"buttons":[{"id":"all_on","enabled":true},{"id":"all_off","enabled":true},{"id":"details","enabled":false},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":true},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"readonly":{"header":{"buttons":[{"id":"all_on","enabled":false},{"id":"all_off","enabled":false},{"id":"details","enabled":true},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":false},{"id":"lights","enabled":true},{"id":"devices","enabled":true},{"id":"sensors","enabled":true},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"disabled":{"enabled":false}}}};
-  const FPS_CARD_CSS = "\n:host { display: block; }\n.fps-card {\n  position: relative;\n  width: 100%; margin: 0 auto; box-sizing: border-box;\n  background: var(--ha-card-background, var(--card-background-color, #fff));\n  border-radius: var(--ha-card-border-radius, 12px);\n  box-shadow: var(--ha-card-box-shadow, none);\n  border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, transparent);\n  overflow: hidden;\n}\n.fps-head {\n  display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;\n  padding: 12px 16px 8px;\n  color: var(--primary-text-color, #222);\n}\n.fps-title {\n  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-size: 17px; font-weight: 600;\n}\n.fps-sub {\n  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-size: 12.5px; color: var(--secondary-text-color, #666);\n}\n.fps-zoomctl { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: 0 0 auto; }\n.fps-zoomctl button {\n  display: flex; align-items: center; justify-content: center;\n  width: 30px; height: 30px; padding: 0; border-radius: 9px;\n  border: 1px solid var(--fps-line, var(--divider-color, #d6dae2));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f3f5f8));\n  color: var(--fps-ink, var(--primary-text-color, #222));\n  font: inherit; font-size: 16px; line-height: 1; cursor: pointer;\n}\n.fps-zoomctl button[disabled] { opacity: .38; cursor: default; }\n.fps-zoom-level {\n  min-width: 34px; text-align: center; color: var(--fps-ink-soft, var(--secondary-text-color, #666));\n  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;\n}\n/* Nothing to put back while the plan is already fitted. */\n.fps-zoomctl.fps-fit .fps-zoom-fit { display: none; }\n/* Zoom is a transform written against a 0 0 origin (card-runtime.js, pan/zoom).\n   will-change only while the view moves: kept on, the plan would stay the soft\n   bitmap it was first painted as however far in it is zoomed. */\n.fps-plan { line-height: 0; overflow: hidden; touch-action: pan-y; }\n/* The plan is a stack of slices (card-runtime.js, paintPlan) inside one\n   frame with the plan's own proportions (fitFrame): the SVG below the light,\n   the light canvases, and the SVG above, all filling that frame exactly. The\n   stack is what pans and zooms. Only the top slice takes the pointer. */\n.fps-stack { position: relative; width: 100%; height: auto; display: block; transform-origin: 0 0; }\n.fps-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }\n.fps-frame > .fps-slice { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }\n.fps-frame > .fps-slice:last-child { pointer-events: auto; }\n.fps-frame > .fps-light { position: absolute; pointer-events: none; }\n.fps-stack.fps-zooming { will-change: transform; }\n/* Off screen or in a hidden tab: every animation in the plan holds still\n   (card-runtime.js, watchVisibility). Important, because each animated class\n   sets the animation shorthand, which would put play-state back to running. */\n.fps-stack.fps-still, .fps-stack.fps-still * { animation-play-state: paused !important; }\n.fps-stack.fps-smooth { transition: transform 220ms ease; }\n@media (prefers-reduced-motion: reduce) { .fps-stack.fps-smooth { transition: none; } }\n.fps-plan.fps-pannable { cursor: grab; }\n.fps-plan.fps-pannable:active { cursor: grabbing; }\n\n/* Tap targets. Transparent, generous, and above everything — the visible disc\n * is about half the radius of the circle you can actually hit. */\n.fps-hits { pointer-events: all; }\n.fps-hit { cursor: pointer; }\n.fps-hit-room { fill: transparent; }\n.fps-hit:active { opacity: 1; }\n\n/* ---- control surface ---- */\n.fps-surface[hidden] { display: none; }\n/* The veil is the theme's scrim token at 30%, not a fixed black: a dark theme\n   wants a deeper veil than a light one. */\n.fps-backdrop { position: absolute; inset: 0; background: rgba(14,20,36,.30); background: color-mix(in srgb, var(--fps-scrim, #0e1424) 30%, transparent); }\n.fps-panel {\n  position: absolute; z-index: 2;\n  /* border-box, because the width is often 100% and the padding would\n     otherwise push the panel wider than the card that contains it — which on a\n     phone means the right-hand column of tiles is cut off the screen. */\n  box-sizing: border-box;\n  width: var(--fps-w); max-width: 100%; max-height: var(--fps-maxh); overflow: auto;\n  background: var(--fps-surface, var(--card-background-color, #fff));\n  color: var(--fps-ink, var(--primary-text-color, #222));\n  border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.28);\n  padding: 10px 14px 16px;\n}\n/* Centred by margins, not by a translate: the slide-up animation is itself a\n   transform, and it replaced the centring — a phone saw the sheet half off the\n   right-hand edge for as long as the animation held. */\n.fps-anchor-bottom .fps-panel { left: 0; right: 0; bottom: 0; margin: 0 auto; border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(16,22,38,.26); }\n\n/* The bottom sheet is the old AK card's: fixed to the bottom of the SCREEN,\n   over a veil across the whole page, never inside the plan card — there it\n   covered the very room it was about, and a sheet taller than the card lost\n   its own header above the card's top edge. One sheet, centred, however wide\n   the screen; its header stays put while its tiles scroll. */\n.fps-surface-sheet .fps-backdrop { position: fixed; z-index: 9998; }\n.fps-surface-sheet .fps-panel {\n  position: fixed; z-index: 9999;\n  width: min(var(--fps-w), calc(100vw - 16px)); max-width: none;\n  max-height: min(var(--fps-maxh), 560px);\n  padding: 0 14px calc(14px + env(safe-area-inset-bottom, 0px));\n  border-radius: 22px 22px 0 0; overscroll-behavior: contain;\n}\n.fps-surface-sheet .fps-grab { margin: 0 auto; padding: 8px 0 6px; background-clip: content-box; height: 4px; box-sizing: content-box; }\n.fps-surface-sheet .fps-panel-head {\n  position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 4px 14px 8px;\n  background: var(--fps-surface, var(--card-background-color, #fff));\n  border-bottom: 1px solid var(--fps-line, var(--divider-color, #e6e9ef));\n}\n@keyframes fpsSheetUp { from { transform: translateY(100%); } to { transform: none; } }\n.fps-surface-sheet .fps-anim-slide-up { animation: fpsSheetUp .24s cubic-bezier(.32,.72,.28,1); }\n.fps-opening .fps-backdrop { animation: fpsSurfaceFade .2s ease-out; }\n.fps-anchor-right .fps-panel  { right: 0; top: 0; bottom: 0; max-height: 100%; border-radius: 16px 0 0 16px; }\n.fps-anchor-center .fps-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); }\n.fps-surface-inline { position: static; }\n.fps-surface-inline .fps-panel { position: static; width: 100%; max-height: none; box-shadow: none; border-top: 1px solid var(--fps-line, var(--divider-color, #e0e0e0)); border-radius: 0; }\n.fps-surface-bar .fps-panel { left: 0; right: 0; bottom: 0; width: 100%; transform: none; border-radius: 0; padding: 8px 12px; }\n.fps-surface-bar .fps-section-label { display: none; }\n/* inlineSections: sections run ALONG the panel rather than stacking. It is\n * what makes a one-strip surface able to carry more than a single section —\n * stacked, the second one is already off the bottom of a 62px bar. Each\n * section keeps its own grid; only their arrangement changes. */\n.fps-panel.fps-inline { display: flex; align-items: center; gap: 12px; overflow-x: auto; }\n.fps-panel.fps-inline .fps-section { margin-top: 0; flex: 0 0 auto; }\n.fps-panel.fps-inline .fps-panel-head { margin-bottom: 0; flex: 0 0 auto; }\n.fps-panel.fps-inline .fps-btns { margin-left: 0; flex-wrap: nowrap; }\n\n/* density: how tight the surface sits. A popover anchored to one room has\n * room for a handful of controls and should not spend a third of it on\n * padding; a full-screen sheet can breathe. */\n.fps-density-compact .fps-section { margin-top: 8px; }\n.fps-density-compact .fps-panel-head { margin-bottom: 6px; }\n.fps-density-compact .fps-tile { padding: 5px 7px; font-size: 12px; }\n.fps-density-compact .fps-btn { padding: 3px 8px; font-size: 12px; }\n\n/* animation: how the surface arrives, named by the design. A sheet rises, a\n * rail slides in from its edge, a modal fades, a docked panel does neither\n * because it never went anywhere. Every one of them is dropped wholesale for a\n * viewer who has asked for reduced motion — the same rule the plan's own\n * animations follow. */\n@keyframes fpsSurfaceUp { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }\n@keyframes fpsSurfaceIn { from { transform: translateX(12px); opacity: 0; } to { transform: none; opacity: 1; } }\n@keyframes fpsSurfaceFade { from { opacity: 0; } to { opacity: 1; } }\n.fps-anim-slide-up { animation: fpsSurfaceUp .18s ease-out; }\n.fps-anim-slide-in { animation: fpsSurfaceIn .18s ease-out; }\n.fps-anim-fade { animation: fpsSurfaceFade .16s ease-out; }\n/* The centred designs are already translated to sit in the middle, so an\n * animation that also transforms them would fight the positioning. */\n.fps-anchor-center .fps-anim-slide-up, .fps-anchor-center .fps-anim-slide-in { animation: fpsSurfaceFade .16s ease-out; }\n@media (prefers-reduced-motion: reduce) {\n  .fps-anim-slide-up, .fps-anim-slide-in, .fps-anim-fade { animation: none; }\n}\n\n.fps-grab { width: 38px; height: 4px; border-radius: 2px; margin: 2px auto 10px; background: var(--fps-line, var(--divider-color, #ccc)); cursor: pointer; }\n.fps-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }\n.fps-room { font-size: 16px; font-weight: 600; }\n.fps-count { font-size: 12.5px; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); }\n.fps-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }\n/* The room sheet's controls, in the look the hand-built card this replaces\n * had settled on: soft pills and tiles, a warm tint for a light that is on\n * (and for All on, the button that makes them so), and a filled accent tile\n * for a running DEVICE — a fan or an AC is a different kind of \"on\" from a\n * lamp, and the two read apart at a glance.\n *\n * Every colour is the APP THEME's, set on the card as --fps-* properties by\n * the runtime (surface, ink, lines, accent, lamp), with Home Assistant's own\n * variables behind them — so a sheet opened over a Frosted plan is Frosted,\n * one over Blueprint is Blueprint, and a house's own CSS still wins. The\n * plain amber declarations stay first for a browser without color-mix(). */\n.fps-btn {\n  font: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; cursor: pointer;\n  border-radius: 999px; border: 1px solid var(--fps-line, var(--divider-color, #d6dae2));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f3f5f8)); color: var(--fps-ink, var(--primary-text-color, #222));\n  -webkit-tap-highlight-color: transparent;\n}\n.fps-btn:hover { border-color: var(--fps-accent, var(--primary-color, #3d7bd6)); }\n.fps-btn[data-action=\"allOn\"], .fps-btn.on {\n  background: #f6b73c22; border-color: #f6b73c88;\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 16%, transparent);\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 58%, transparent);\n}\n\n.fps-section { margin-top: 10px; }\n.fps-section-label { font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--fps-ink-soft, var(--secondary-text-color, #777)); margin-bottom: 4px; }\n.fps-slider-row { display: flex; align-items: center; gap: 8px; }\n.fps-slider { width: 100%; flex: 1 1 120px; min-width: 0; accent-color: var(--fps-accent, var(--primary-color, #3d7bd6)); }\n.fps-pct { font-size: 11.5px; font-weight: 600; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }\n.fps-grid { display: grid; grid-template-columns: repeat(var(--fps-cols, 3), minmax(0, 1fr)); gap: 5px; }\n.fps-tile {\n  display: flex; align-items: center; gap: 6px; min-width: 0;\n  font: inherit; font-size: 12px; text-align: left; cursor: pointer;\n  padding: 7px 9px; border-radius: 10px;\n  border: 1px solid var(--fps-line, var(--divider-color, #e2e5eb));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f6f7f9)); color: var(--fps-ink, var(--primary-text-color, #222));\n}\n.fps-tile.on {\n  border-color: #f6b73c88; background: #f6b73c22; font-weight: 600;\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 58%, transparent);\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 16%, transparent);\n}\n.fps-tile.on.fps-tile-device {\n  background: var(--fps-live, var(--primary-color, #5b67d8)); border-color: var(--fps-live, var(--primary-color, #5b67d8));\n  color: var(--fps-accent-ink, var(--text-primary-color, #fff));\n}\n/* A reading on a filled tile takes the tile's own ink. In the soft grey every\n   other tile uses, a presence sensor's \"on\" was grey on blue and unreadable. */\n.fps-tile.on.fps-tile-device .fps-tile-value { color: inherit; opacity: .82; }\n.fps-tile.dead { opacity: .45; border-style: dashed; }\n.fps-tile-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.fps-tile-value { margin-left: auto; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); font-variant-numeric: tabular-nums; }\n/* The ring is the THEME's soft ink, not Home Assistant's divider: a glass HA\n   theme sets that divider to a faint near-white (Frosted Glass Light is\n   rgba(224,224,224,.3)), which drew every off lamp as an invisible circle and\n   every cool-white lamp as a white dot on a white sheet (user, 2026-09-15). */\n.fps-swatch {\n  width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; box-sizing: border-box;\n  border: 1.5px solid #6c769080;\n  border-color: color-mix(in srgb, var(--fps-ink-soft, var(--secondary-text-color, #6c7690)) 60%, transparent);\n  border-color: var(--fps-swatch-ring, color-mix(in srgb, var(--fps-ink-soft, var(--secondary-text-color, #6c7690)) 60%, transparent));\n}\n.fps-tiles .fps-tile { flex-direction: column; align-items: flex-start; min-height: 62px; }\n\n/* A tile that is one of the user's own shortcuts rather than an entity the room\n * happens to contain. Marked, not restyled: it behaves the same, and a row of\n * two visual languages reads as two rows. */\n.fps-tile.fps-shortcut { border-style: solid; }\n\n/* A scene and a script FIRE — they have no on-state to hold —\n * so they never take the lit background a switch does, and are marked as\n * momentary by their shape instead: fully rounded, like the header buttons. */\n.fps-tile-button { border-radius: 999px; justify-content: center; text-align: center; }\n.fps-tile-button .fps-tile-label { flex: 0 1 auto; }\n.fps-tile-readout { cursor: default; }\n\n/* A settable helper is a label with a control under it, so it needs the column\n * a switch does not — and it must not be a <button>, or every drag of the\n * slider would also count as a press. */\n.fps-tile-number, .fps-tile-select, .fps-tile-text {\n  flex-direction: column; align-items: stretch; gap: 4px; cursor: default;\n}\n.fps-tile-number .fps-tile-label, .fps-tile-select .fps-tile-label, .fps-tile-text .fps-tile-label { cursor: pointer; }\n.fps-tile-number .fps-tile-value { margin-left: 0; text-align: right; font-size: 11.5px; }\n.fps-select, .fps-input {\n  font: inherit; font-size: 12.5px; width: 100%; box-sizing: border-box;\n  padding: 4px 6px; border-radius: 7px; color: inherit;\n  border: 1px solid var(--fps-line, var(--divider-color, #ddd));\n  background: var(--fps-surface, var(--card-background-color, transparent));\n}\n\n/* What a marker is, without tapping it. Above the plan, never under the\n   pointer, and it does not take pointer events — a tooltip that swallows the\n   click it is describing is worse than none. */\n.fps-tip {\n  position: absolute; z-index: 3; pointer-events: none;\n  padding: 4px 8px; border-radius: 7px; max-width: 240px;\n  font-size: 12px; line-height: 1.35; white-space: nowrap;\n  overflow: hidden; text-overflow: ellipsis;\n  background: var(--fps-ink, var(--primary-text-color, #222));\n  color: var(--fps-surface, var(--card-background-color, #fff));\n  box-shadow: 0 4px 14px rgba(0,0,0,.22);\n}\n.fps-tip[hidden] { display: none; }\n\n/* ------------------------------------------------------- overview cards */\n\n/* The house card is the status bar the hand-built \"pulse\" hero was, and keeps\n * its proportions: a glass shell holding the name row, the counts line and the\n * reading pills, with the household as pills of their own beside it. Three\n * layouts by width — see the media queries at the end. The white-glass values\n * are fallbacks behind custom properties, so a dark theme can set its own. */\n.fps-house {\n  display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 12px; align-items: stretch;\n  color: var(--primary-text-color, #222);\n}\n.fps-house.no-people { grid-template-columns: minmax(0, 1fr); }\n.fps-house-shell { min-width: 0; padding: 9px 14px 12px; border-radius: 26px; overflow: visible; }\n.fps-house-head {\n  appearance: none; display: flex; align-items: center; gap: 8px; width: 100%;\n  margin: 0 0 3px; padding: 5px 6px; border: 0; border-radius: 13px;\n  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;\n  -webkit-tap-highlight-color: transparent; transition: background 140ms ease;\n}\n.fps-house-head:hover { background: var(--fps-glass-hover, rgba(255,255,255,.42)); }\n.fps-house-head:active { background: var(--fps-glass-press, rgba(255,255,255,.62)); }\n.fps-house-title { font-size: 15px; font-weight: 800; letter-spacing: .1px; white-space: nowrap; }\n.fps-house-date { font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); white-space: nowrap; }\n.fps-house-wx { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); text-transform: capitalize; }\n.fps-house-wx .fps-glyph { font-size: 17px; line-height: 1; }\n.fps-wx-temp { font-variant-numeric: tabular-nums; color: var(--primary-text-color, #222); }\n.fps-glyph { font-size: 12px; line-height: 1; flex: 0 0 auto; }\n\n/* Counts are text, not pills: an aggregate is a figure to read, and the pills\n * below are the things that open one entity. */\n.fps-counts {\n  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 0 4px;\n  font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666);\n}\n.fps-cnt {\n  appearance: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;\n  font: inherit; color: inherit; background: none; border: 0; padding: 1px 0; margin: 0; cursor: pointer;\n}\n.fps-cnt.on { color: var(--primary-text-color, #222); }\n.fps-sep { opacity: .55; }\n\n.fps-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 2px; margin-top: 6px; }\n.fps-chip {\n  appearance: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer;\n  font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .2px; padding: 3px 9px; margin: 0;\n  border-radius: 999px; background: var(--fps-pill-bg, rgba(255,255,255,.5));\n  border: .5px solid var(--fps-pill-border, rgba(255,255,255,.72));\n  color: var(--primary-text-color, rgba(19,21,54,.82));\n  -webkit-tap-highlight-color: transparent; transition: background 140ms ease, transform 120ms ease;\n}\n.fps-chip:hover { background: var(--fps-pill-hover, rgba(255,255,255,.78)); }\n.fps-chip:active { transform: scale(.96); }\n.fps-chip.on, .fps-chip.tone-warm {\n  background: #f6b73c2e; border-color: #f6b73c8c;\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 18%, transparent);\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 55%, transparent);\n}\n.fps-chip.tone-warm { color: #7a4e0a; color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 45%, var(--fps-ink, #222)); }\n.fps-chip-n { font-variant-numeric: tabular-nums; }\n.fps-chip .fps-chip-l { font-weight: 600; opacity: .72; }\n.fps-stat.neg .fps-chip-n { color: var(--label-badge-green, #2e8b4d); }\n.fps-ic { flex: 0 0 auto; }\n\n.fps-people { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; }\n.fps-person {\n  appearance: none; position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr);\n  align-items: center; gap: 9px; min-width: 0; min-height: 64px; padding: 7px 9px; overflow: hidden;\n  color: var(--primary-text-color, #222); font: inherit; text-align: left; cursor: pointer;\n  border: 1px solid var(--fps-pill-border, rgba(255,255,255,.70)); border-radius: 22px;\n  background: radial-gradient(circle at 18% 10%, rgba(255,255,255,.76), transparent 54%),\n    linear-gradient(145deg, rgba(255,255,255,.46), rgba(226,235,255,.23));\n  box-shadow: inset 0 1px 0 rgba(255,255,255,.78), 0 8px 22px rgba(62,73,112,.14);\n  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);\n  transition: transform 140ms ease, box-shadow 140ms ease;\n}\n.fps-person:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.86), 0 11px 27px rgba(62,73,112,.18); }\n.fps-person:active { transform: scale(.975); }\n.fps-avatar { position: relative; width: 46px; height: 46px; }\n.fps-avatar img, .fps-initial {\n  display: flex; align-items: center; justify-content: center; box-sizing: border-box;\n  width: 100%; height: 100%; object-fit: cover; border-radius: 50%;\n  border: 1px solid rgba(255,255,255,.94); background: rgba(255,255,255,.42);\n  box-shadow: 0 3px 10px rgba(32,41,74,.20);\n}\n.fps-initial { font-size: 16px; font-weight: 700; color: var(--secondary-text-color, #666); }\n/* Green at home, red away: presence is the one thing this row is for, so it is\n * a colour, not a dimmed pill somebody has to compare with its neighbours. */\n.fps-presence {\n  position: absolute; right: -1px; bottom: 0; width: 13px; height: 13px; box-sizing: border-box;\n  border: 2px solid rgba(248,250,255,.98); border-radius: 50%; background: #E53935;\n  box-shadow: 0 1px 4px rgba(25,33,57,.28);\n}\n.fps-person.home .fps-presence { background: #8BC34A; }\n.fps-person-copy { min-width: 0; }\n.fps-person-name { display: block; overflow: hidden; font-size: 12px; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }\n.fps-person-state { display: block; margin-top: 3px; color: var(--secondary-text-color, #666); font-size: 10px; font-weight: 600; line-height: 1; text-transform: capitalize; }\n\n.fps-floorcard { padding: 12px 14px; }\n.fps-floor-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; color: var(--primary-text-color, #222); }\n.fps-floor-title { font-size: 15px; font-weight: 600; }\n.fps-floor-count { margin-left: auto; font-size: 13px; color: var(--secondary-text-color, #666); }\n.fps-big { font-size: 22px; font-weight: 700; color: var(--primary-text-color, #222); font-variant-numeric: tabular-nums; }\n.fps-floor-dead { font-size: 12px; color: var(--error-color, #c05a5a); }\n.fps-floor-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; margin-top: 10px; }\n.fps-floor-row {\n  display: grid; grid-template-columns: 1fr auto; grid-template-areas: \"label n\" \"bar bar\";\n  gap: 2px 8px; align-items: center; cursor: pointer; text-align: left;\n  font: inherit; font-size: 12.5px; padding: 4px 2px; border: 0; background: transparent;\n  color: var(--secondary-text-color, #666);\n}\n.fps-floor-row.on { color: var(--primary-text-color, #222); }\n.fps-floor-label { grid-area: label; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.fps-floor-n { grid-area: n; font-variant-numeric: tabular-nums; font-weight: 600; }\n.fps-floor-bar { grid-area: bar; height: 3px; border-radius: 2px; background: var(--divider-color, #e2e2e2); overflow: hidden; }\n.fps-floor-fill { display: block; height: 100%; background: var(--state-icon-active-color, #f9c22e); transition: width 240ms ease; }\n\n/* The one-sentence floor summary. */\n.fps-floor-summary { padding: 14px 16px; }\n.fps-floor-summary .fps-floor-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; color: var(--primary-text-color, #222); }\n.fps-floor-line { font-size: 14px; line-height: 1.55; color: var(--primary-text-color, #222); }\n.fps-floor-line .fps-sep { margin: 0 .3em; }\n.fps-phrase {\n  appearance: none; display: inline; font: inherit; color: inherit; background: none;\n  border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer;\n}\n.fps-phrase b { font-weight: 700; }\n.fps-phrase:hover { text-decoration: underline; text-decoration-color: var(--divider-color, #ccc); }\n\n/* ------------------------------------------------------------ responsive\n\n   Three widths, because a floor plan is used at three distances: a phone in\n   one hand, a tablet on a counter, and a wall-mounted screen across a room.\n   The plan itself already scales — it is an SVG with a viewBox — so what these\n   change is the CHROME around it, which does not.                          */\n\n@media (max-width: 760px) {\n  .fps-floor-rows { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }\n}\n\n/* Wide: one bar. Name, counts and pills flow along the row and the people sit\n   at its end as three compact pills — beside the plan on a 4K panel the\n   stacked layout was a tall slab of glass holding one line of content. */\n@media (min-width: 1000px) {\n  .fps-house { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }\n  .fps-house-shell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px; }\n  .fps-house-head { width: auto; margin: 0; flex: 0 0 auto; }\n  .fps-counts { padding: 0; }\n  .fps-chips { margin-top: 0; }\n  .fps-people { grid-template-rows: 1fr; grid-template-columns: repeat(3, auto); gap: 7px; }\n  .fps-person { grid-template-columns: 34px minmax(0, 1fr); gap: 7px; min-height: 46px; padding: 5px 10px 5px 6px; border-radius: 16px; }\n  .fps-avatar { width: 34px; height: 34px; }\n  .fps-presence { width: 11px; height: 11px; }\n}\n\n/* Phone: the people become one row of three under the bar, because the height\n   of this card decides how much of the plan is visible without scrolling. */\n@media (max-width: 700px) {\n  .fps-house { grid-template-columns: minmax(0, 1fr); gap: 6px; }\n  .fps-house-shell { border-radius: 22px; padding: 7px 11px 10px; }\n  .fps-house-title { font-size: 14px; }\n  .fps-house-date, .fps-counts { font-size: 11px; }\n  .fps-chip { font-size: 10px; padding: 2.5px 8px; gap: 3px; }\n  .fps-chips { gap: 4px; margin-top: 5px; }\n  .fps-people { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr; gap: 6px; }\n  .fps-person { grid-template-columns: 34px minmax(0, 1fr); gap: 6px; min-height: 48px; padding: 5px 6px; border-radius: 15px; }\n  .fps-avatar { width: 34px; height: 34px; }\n  .fps-presence { width: 11px; height: 11px; }\n  .fps-person-name { font-size: 11px; }\n  .fps-person-state { font-size: 9px; }\n  .fps-floor-line { font-size: 13px; }\n}\n\n@media (max-width: 600px) {\n  /* As many tile columns as fit, the old card's rule: three across a phone\n     rather than two, which is most of what made its sheet short. */\n  .fps-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }\n  .fps-head { padding: 7px 12px 6px; }\n  .fps-title { font-size: 15px; }\n  .fps-sub { display: none; }\n\n  /* Every design is the bottom sheet on a phone — fixed to the screen, over a\n     veil across the page, its header staying put while its tiles scroll. A\n     popover anchored to a room, a rail down one edge and a docked panel all\n     assume space beside the plan that a phone does not have. */\n  .fps-surface-drawer .fps-backdrop, .fps-surface-popover .fps-backdrop,\n  .fps-surface-inline .fps-backdrop, .fps-surface-modal .fps-backdrop {\n    position: fixed; z-index: 9998;\n  }\n  .fps-surface-drawer .fps-panel, .fps-surface-popover .fps-panel,\n  .fps-surface-inline .fps-panel, .fps-surface-modal .fps-panel, .fps-surface-sheet .fps-panel {\n    position: fixed; z-index: 9999; top: auto; left: 0; right: 0; bottom: 0; margin: 0 auto; transform: none;\n    width: calc(100vw - 16px); max-width: none; max-height: min(72dvh, 560px);\n    padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px));\n    border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px rgba(16,22,38,.26); overscroll-behavior: contain;\n  }\n  .fps-surface-drawer .fps-panel-head, .fps-surface-popover .fps-panel-head,\n  .fps-surface-inline .fps-panel-head, .fps-surface-modal .fps-panel-head, .fps-surface-sheet .fps-panel-head {\n    position: sticky; top: 0; z-index: 1; margin: 0 -12px 6px; padding: 2px 12px 7px;\n    background: var(--fps-surface, var(--card-background-color, #fff));\n    border-bottom: 1px solid var(--fps-line, var(--divider-color, #e6e9ef));\n  }\n  .fps-anim-slide-in, .fps-anim-fade { animation: fpsSheetUp .24s cubic-bezier(.32,.72,.28,1); }\n  .fps-room { font-size: 14.5px; }\n  .fps-count { font-size: 12px; }\n  .fps-section { margin-top: 8px; }\n  .fps-floor-summary { padding: 11px 13px; }\n  .fps-floor-summary .fps-floor-title { font-size: 14px; margin-bottom: 5px; }\n  .fps-floor-line { font-size: 12.5px; line-height: 1.5; }\n\n  /* The sheet's own sizes are set above in absolute terms, not through the\n     design's --fps-w, which the runtime writes inline (an inline property beats\n     any stylesheet rule): so a phone takes a 320px docked design to the sheet's\n     full width without overruling anything with !important.\n\n     (No backticks in this file: it is one long template literal, and a backtick\n     in a comment ends the string. That has cost time once already.)\n\n     Buttons and tiles at the old card's size. The previous 44px-style padding\n     made the sheet taller than the plan, and fattened the house card's reading\n     pills too — they share the pill class. */\n  .fps-btns { gap: 5px; }\n  .fps-btn { padding: 5px 10px; }\n  .fps-tile { padding: 6px 8px; font-size: 11.5px; border-radius: 9px; }\n}\n\n@media (max-width: 420px) {\n  .fps-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }\n  .fps-tiles .fps-tile { min-height: 56px; }\n  .fps-panel-head { flex-wrap: wrap; }\n  .fps-btns { margin-left: 0; width: 100%; }\n  .fps-floor-rows { grid-template-columns: 1fr 1fr; }\n  .fps-person { grid-template-columns: 30px minmax(0, 1fr); gap: 5px; padding: 4px 5px; min-height: 44px; }\n  .fps-avatar { width: 30px; height: 30px; }\n  .fps-person-name { font-size: 10px; }\n}\n\n/* A wall tablet in landscape: the plan is square, so there is room either side\n   for the panel to sit BESIDE it rather than over it. */\n@media (min-width: 1100px) {\n  .fps-surface-inline { position: absolute; inset: 0 0 0 auto; }\n  .fps-grid { grid-template-columns: repeat(var(--fps-cols, 3), minmax(0, 1fr)); }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .fps-floor-fill, .fps-chip, .fps-person, .fps-house-head { transition: none; }\n  .fps-chip:active, .fps-person:hover, .fps-person:active { transform: none; }\n}\n";
+  const FPS_DATA = {"generatedAt":"2026-09-21T00:00:00.000Z","version":"0.1.0","project":{"name":"Aria House","schemaVersion":1,"ppf":22,"origin":[34,34],"activeTheme":"frosted","compass":{"up":"N","right":"E","down":"S","left":"W","show":true},"sun":{"enabled":true,"location":{"lat":28,"lon":0},"screenUpBearing":0,"ambient":{"referenceExposure":0.16,"outdoor":1}},"lighting":{"scrim":0.55,"maxWash":0.46,"targetFc":18,"bounce":0.6,"zones":{"enabled":true,"spillFt":4}},"coverage":{"enabled":true},"chips":{"show":true,"counts":true,"hideWhenAtMost":1,"hideRooms":[],"style":"pill"},"shortcuts":[{"id":"goodnight","label":"Goodnight","entity":"scene.demo_goodnight","section":"house"},{"id":"away","label":"Away","entity":"script.demo_away","section":"house"}],"dashboard":{"house":{"title":"Aria House","weather":"weather.demo_home","people":["person.demo_maya","person.demo_leo","person.demo_nora"],"counts":[{"icon":"bulb","label":"lights","domain":"light"},{"icon":"fanBlades","label":"fans","types":["fan","fan_exhaust"]},{"icon":"snowflake","label":"AC","types":["ac"]},{"icon":"screen","label":"media","types":["tv","speaker"]}],"stats":[{"icon":"energy","label":"now","entity":"sensor.demo_power","format":"power","signed":true,"name":"Home power"},{"icon":"solar","label":"solar","entity":"sensor.demo_solar","format":"power","name":"Solar now"},{"icon":"power","label":"battery","entity":"sensor.demo_battery","format":"percent","name":"Battery"},{"icon":"droplet","label":"tank","entity":"sensor.demo_tank","format":"percent","name":"Water tank"},{"icon":"timer","entity":"sensor.demo_washer","valueEntity":"sensor.demo_washer_remaining","format":"duration","prefix":"Washing ·","suffix":"left","tone":"warm","name":"Washer","showWhen":{"entity":"sensor.demo_washer","is":["running"]}}]}},"floors":[{"id":"ground","name":"Ground floor","level_ft":0,"icon":"mdi:home-floor-g","extent":{"w":64,"h":48},"grid":{"size":0.5,"snap":true,"reference":null},"sun":null,"popup":null,"rooms":[{"shape":"rect","points":null,"rect":[8,8,15,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bed_main","name":"Main bedroom","flooring":"wool_cream"},{"shape":"rect","points":null,"rect":[23,8,7,7],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"ens","name":"Ensuite","flooring":"marble_calacatta"},{"shape":"rect","points":null,"rect":[23,15,7,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"wardrobe","name":"Walk-in","flooring":"wool_cream"},{"shape":"rect","points":null,"rect":[30,8,12,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bed2","name":"Bedroom","flooring":"oak_honey"},{"shape":"rect","points":null,"rect":[42,8,7,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"bath","name":"Bath","flooring":"hex_sage"},{"shape":"rect","points":null,"rect":[49,8,7,13],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"study","name":"Study","flooring":"oak_honey"},{"shape":"rect","points":null,"rect":[8,21,8,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"foyer","name":"Entrance","flooring":"marble_carrara"},{"shape":"rect","points":null,"rect":[16,21,40,6],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"hall","name":"Hallway","flooring":"marble_carrara"},{"shape":"rect","points":null,"rect":[8,27,19,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"living","name":"Living room","flooring":"parquet_oak_chevron"},{"shape":"rect","points":null,"rect":[27,27,13,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"dining","name":"Dining","flooring":"parquet_oak_chevron"},{"shape":"rect","points":null,"rect":[40,27,10,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"kitchen","name":"Kitchen","flooring":"porcelain_greige"},{"shape":"rect","points":null,"rect":[50,27,6,11],"outdoor":false,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"utility","name":"Utility","flooring":"linoleum_sage"},{"shape":"rect","points":null,"rect":[0,0,64,8],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"garden_n","name":"Garden","flooring":"grass"},{"shape":"rect","points":null,"rect":[0,8,8,13],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"drive","name":"Driveway","flooring":"paver_sand"},{"shape":"rect","points":null,"rect":[0,21,8,6],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"porch","name":"Porch","flooring":"travertine_honey"},{"shape":"rect","points":null,"rect":[0,27,8,11],"outdoor":true,"noLabel":true,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"side_w","name":null,"flooring":"gravel"},{"shape":"rect","points":null,"rect":[56,8,8,30],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"yard","name":"Service","flooring":"gravel"},{"shape":"rect","points":null,"rect":[8,38,32,10],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"terrace","name":"Terrace","flooring":"deck_teak"},{"shape":"rect","points":null,"rect":[40,38,24,10],"outdoor":true,"noLabel":false,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"lawn","name":"Lawn","flooring":"grass"},{"shape":"rect","points":null,"rect":[0,38,8,10],"outdoor":true,"noLabel":true,"chip_scale":1,"ganged":false,"boost":null,"popup":null,"id":"lawn_w","name":null,"flooring":"grass"}],"openings":[{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_front_door","cover":null,"id":"front","type":"door","room":"foyer","wall":"w","at":22.25,"w":3.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_foyer_hall","type":"opening","room":"foyer","wall":"e","at":22.5,"w":4},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_foyer_liv","type":"arch","room":"foyer","wall":"s","at":10.5,"w":4},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bed_main","type":"door","room":"bed_main","wall":"s","at":19,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bed2","type":"door","room":"bed2","wall":"s","at":32,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_bath","type":"door","room":"bath","wall":"s","at":44,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_study","type":"door","room":"study","wall":"s","at":51.5,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_hall_din","type":"opening","room":"dining","wall":"n","at":30,"w":5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_kitchen","type":"door","room":"kitchen","wall":"n","at":46.5,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_ens","type":"door","room":"ens","wall":"w","at":10,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_wardrobe","type":"opening","room":"wardrobe","wall":"w","at":16.5,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_utility","type":"door","room":"utility","wall":"w","at":28,"w":2.5},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"o_liv_din","type":"opening","room":"living","wall":"e","at":27.5,"w":9},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_living_slider","cover":null,"id":"slide_liv","type":"door_sliding","room":"living","wall":"s","at":12,"w":7},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_dining_slider","cover":null,"id":"slide_din","type":"door_sliding","room":"dining","wall":"s","at":30,"w":6},{"h":4,"sill":0,"swing":"in","sensor":"binary_sensor.demo_back_door","cover":null,"id":"d_back","type":"door","room":"kitchen","wall":"s","at":46,"w":3},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"d_yard","type":"door","room":"utility","wall":"e","at":35,"w":2.5},{"h":5,"sill":2,"swing":"in","sensor":"binary_sensor.demo_bed_main_window","cover":null,"id":"w_bed_main_n","type":"window","room":"bed_main","wall":"n","at":11,"w":7,"covering":{"entity":null,"type":"roller","position":35}},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_bed2_n","type":"window","room":"bed2","wall":"n","at":33,"w":6,"covering":{"entity":null,"type":"roller","position":100}},{"h":3,"sill":4.5,"swing":"in","sensor":null,"cover":null,"id":"w_bath_n","type":"window","room":"bath","wall":"n","at":44.5,"w":2.5},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_study_n","type":"window","room":"study","wall":"n","at":51,"w":4,"covering":{"entity":null,"type":"venetian","position":55}},{"h":2.5,"sill":5,"swing":"in","sensor":null,"cover":null,"id":"w_ens_n","type":"window","room":"ens","wall":"n","at":25.5,"w":2},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_bed_main_w","type":"window","room":"bed_main","wall":"w","at":12,"w":5},{"h":6,"sill":1,"swing":"in","sensor":null,"cover":null,"id":"w_living_w","type":"window","room":"living","wall":"w","at":29,"w":6,"covering":{"entity":null,"type":"drape","position":70}},{"h":5,"sill":2,"swing":"in","sensor":null,"cover":null,"id":"w_study_e","type":"window","room":"study","wall":"e","at":12,"w":4},{"h":3,"sill":4,"swing":"in","sensor":null,"cover":null,"id":"w_utility_e","type":"window","room":"utility","wall":"e","at":30.5,"w":2},{"h":4,"sill":3,"swing":"in","sensor":null,"cover":null,"id":"w_kitchen_s","type":"window","room":"kitchen","wall":"s","at":41,"w":4},{"h":6,"sill":1,"swing":"in","sensor":null,"cover":null,"id":"w_living_s","type":"window","room":"living","wall":"s","at":21,"w":5,"covering":{"entity":"cover.demo_living_drape","type":"drape","position":100}},{"h":4,"sill":0,"swing":"in","sensor":null,"cover":null,"id":"sky_hall","type":"skylight","room":"hall","wall":"n","at":24,"w":4}],"boundaries":[{"id":"wall_n","room":"bed_main","wall":"n","type":"wall_exterior","props":{"thicknessFt":0.85,"topFinish":"granite_black"}},{"id":"wall_w","room":"living","wall":"w","type":"wall_exterior","props":{"thicknessFt":0.85,"topFinish":"granite_black"}},{"id":"terr_e","room":"terrace","wall":"e","type":"glass_railing"},{"id":"terr_s","room":"terrace","wall":"s","type":"parapet_glass"},{"id":"porch_w","room":"porch","wall":"w","type":"open_edge"},{"id":"lawn_s","room":"lawn","wall":"s","type":"railing_cable"}],"items":[{"id":"f1","kind":"fixture","type":"spot","at":[11.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f2","kind":"fixture","type":"spot","at":[17.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f3","kind":"fixture","type":"spot","at":[23.5,30.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f4","kind":"fixture","type":"spot","at":[11.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f5","kind":"fixture","type":"spot","at":[17.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f6","kind":"fixture","type":"spot","at":[23.5,34.5],"room":null,"entity":"light.demo_living","props":{"watt":7,"variant":"recessed"}},{"id":"f7","kind":"fixture","type":"spot","at":[30.5,30.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f8","kind":"fixture","type":"spot","at":[36.5,30.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f9","kind":"fixture","type":"spot","at":[30.5,34.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f10","kind":"fixture","type":"spot","at":[36.5,34.5],"room":null,"entity":"light.demo_dining","props":{"watt":7,"variant":"recessed"}},{"id":"f11","kind":"fixture","type":"spot","at":[42.5,29.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f12","kind":"fixture","type":"spot","at":[47.5,29.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f13","kind":"fixture","type":"spot","at":[42.5,32.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f14","kind":"fixture","type":"spot","at":[47.5,32.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f15","kind":"fixture","type":"spot","at":[42.5,35.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f16","kind":"fixture","type":"spot","at":[47.5,35.5],"room":null,"entity":"light.demo_kitchen","props":{"watt":7,"variant":"recessed"}},{"id":"f17","kind":"fixture","type":"spot","at":[11.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f18","kind":"fixture","type":"spot","at":[15.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f19","kind":"fixture","type":"spot","at":[19.5,11.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f20","kind":"fixture","type":"spot","at":[11.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f21","kind":"fixture","type":"spot","at":[15.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f22","kind":"fixture","type":"spot","at":[19.5,17.5],"room":null,"entity":"light.demo_bed_main","props":{"watt":7,"variant":"recessed"}},{"id":"f23","kind":"fixture","type":"spot","at":[33.5,11.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f24","kind":"fixture","type":"spot","at":[38.5,11.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f25","kind":"fixture","type":"spot","at":[33.5,17.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f26","kind":"fixture","type":"spot","at":[38.5,17.5],"room":null,"entity":"light.demo_bed2","props":{"watt":7,"variant":"recessed"}},{"id":"f27","kind":"fixture","type":"spot","at":[52.5,11],"room":null,"entity":"light.demo_study","props":{"watt":7,"variant":"recessed"}},{"id":"f28","kind":"fixture","type":"spot","at":[52.5,18],"room":null,"entity":"light.demo_study","props":{"watt":7,"variant":"recessed"}},{"id":"f29","kind":"fixture","type":"spot","at":[45.5,11.5],"room":null,"entity":"light.demo_bath","props":{"watt":7,"variant":"recessed"}},{"id":"f30","kind":"fixture","type":"spot","at":[45.5,17.5],"room":null,"entity":"light.demo_bath","props":{"watt":7,"variant":"recessed"}},{"id":"f31","kind":"fixture","type":"spot","at":[26.5,11.5],"room":null,"entity":"light.demo_ens","props":{"watt":7,"variant":"recessed"}},{"id":"f32","kind":"fixture","type":"spot","at":[53,32.5],"room":null,"entity":"light.demo_utility","props":{"watt":7,"variant":"recessed"}},{"id":"f33","kind":"fixture","type":"spot","at":[12,24],"room":null,"entity":"light.demo_foyer","props":{"watt":7,"variant":"recessed"}},{"id":"f34","kind":"fixture","type":"spot","at":[26.5,18],"room":null,"entity":"light.demo_wardrobe","props":{"watt":7,"variant":"recessed"}},{"id":"f35","kind":"fixture","type":"spot","at":[20,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f36","kind":"fixture","type":"spot","at":[31,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f37","kind":"fixture","type":"spot","at":[42,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f38","kind":"fixture","type":"spot","at":[53,24],"room":null,"entity":"light.demo_hall","props":{"watt":7,"variant":"recessed"}},{"id":"f39","kind":"fixture","type":"pendant","at":[33.5,31.5],"room":null,"entity":"light.demo_dining_pendant","props":{"watt":12,"count":3,"variant":"cluster"}},{"id":"f40","kind":"fixture","type":"cove","at":[17.5,28],"room":null,"entity":"light.demo_living_cove","props":{"watt":20,"len":16}},{"id":"f41","kind":"fixture","type":"strip","at":[43.25,27.8],"room":null,"entity":"light.demo_kitchen_under","props":{"watt":9,"len":5}},{"id":"f42","kind":"fixture","type":"mirror_light","at":[25.5,8.6],"room":null,"entity":"light.demo_ens_mirror","props":{"watt":6}},{"id":"f43","kind":"fixture","type":"string","at":[24,43],"room":null,"entity":"light.demo_terrace","props":{"watt":24,"len":26}},{"id":"f44","kind":"fixture","type":"bollard","at":[4,30.5],"room":null,"entity":"light.demo_path","props":{"watt":6}},{"id":"f45","kind":"fixture","type":"bollard","at":[4,35.5],"room":null,"entity":"light.demo_path","props":{"watt":6}},{"id":"f46","kind":"fixture","type":"step_light","at":[4,23],"room":null,"entity":"light.demo_porch","props":{"watt":4}},{"id":"f47","kind":"fixture","type":"flood","at":[58,26],"room":null,"entity":"light.demo_yard","props":{"watt":30}},{"id":"d48","kind":"device","type":"fan","at":[17.5,31.5],"room":null,"entity":"fan.demo_living","props":{"sweep":4,"blades":4,"variant":"paddle3"}},{"id":"d49","kind":"device","type":"fan","at":[15.5,14.5],"room":null,"entity":"fan.demo_bed_main","props":{"sweep":3.5,"blades":4}},{"id":"d50","kind":"device","type":"fan","at":[36,14.5],"room":null,"entity":"fan.demo_bed2","props":{"sweep":3.5,"blades":4,"variant":"blades3"}},{"id":"d51","kind":"device","type":"fan_exhaust","at":[55.6,34],"room":null,"entity":"fan.demo_utility_exhaust","props":{"rot":90}},{"id":"d52","kind":"device","type":"ac","at":[10,27.8],"room":null,"entity":"climate.demo_living","props":{"rot":180}},{"id":"d53","kind":"device","type":"ac","at":[9,9],"room":null,"entity":"climate.demo_bed_main","props":{"rot":180}},{"id":"d54","kind":"device","type":"ac","at":[31,9],"room":null,"entity":"climate.demo_bed2","props":{"rot":180}},{"id":"d55","kind":"device","type":"thermostat","at":[16.6,22],"room":null,"entity":"climate.demo_house"},{"id":"d56","kind":"device","type":"tv","at":[17.5,27.7],"room":null,"entity":"media_player.demo_tv","props":{"rot":180}},{"id":"d57","kind":"device","type":"speaker","at":[9.2,27.8],"room":null,"entity":"media_player.demo_speaker","props":{"rot":135}},{"id":"d58","kind":"device","type":"wall_switch","at":[15.2,21.6],"room":null,"entity":"switch.demo_hall_plate","props":{"gangs":3}},{"id":"d59","kind":"device","type":"wall_switch","at":[26,27.6],"room":null,"entity":"switch.demo_living_plate","props":{"gangs":2}},{"id":"d60","kind":"device","type":"camera","at":[6.6,21.7],"room":null,"entity":"camera.demo_porch","props":{"rot":200,"fov":100,"range":16,"variant":"turret","cone":true}},{"id":"d61","kind":"device","type":"pir","at":[36,22.4],"room":null,"entity":"binary_sensor.demo_hall_motion","props":{"rot":90}},{"id":"d62","kind":"device","type":"doorbell","at":[7.6,21.8],"room":null,"entity":"binary_sensor.demo_doorbell","props":{"rot":270}},{"id":"d63","kind":"device","type":"smoke","at":[24,23.8],"room":null,"entity":"binary_sensor.demo_hall_smoke"},{"id":"d64","kind":"device","type":"leak","at":[51.5,28.4],"room":null,"entity":"binary_sensor.demo_utility_leak"},{"id":"d65","kind":"device","type":"router","at":[52.8,9.4],"room":null,"entity":"sensor.demo_router","props":{"rot":180}},{"id":"d66","kind":"device","type":"plug","at":[25.8,37.4],"room":null,"entity":"switch.demo_living_plug"},{"id":"d67","kind":"device","type":"extension","at":[50.6,9.4],"room":null,"entity":"sensor.demo_study_board","props":{"channels":[{"entity":"switch.demo_board_1","label":"Desk"},{"entity":"switch.demo_board_2","label":"Monitor"},{"entity":"switch.demo_board_3","label":"Charger"}]}},{"id":"d68","kind":"device","type":"hood","at":[43.5,27.9],"room":null,"entity":"fan.demo_hood","props":{"rot":180}},{"id":"d69","kind":"device","type":"induction","at":[43.5,28.4],"room":null,"entity":"switch.demo_hob"},{"id":"d70","kind":"device","type":"washer","at":[51.5,36.4],"room":null,"entity":"sensor.demo_washer"},{"id":"d71","kind":"device","type":"geyser","at":[48.3,15.5],"room":null,"entity":"switch.demo_bath_geyser"},{"id":"d72","kind":"device","type":"ac_outdoor","at":[58,11],"room":null,"entity":"sensor.demo_ac_outdoor_1"},{"id":"d73","kind":"device","type":"ac_outdoor","at":[58,14],"room":null,"entity":"sensor.demo_ac_outdoor_2"},{"id":"d74","kind":"device","type":"inverter","at":[61,17.5],"room":null,"entity":"sensor.demo_inverter"},{"id":"d75","kind":"device","type":"battery","at":[61,20.5],"room":null,"entity":"sensor.demo_battery"},{"id":"d76","kind":"device","type":"water_level","at":[58.5,31],"room":null,"entity":"sensor.demo_tank"},{"id":"d77","kind":"device","type":"db_panel","at":[58,22.8],"room":null,"entity":"sensor.demo_db"},{"id":"d78","kind":"device","type":"ev_charger","at":[7.4,9.5],"room":null,"entity":"sensor.demo_ev"},{"id":"d79","kind":"device","type":"contact","at":[1.6,13.5],"room":null,"entity":"binary_sensor.demo_gate"},{"id":"d80","kind":"device","type":"irrigation_valve","at":[61,35.5],"room":null,"entity":"switch.demo_irrigation"},{"id":"d81","kind":"device","type":"weather_station","at":[61.5,41],"room":null,"entity":"sensor.demo_weather"},{"id":"u82","kind":"furniture","type":"rug","at":[12,28.5],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":11,"h":7}},{"id":"u83","kind":"furniture","type":"tv_unit","at":[15,27.5],"room":null,"entity":null,"scheme":"smoked_oak","props":{"w":5,"h":1.5,"shelves":2}},{"id":"u84","kind":"furniture","type":"sofa","at":[13,33],"room":null,"entity":null,"scheme":"ivory_boucle","props":{"w":8,"h":3}},{"id":"u85","kind":"furniture","type":"armchair","at":[9.5,29.5],"room":null,"entity":null,"scheme":"cognac_leather","props":{"w":2.5,"h":2.5}},{"id":"u86","kind":"furniture","type":"armchair","at":[23,29.5],"room":null,"entity":null,"scheme":"cognac_leather","props":{"w":2.5,"h":2.5}},{"id":"u87","kind":"furniture","type":"coffee_table","at":[15.5,30.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":3.5,"h":2}},{"id":"u88","kind":"furniture","type":"side_table","at":[10,33],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u89","kind":"furniture","type":"plant","at":[24.5,35.5],"room":null,"entity":null,"scheme":null,"props":{"w":1.5,"h":1.5,"variant":"monstera"}},{"id":"u90","kind":"furniture","type":"round_table","at":[31,29],"room":null,"entity":null,"scheme":"oak","props":{"w":5,"h":5,"seats":6}},{"id":"u91","kind":"furniture","type":"sideboard","at":[38.5,29],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":4}},{"id":"u92","kind":"furniture","type":"plant","at":[38,27.5],"room":null,"entity":null,"scheme":null,"props":{"w":1.5,"h":1.5,"variant":"fern"}},{"id":"u93","kind":"furniture","type":"counter","at":[40.5,27.5],"room":null,"entity":null,"scheme":"carrara","props":{"w":5.5,"h":2,"sink":true,"sinkAt":0.75}},{"id":"u94","kind":"furniture","type":"fridge","at":[40.5,35.5],"room":null,"entity":null,"scheme":"stainless","props":{"w":2.5,"h":2.5}},{"id":"u95","kind":"furniture","type":"island","at":[42,30],"room":null,"entity":null,"scheme":"carrara","props":{"w":6,"h":2.5}},{"id":"u96","kind":"furniture","type":"washer_unit","at":[50.5,35.5],"room":null,"entity":null,"scheme":"pearl_white","props":{"w":2,"h":2}},{"id":"u97","kind":"furniture","type":"storage_rack","at":[54,27.5],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":1.5,"h":4,"shelves":4}},{"id":"u98","kind":"furniture","type":"softener_unit","at":[50.5,33],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":1.5,"h":1.5}},{"id":"u99","kind":"furniture","type":"rug","at":[10,12],"room":null,"entity":null,"scheme":"oatmeal_fabric","props":{"w":11,"h":8}},{"id":"u100","kind":"furniture","type":"bed","at":[11.5,12.5],"room":null,"entity":null,"scheme":"ivory_boucle","props":{"w":6.5,"h":7,"faces":"s"}},{"id":"u101","kind":"furniture","type":"nightstand","at":[9.5,12.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u102","kind":"furniture","type":"nightstand","at":[18.5,12.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":1.5,"h":1.5}},{"id":"u103","kind":"furniture","type":"dressing_table","at":[8.5,19.5],"room":null,"entity":null,"scheme":"whitewash","props":{"w":3.5,"h":1.5}},{"id":"u104","kind":"furniture","type":"basin","at":[23.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":1.5}},{"id":"u105","kind":"furniture","type":"wc","at":[28,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":1.5,"h":2}},{"id":"u106","kind":"furniture","type":"shower","at":[26.5,12],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":2.5}},{"id":"u107","kind":"furniture","type":"wardrobe","at":[24,15.2],"room":null,"entity":null,"scheme":"whitewash","props":{"w":5,"h":1.5}},{"id":"u108","kind":"furniture","type":"rug","at":[31.5,12],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":9,"h":7.5}},{"id":"u109","kind":"furniture","type":"bed","at":[33.5,11.5],"room":null,"entity":null,"scheme":"beige_linen","props":{"w":5.5,"h":6.5,"faces":"s"}},{"id":"u110","kind":"furniture","type":"nightstand","at":[31.5,11.5],"room":null,"entity":null,"scheme":"oak","props":{"w":1.5,"h":1.5}},{"id":"u111","kind":"furniture","type":"wardrobe","at":[39.5,9],"room":null,"entity":null,"scheme":"oak","props":{"w":2,"h":5}},{"id":"u112","kind":"furniture","type":"desk","at":[37,19],"room":null,"entity":null,"scheme":"oak","props":{"w":4,"h":2}},{"id":"u113","kind":"furniture","type":"bathtub","at":[42.5,12],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":5.5,"h":2.5}},{"id":"u114","kind":"furniture","type":"basin","at":[45.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":2.5,"h":1.5}},{"id":"u115","kind":"furniture","type":"wc","at":[42.5,8.5],"room":null,"entity":null,"scheme":"sanitary_white","props":{"w":1.5,"h":2}},{"id":"u116","kind":"furniture","type":"desk","at":[49.5,8.5],"room":null,"entity":null,"scheme":"walnut","props":{"w":5.5,"h":2.5,"drawers":3}},{"id":"u117","kind":"furniture","type":"chair","at":[52,11.5],"room":null,"entity":null,"scheme":"slate_fabric","props":{"w":1.5,"h":1.5,"variant":"office"}},{"id":"u118","kind":"furniture","type":"bookshelf","at":[49.5,12],"room":null,"entity":null,"scheme":"oak","props":{"w":1.5,"h":5,"shelves":4}},{"id":"u119","kind":"furniture","type":"shoe_rack","at":[12,25.8],"room":null,"entity":null,"scheme":"oak","props":{"w":2.5,"h":1}},{"id":"u120","kind":"furniture","type":"console_table","at":[12.5,21.3],"room":null,"entity":null,"scheme":"walnut","props":{"w":3,"h":1.2}},{"id":"u121","kind":"furniture","type":"pergola","at":[10,39.5],"room":null,"entity":null,"scheme":"teak","props":{"w":13,"h":7}},{"id":"u122","kind":"furniture","type":"deck_chair","at":[11,41],"room":null,"entity":null,"scheme":"teak","props":{"w":3.5,"h":2}},{"id":"u123","kind":"furniture","type":"deck_chair","at":[11,44],"room":null,"entity":null,"scheme":"teak","props":{"w":3.5,"h":2}},{"id":"u124","kind":"furniture","type":"side_table","at":[16,42.5],"room":null,"entity":null,"scheme":"teak","props":{"w":1.5,"h":1.5}},{"id":"u125","kind":"furniture","type":"table","at":[28,40.5],"room":null,"entity":null,"scheme":"teak","props":{"w":5,"h":3,"seats":4}},{"id":"u126","kind":"furniture","type":"parasol","at":[34.5,40.5],"room":null,"entity":null,"scheme":"oatmeal_fabric","props":{"w":3,"h":3}},{"id":"u127","kind":"furniture","type":"bbq","at":[37,45],"room":null,"entity":null,"scheme":"matte_black","props":{"w":2.5,"h":1.5}},{"id":"u128","kind":"furniture","type":"planter","at":[24,46],"room":null,"entity":null,"scheme":"clay_paint","props":{"w":14,"h":1.5}},{"id":"u129","kind":"furniture","type":"solar","at":[43,39.5],"room":null,"entity":null,"scheme":null,"props":{"cols":4,"rows":2,"w":9,"h":4,"wattPerPanel":450}},{"id":"d130","kind":"device","type":"solar","at":[47.5,41.5],"room":null,"entity":"sensor.demo_solar","props":{"onRule":"numeric"}},{"id":"u131","kind":"furniture","type":"tree","at":[57,43.5],"room":null,"entity":null,"scheme":null,"props":{"w":4,"h":4,"variant":"deciduous"}},{"id":"u132","kind":"furniture","type":"tree","at":[51,44.5],"room":null,"entity":null,"scheme":null,"props":{"w":3,"h":3,"variant":"flowering"}},{"id":"u133","kind":"furniture","type":"tree","at":[18,1.5],"room":null,"entity":null,"scheme":null,"props":{"w":4.5,"h":4.5,"variant":"deciduous"}},{"id":"u134","kind":"furniture","type":"tree","at":[44,1.5],"room":null,"entity":null,"scheme":null,"props":{"w":4,"h":4,"variant":"pine"}},{"id":"u135","kind":"furniture","type":"hedge","at":[0,6.3],"room":null,"entity":null,"scheme":null,"props":{"w":64,"h":1.2}},{"id":"u136","kind":"furniture","type":"car","at":[1,8.5],"room":null,"entity":null,"scheme":"pearl_white","props":{"w":6,"h":12}},{"id":"u137","kind":"furniture","type":"gate_leaf","at":[0.5,9.5],"room":null,"entity":null,"scheme":"matte_black","props":{"w":0.5,"h":8}},{"id":"u138","kind":"furniture","type":"bird_bath","at":[3,33],"room":null,"entity":null,"scheme":"limestone","props":{"w":1.5,"h":1.5}},{"id":"u139","kind":"furniture","type":"clothesline","at":[57.5,34.5],"room":null,"entity":null,"scheme":null,"props":{"w":5,"h":0.5}},{"id":"u140","kind":"furniture","type":"shed","at":[58.5,27.5],"room":null,"entity":null,"scheme":"dove_paint","props":{"w":4,"h":3}}]}]},"library":{"types":{"fixture.spot":{"label":"Spot / downlight","kind":"fixture","category":"lighting","render":{"family":"spot","variant":"recessed","shape":"disc","size":7,"tap":18,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":5,"count":1,"efficacy":95,"beam":2.4,"kelvin":3000,"variant":"recessed","size":7,"rot":0}},"fixture.bulb":{"label":"Bulb / pendant","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":18,"icon":"bulb","iconScale":0.75,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":9,"count":1,"efficacy":90,"beam":3.2,"kelvin":2700,"size":8.5}},"fixture.fan_light":{"label":"Fan light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":18,"icon":"fan_light","iconScale":0.75,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light"],"defaults":{"watt":18,"count":1,"efficacy":85,"beam":3.4,"kelvin":3000,"size":8.5}},"fixture.floor_lamp":{"label":"Floor / table lamp","kind":"fixture","category":"lighting","render":{"family":"floor_lamp","variant":"torchiere","size":8.5,"tap":18,"glow":{"enabled":true,"spread":2.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":85,"beam":2.8,"kelvin":2700,"variant":"torchiere","size":8.5,"rot":0}},"fixture.string":{"label":"Festoon / string","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":16,"icon":"string","iconScale":0.75,"glow":{"enabled":true,"spread":3.2},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":20,"count":1,"efficacy":60,"beam":4.5,"kelvin":2200,"size":8.5}},"fixture.step_light":{"label":"Step / niche light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":6,"tap":16,"icon":"step_light","iconScale":0.55,"glow":{"enabled":true,"spread":1.4},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":3,"count":1,"efficacy":70,"beam":1.2,"kelvin":2700,"size":6}},"fixture.flood":{"label":"Flood light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":9.5,"tap":18,"icon":"flood","iconScale":0.8,"glow":{"enabled":true,"spread":4.5},"cone":{"style":"vision","opacity":0.14},"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"fov":100,"range":16,"rot":0,"watt":30,"count":1,"efficacy":100,"beam":6.5,"kelvin":5000,"cone":false,"size":9.5}},"fixture.tube":{"label":"Tubelight","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":5,"tap":16,"glow":{"enabled":true,"spread":3.2},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":25,"len":4,"rot":0,"count":1,"efficacy":110,"beam":3,"kelvin":4000}},"fixture.strip":{"label":"LED strip","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":3,"tap":16,"affordance":{"shape":"bar","width":36,"height":10,"placement":"run"},"glow":{"enabled":true,"spread":2},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"len":4,"rot":0,"count":1,"efficacy":90,"beam":2,"kelvin":3000}},"fixture.linear":{"label":"Linear / wall wash","kind":"fixture","category":"lighting","render":{"shape":"line","thickness":4,"tap":16,"glow":{"enabled":true,"spread":2.6},"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"len":4,"rot":0,"count":1,"efficacy":95,"beam":2.6,"kelvin":3000}},"fixture.cove":{"label":"Perimeter cove","kind":"fixture","category":"lighting","render":{"shape":"perimeter","thickness":1.5,"tap":16,"affordance":{"shape":"bar","width":36,"height":10,"placement":"run"},"glow":{"enabled":true,"spread":2.2},"variant":"cove"},"states":{"on":{"stroke":"@lampWarm"},"off":{"stroke":"@offRim"},"unavailable":{"stroke":"@deadRim"}},"domains":["light"],"defaults":{"watt":18,"inset":1,"count":1,"efficacy":80,"beam":2.2,"kelvin":2700,"variant":"cove","pitch":0.5}},"device.fan":{"label":"Ceiling fan","kind":"device","category":"climate","render":{"shape":"fan","size":8.5,"tap":17,"blades":3,"family":"fan","variant":"blades3","resize":{"prop":"sweep","unit":"ft","min":1,"max":12},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"percentage"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan"],"defaults":{"rot":0,"blades":3,"sweep":2,"variant":"blades3","watt":18,"efficacy":85,"kelvin":3000}},"device.fan_exhaust":{"label":"Exhaust fan","kind":"device","category":"climate","render":{"shape":"fan","size":7,"tap":17,"blades":4,"cone":{"style":"air","opacity":0.14},"family":"fan","variant":"caged","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"blades":4,"range":6,"size":7,"variant":"caged","cone":false}},"device.ac":{"label":"Air conditioner","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.16},"family":"cool","variant":"split","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.525},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"temperature"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate"],"defaults":{"rot":270,"range":9,"tons":1.5,"size":8.5,"variant":"split","cone":false,"d":4.5},"onRule":"notOff"},"device.ac_outdoor":{"label":"Air conditioner (outdoor)","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"outdoor","resize":{"prop":"w","unit":"ft","min":0.5,"max":20},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.8}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch","sensor"],"defaults":{"rot":0,"w":3,"h":1.2,"variant":"outdoor","d":6.8}},"device.heater":{"label":"Room heater","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"cone":{"style":"air","opacity":0.16},"family":"heat","variant":"radiant","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","climate"],"defaults":{"rot":0,"watt":1500,"range":8,"size":8.5,"variant":"radiant","cone":false}},"device.geyser":{"label":"Geyser / water heater","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","water_heater"],"defaults":{"rot":0,"litres":25,"watt":2000,"size":8.5,"variant":"boiler"}},"device.thermostat":{"label":"Thermostat","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"thermostat","iconScale":0.8,"family":"thermostat","variant":"dial","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"temperature"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"dial"},"onRule":"notOff"},"device.humidifier":{"label":"Humidifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["humidifier","switch"],"defaults":{"rot":0,"litres":4,"size":8.5,"variant":"drop"}},"device.air_purifier":{"label":"Air purifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"robot","variant":"purifier","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"range":8,"size":8.5,"variant":"purifier","cone":false}},"device.tv":{"label":"TV / projector","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"cone":{"style":"screen","opacity":0.14},"family":"screen","variant":"flat","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.26},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"diagonal":55,"throw":0,"fov":120,"range":12,"size":8.5,"variant":"flat","cone":false,"d":2.2}},"device.stb":{"label":"Set-top box","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"family":"screen","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"size":8.5,"variant":"box"}},"device.speaker":{"label":"Speaker","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"cone":{"style":"sound","opacity":0.14},"family":"speaker","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":1.05},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"fov":120,"range":14,"size":8.5,"variant":"box","cone":false,"d":8.9}},"device.console":{"label":"Games console","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"gamepad","iconScale":0.8,"family":"screen","variant":"box","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["media_player"],"defaults":{"rot":0,"size":8.5,"variant":"box"}},"device.remote_hub":{"label":"IR / RF hub","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.12},"family":"network","variant":"ap","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["remote","switch"],"defaults":{"rot":0,"range":25,"size":8.5,"variant":"ap","cone":false}},"device.pir":{"label":"Motion / presence","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"motion","variant":"dome","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"fov":110,"range":16,"size":8.5,"variant":"dome","cone":false}},"device.occupancy":{"label":"Occupancy (mmWave)","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"motion","variant":"radar","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"fov":100,"range":20,"size":8.5,"variant":"radar","cone":false}},"device.contact":{"label":"Door / window contact","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"reed","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"reed"}},"device.camera":{"label":"Camera","kind":"device","category":"sensing","render":{"shape":"camera","size":8.5,"tap":17,"cone":{"style":"vision","opacity":0.16},"family":"camera","variant":"turret","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_substream","_stream","_hd","_sd"],"suffix":["_person_detection","_motion","_occupancy","_motion_detection"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["camera"],"defaults":{"rot":0,"fov":90,"range":22,"size":8.5,"variant":"turret","cone":false,"mount":"wall"}},"device.smoke":{"label":"Smoke alarm","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"range":12,"size":8.5,"variant":"smoke"}},"device.gas":{"label":"Gas leak","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"range":8,"size":8.5,"variant":"smoke"}},"device.leak":{"label":"Water leak","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.vibration":{"label":"Vibration","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"motion","iconScale":0.8,"family":"motion","variant":"vibration","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"vibration"}},"device.doorbell":{"label":"Doorbell","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"cone":{"style":"vision","opacity":0.12},"family":"alarm","variant":"bell","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_stream"],"suffix":["_person_detection","_motion","_ding","_occupancy"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","event"],"defaults":{"rot":0,"fov":120,"range":14,"size":8.5,"variant":"bell","cone":false}},"device.siren":{"label":"Siren","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"cone":{"style":"sound","opacity":0.16},"family":"alarm","variant":"horn","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@deadRim","glyph":"@deadRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["siren","switch"],"defaults":{"rot":0,"range":30,"db":105,"fov":360,"size":8.5,"variant":"horn","cone":false}},"device.label":{"label":"Entity value label","kind":"device","category":"sensing","render":{"shape":"label","tap":20,"tapAction":"moreInfo"},"states":{"on":{"fill":"transparent","stroke":"@offRim","glyph":"@wallThick"},"off":{"fill":"transparent","stroke":"@offRim","glyph":"@wallThick"},"unavailable":{"fill":"transparent","stroke":"@deadRim","glyph":"@deadRim"}},"defaults":{"template":"{{ value }}","color":"@wallThick","backgroundColor":"transparent","fontSize":12,"fontWeight":600,"rot":0,"paddingX":7,"paddingY":4,"borderColor":"@offRim","borderWidth":1,"borderStyle":"solid","borderRadius":4,"thresholdTarget":"text","thresholds":[]},"onRule":"notOff"},"device.lock":{"label":"Smart lock","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"deadbolt","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["lock"],"defaults":{"rot":0,"size":8.5,"variant":"deadbolt"}},"device.temp_sensor":{"label":"Temperature","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"thermostat","iconScale":0.7,"readout":true,"family":"thermostat","variant":"probe","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"probe"},"onRule":"numeric"},"device.humidity":{"label":"Humidity","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"droplet","iconScale":0.7,"readout":true,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"drop"},"onRule":"numeric"},"device.air_quality":{"label":"Air quality","kind":"device","category":"sensing","render":{"shape":"disc","size":8,"tap":17,"icon":"vacuum","iconScale":0.7,"readout":true,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8,"variant":"disc"},"onRule":"numeric"},"device.plug":{"label":"Smart plug / relay","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"plug","iconScale":0.8,"family":"plug","variant":"socket","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":3,"max":26,"aspect":0.55}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":2300,"size":8.5,"variant":"socket","d":4.7}},"device.switch_module":{"label":"Switch module","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"module","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"gangs":2,"size":8.5,"variant":"module"}},"device.wall_switch":{"label":"Wall switch (1 to 5 gang)","kind":"device","category":"power","render":{"shape":"disc","size":9,"tap":17,"family":"switch","variant":"rocker","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"count"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"count"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","light"],"defaults":{"rot":0,"gangs":2,"size":9,"variant":"rocker"},"channels":true},"device.extension":{"label":"Extension board (multi-outlet)","kind":"device","category":"power","render":{"shape":"channelBox","width":32,"height":15,"radius":3.5,"socket":2.8,"tap":17},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","socketOn":"@powerRim","socketOff":"@glyphOff","badge":"count"},"off":{"fill":"@offFill","stroke":"@offRim","socketOn":"@powerRim","socketOff":"@glyphOff","badge":"count"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0},"channels":true},"device.energy_meter":{"label":"Energy meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"readout":true,"family":"energy","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.solar":{"label":"Solar array","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"solar","iconScale":0.8,"readout":true,"family":"solar","variant":"panel","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@readoutFill","stroke":"@solarRim","glyph":"@solarRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"cols":4,"rows":2,"wattPerPanel":545,"tilt":12,"azimuth":180,"size":8.5,"variant":"panel"},"onRule":"numeric","aboveDaylight":true},"device.inverter":{"label":"Inverter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"inverter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"kw":5,"size":8.5,"variant":"inverter"},"onRule":"numeric"},"device.battery":{"label":"Battery storage","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"battery","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"kwh":5,"size":8.5,"variant":"battery"},"onRule":"numeric"},"device.ev_charger":{"label":"EV charger","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"plug","iconScale":0.8,"family":"plug","variant":"ev","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"kw":7.4,"size":8.5,"variant":"ev"}},"device.water":{"label":"Tank level","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"readout":true,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@readoutFill","stroke":"@levelOk","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"litres":5000,"size":8.5,"variant":"tank"},"onRule":"numeric","thresholds":[{"at":70,"color":"@levelOk"},{"at":35,"color":"@levelWarn"},{"at":0,"color":"@levelLow"}]},"device.pump":{"label":"Pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":750,"lpm":60,"size":8.5,"variant":"pump"}},"device.valve":{"label":"Valve","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"valve","variant":"gate","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["valve","switch"],"defaults":{"rot":0,"size":8.5,"variant":"gate"}},"device.washer":{"label":"Washing machine","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"frontload","resize":{"prop":"w","unit":"ft","min":0.5,"max":20},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"frontload"}},"device.dryer":{"label":"Dryer","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"frontload","resize":{"prop":"w","unit":"ft","min":0.5,"max":20},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"frontload"}},"device.dishwasher":{"label":"Dishwasher","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"washer","iconScale":0.8,"family":"laundry","variant":"dishwasher","resize":{"prop":"w","unit":"ft","min":0.5,"max":20},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch"],"defaults":{"rot":0,"w":2,"h":2,"variant":"dishwasher"}},"device.vacuum":{"label":"Robot vacuum","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"onRule":"notOff"},"device.lawn_mower":{"label":"Robot lawn mower","kind":"device","category":"power","render":{"shape":"disc","size":9,"tap":18,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"mower","rotateIcon":true,"resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["lawn_mower"],"defaults":{"rot":0,"size":9,"variant":"mower"},"onRule":"notOff"},"device.router":{"label":"Router / AP","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.12},"family":"network","variant":"router","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","binary_sensor"],"defaults":{"rot":0,"range":35,"size":8.5,"variant":"router","cone":false}},"device.curtain":{"label":"Curtain","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"curtain","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":5,"variant":"curtain"},"onRule":"notOff"},"device.blind":{"label":"Blind / shade","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"venetian","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":3,"variant":"venetian"},"onRule":"notOff"},"device.shutter":{"label":"Roller shutter","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"shutter","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":6,"variant":"shutter"},"onRule":"notOff"},"device.awning":{"label":"Awning","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"awning","resize":{"prop":"w","unit":"ft","min":0.5,"max":30}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":8,"variant":"awning"},"onRule":"notOff"},"device.damper":{"label":"HVAC damper","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"damper","resize":{"prop":"w","unit":"ft","min":0.25,"max":10}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":1.5,"variant":"damper"},"onRule":"notOff"},"device.garage":{"label":"Garage door","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"garage","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":9,"variant":"garage"},"onRule":"notOff"},"device.gate_motor":{"label":"Gate motor","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"rotateIcon":true,"family":"contact","variant":"gate","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":6,"variant":"gate"},"onRule":"notOff"},"device.skylight_cover":{"label":"Skylight cover","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"curtain","iconScale":0.8,"family":"cover","variant":"roller","resize":{"prop":"w","unit":"ft","min":0.5,"max":20}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover"],"defaults":{"rot":0,"w":4,"h":4,"variant":"roller"},"onRule":"notOff"},"furniture.bed":{"label":"Bed (king/queen)","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bed"},"defaults":{"w":6.6,"h":6.6,"faces":"s"},"aboveDaylight":false},"furniture.bed_single":{"label":"Bed (single)","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bed"},"defaults":{"w":3.5,"h":6.5,"faces":"s"},"aboveDaylight":false},"furniture.bunk":{"label":"Bunk bed","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bunk"},"defaults":{"w":3.5,"h":6.5,"faces":"s"},"aboveDaylight":false},"furniture.wardrobe":{"label":"Wardrobe","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"wardrobe"},"defaults":{"w":2,"h":6},"aboveDaylight":false},"furniture.dresser":{"label":"Dresser","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"wardrobe"},"defaults":{"w":3.5,"h":1.6},"aboveDaylight":false},"furniture.nightstand":{"label":"Nightstand","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"nightstand"},"defaults":{"w":1.5,"h":1.5,"radius":2},"aboveDaylight":false},"furniture.shoe_rack":{"label":"Shoe rack","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"bookshelf"},"defaults":{"w":3,"h":1.2},"aboveDaylight":false},"furniture.mirror":{"label":"Mirror","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"mirror"},"defaults":{"w":2.5,"h":0.3},"aboveDaylight":false},"furniture.sofa":{"label":"Sofa","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"sofa"},"defaults":{"w":6.5,"h":3,"variant":"straight"},"aboveDaylight":false},"furniture.sectional":{"label":"Sectional","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"sectional"},"defaults":{"w":9,"h":3.2,"variant":"l_left"},"aboveDaylight":false},"furniture.armchair":{"label":"Armchair","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"armchair"},"defaults":{"w":2.8,"h":2.8},"aboveDaylight":false},"furniture.coffee_table":{"label":"Coffee table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"coffee_table"},"defaults":{"w":3.5,"h":2,"radius":3},"aboveDaylight":false},"furniture.side_table":{"label":"Side table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"table_round"},"defaults":{"w":1.6,"h":1.6,"seats":0},"aboveDaylight":false},"furniture.tv_unit":{"label":"TV unit","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"tv_unit"},"defaults":{"w":5,"h":1.4,"shelves":2,"variant":"console"},"aboveDaylight":false},"furniture.screen":{"label":"TV / screen (furniture)","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"screen","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":4.5,"h":0.4,"variant":"flat"},"aboveDaylight":false},"furniture.bookshelf":{"label":"Bookshelf","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"bookshelf"},"defaults":{"w":3,"h":1},"aboveDaylight":false},"furniture.rug":{"label":"Rug","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"rug"},"defaults":{"w":8,"h":5},"aboveDaylight":false},"furniture.piano":{"label":"Piano","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"piano"},"defaults":{"w":5,"h":2.2},"aboveDaylight":false},"furniture.pooja":{"label":"Pooja unit","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"pooja"},"defaults":{"w":3,"h":2},"aboveDaylight":false},"furniture.bench":{"label":"Bench","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"bench"},"defaults":{"w":4,"h":1.4},"aboveDaylight":false},"furniture.curtain_drape":{"label":"Curtain (furniture)","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"curtain"},"defaults":{"w":6,"h":0.6},"aboveDaylight":false},"furniture.dining_table":{"label":"Dining table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_dining"},"defaults":{"w":6,"h":3.5},"aboveDaylight":false},"furniture.round_table":{"label":"Round table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_round"},"defaults":{"w":4,"h":4,"seats":4},"aboveDaylight":false},"furniture.chair":{"label":"Chair","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"chair"},"defaults":{"w":1.5,"h":1.5,"variant":"dining"},"aboveDaylight":false},"furniture.sideboard":{"label":"Sideboard","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"wardrobe"},"defaults":{"w":4,"h":1.4},"aboveDaylight":false},"furniture.counter":{"label":"Kitchen counter","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"counter"},"defaults":{"w":8,"h":2,"sink":true,"sinkAt":0.5},"aboveDaylight":false},"furniture.island":{"label":"Island","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"counter"},"defaults":{"w":6,"h":3,"sink":false},"aboveDaylight":false},"furniture.hob":{"label":"Hob / cooktop","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"hob"},"defaults":{"w":2.5,"h":2},"aboveDaylight":false},"furniture.oven":{"label":"Oven","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"oven","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":2,"h":2},"aboveDaylight":false},"furniture.microwave":{"label":"Microwave","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"microwave","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":1.8,"h":1.4},"aboveDaylight":false},"furniture.fridge":{"label":"Fridge","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"fridge","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":2.8,"h":3},"aboveDaylight":false},"furniture.sink":{"label":"Sink","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"sink"},"defaults":{"w":2.2,"h":1.6},"aboveDaylight":false},"furniture.appliance":{"label":"Appliance","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"appliance","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":2.5,"h":2.5},"aboveDaylight":false},"furniture.washer_unit":{"label":"Washing machine (furniture)","kind":"furniture","category":"furniture","group":"Kitchen","render":{"shape":"washer","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":2.2,"h":2.4},"aboveDaylight":false},"furniture.wc":{"label":"WC","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"wc"},"defaults":{"w":1.4,"h":2.4,"variant":"close_coupled"},"aboveDaylight":false},"furniture.basin":{"label":"Wash basin","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"basin"},"defaults":{"w":2,"h":1.5,"variant":"counter_top"},"aboveDaylight":false},"furniture.shower":{"label":"Shower","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"shower"},"defaults":{"w":3,"h":3,"screen":1,"variant":"square"},"aboveDaylight":false},"furniture.bathtub":{"label":"Bathtub","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"bathtub"},"defaults":{"w":5.5,"h":2.6,"variant":"alcove"},"aboveDaylight":false},"furniture.bidet":{"label":"Bidet","kind":"furniture","category":"furniture","group":"Bath","render":{"shape":"bidet"},"defaults":{"w":1.3,"h":2},"aboveDaylight":false},"furniture.stairs":{"label":"Stairs","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"stairs","bindable":true,"surface":"treads"},"defaults":{"w":3.5,"h":10,"steps":9,"axis":"ns","dir":"up","variant":"straight","lighting":"none","lightEvery":1,"sequence":"together","newel":0.22,"sweep":330,"continues":"cut","cutAt":0.6,"indicators":false,"well":0},"aboveDaylight":false},"furniture.lift":{"label":"Lift","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"lift"},"defaults":{"w":3.5,"h":4.5,"variant":"traction"},"aboveDaylight":false},"furniture.glazing":{"label":"Glazing / skylight","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"glazing","fill":"@apertureGlass","line":"@apertureGlass","variant":"plain"},"defaults":{"w":4,"h":4,"transmission":0.8,"variant":"plain","pitch":1},"aboveDaylight":false},"furniture.hatch":{"label":"Access hatch","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"hatch"},"defaults":{"w":2,"h":2},"aboveDaylight":false},"furniture.pergola":{"label":"Pergola","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"pergola"},"defaults":{"w":10,"h":10,"pitch":1},"aboveDaylight":false},"furniture.water":{"label":"Water tank (furniture)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"water"},"defaults":{"w":4.25,"h":8.5,"wall":0.33,"litres":5000,"variant":"rect"},"aboveDaylight":false},"furniture.solar":{"label":"Solar array (furniture)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"solar"},"defaults":{"w":5.4,"h":3.2,"cols":1,"rows":1,"gap":0.15,"cells":3,"wattPerPanel":545,"tilt":12,"azimuth":180},"aboveDaylight":true},"furniture.car":{"label":"Car","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"car"},"defaults":{"w":6,"h":13,"doors":4,"variant":"sedan"},"aboveDaylight":false},"furniture.bike":{"label":"Bicycle","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"bike"},"defaults":{"w":2,"h":6,"variant":"city"},"aboveDaylight":false},"furniture.scooter":{"label":"Motor scooter / moped","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"scooter"},"defaults":{"w":2.4,"h":6.2,"variant":"classic"},"aboveDaylight":false},"furniture.motorcycle":{"label":"Motorcycle","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"motorcycle"},"defaults":{"w":2.6,"h":7,"variant":"standard"},"aboveDaylight":false},"furniture.plant":{"label":"Plant","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"plant","fill":"#62964d","line":"#2d5637"},"defaults":{"w":1.5,"h":1.5,"variant":"potted","flowerColor":"#e88baf"},"aboveDaylight":false},"furniture.tree":{"label":"Tree","kind":"furniture","category":"furniture","group":"Outdoor","render":{"shape":"tree","fill":"#62964d","line":"#2d5637"},"defaults":{"w":6,"h":6,"variant":"deciduous","flowerColor":"#e88baf","fruitColor":"#e6a33a"},"aboveDaylight":false},"furniture.desk":{"label":"Desk","kind":"furniture","category":"furniture","group":"Study","render":{"shape":"desk"},"defaults":{"w":4.5,"h":2.2,"drawers":3},"aboveDaylight":false},"furniture.appliance_generic":{"label":"Appliance (generic)","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"appliance","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":2.5,"h":2.5},"aboveDaylight":false},"furniture.rect":{"label":"Plain box","kind":"furniture","category":"furniture","group":"Structure","render":{"shape":"rect"},"defaults":{"w":3,"h":3},"aboveDaylight":false},"furniture.table":{"label":"Table","kind":"furniture","category":"furniture","group":"Dining","render":{"shape":"table_dining"},"defaults":{"w":5,"h":3},"aboveDaylight":false},"logic.automation":{"label":"Automation","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"robot","iconScale":0.85},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["automation"]},"logic.scene":{"label":"Scene","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"sparkle","iconScale":0.8},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["scene"],"onRule":"momentary"},"logic.script":{"label":"Script / routine","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"play","iconScale":0.8},"states":{"on":{"fill":"@activeTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["script"]},"logic.toggle":{"label":"Toggle helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"toggle","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_boolean"]},"logic.button":{"label":"Button helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"press","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"off":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_button","button"],"onRule":"momentary"},"logic.number":{"label":"Number helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"slider","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_number","number"],"onRule":"numeric"},"logic.select":{"label":"Dropdown helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"list","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"state"},"off":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"state"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["input_select","select"],"onRule":"momentary"},"logic.timer":{"label":"Timer helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"timer","iconScale":0.85},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim","badge":"state"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["timer"],"offStates":["idle"]},"logic.counter":{"label":"Counter helper","kind":"logic","category":"logic","render":{"shape":"disc","size":8.5,"tap":17,"icon":"counter","iconScale":0.8},"states":{"on":{"fill":"@logicTint","stroke":"@logicRim","glyph":"@logicRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["counter"],"onRule":"numeric"},"device.pump_borewell":{"label":"Borewell pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor"],"defaults":{"rot":0,"watt":1100,"lpm":60,"head":200,"size":8.5,"variant":"pump"}},"device.pump_sump":{"label":"Sump pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor"],"defaults":{"rot":0,"watt":750,"lpm":90,"size":8.5,"variant":"pump"}},"device.pump_booster":{"label":"Booster / pressure pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":550,"lpm":40,"size":8.5,"variant":"pump"}},"device.pump_pool":{"label":"Pool pump","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"pump","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":900,"lpm":200,"size":8.5,"variant":"pump"}},"device.water_level":{"label":"Tank level sensor","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"readout":true,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"tank"},"onRule":"numeric"},"device.water_quality":{"label":"Water quality / TDS","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.water_meter":{"label":"Water meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.flow_meter":{"label":"Flow meter","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"water","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.water_softener":{"label":"Water softener","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"tank"}},"device.ro_purifier":{"label":"RO / water purifier","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tap","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"litres":10,"size":8.5,"variant":"tap"}},"device.chlorinator":{"label":"Pool chlorinator","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tank","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"size":8.5,"variant":"tank"}},"device.irrigation_valve":{"label":"Irrigation valve","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"valve","iconScale":0.8,"family":"valve","variant":"solenoid","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","valve"],"defaults":{"rot":0,"size":8.5,"variant":"solenoid"}},"device.sprinkler":{"label":"Sprinkler head","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"cone":{"style":"air","opacity":0.14},"family":"valve","variant":"solenoid","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","valve"],"defaults":{"rot":0,"fov":180,"range":14,"size":8.5,"variant":"solenoid","cone":false}},"device.generator":{"label":"Generator","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"symbol","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","binary_sensor"],"defaults":{"rot":0,"watt":5000,"size":8.5,"variant":"symbol"}},"device.ups":{"label":"UPS","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"energy","variant":"battery","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"battery"}},"device.transformer":{"label":"Transformer","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"module","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"module"}},"device.db_panel":{"label":"Distribution board","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"breaker","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"breaker"}},"device.air_compressor":{"label":"Air compressor","kind":"device","category":"power","render":{"shape":"disc","size":8.5,"tap":17,"icon":"power","iconScale":0.8,"family":"power","variant":"symbol","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@powerTint","stroke":"@powerRim","glyph":"@powerRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"symbol"}},"device.vacuum_dock":{"label":"Vacuum dock","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"dock","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum","sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"dock"},"offStates":["docked","idle","off"]},"device.vacuum_handheld":{"label":"Handheld vacuum","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"handheld","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum","switch","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"handheld"},"offStates":["docked","idle","off"]},"device.mop_robot":{"label":"Mopping robot","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"vacuum","iconScale":0.8,"family":"robot","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["vacuum"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"offStates":["docked","idle","off"]},"device.ac_window":{"label":"Window AC","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.13},"family":"cool","variant":"window","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.7},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"watt":1100,"fov":100,"range":14,"size":8.5,"variant":"window","cone":false,"d":6},"onRule":"notOff"},"device.ac_cassette":{"label":"Cassette AC","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"cool","variant":"cassette","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate"],"defaults":{"rot":0,"watt":2200,"range":16,"size":8.5,"variant":"cassette","cone":false},"onRule":"notOff"},"device.heat_pump":{"label":"Heat pump","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"outdoor","resize":{"prop":"size","unit":"px","min":5,"max":26},"resize2":{"prop":"d","unit":"px","min":1.5,"max":26,"aspect":0.8}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","water_heater"],"defaults":{"rot":0,"watt":2500,"size":8.5,"variant":"outdoor","d":6.8},"onRule":"notOff"},"device.boiler":{"label":"Boiler","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","water_heater","switch"],"defaults":{"rot":0,"watt":3000,"size":8.5,"variant":"boiler"},"onRule":"notOff"},"device.radiator":{"label":"Radiator","kind":"device","category":"climate","render":{"family":"heat","variant":"convector","tap":17,"resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"size":8.5,"variant":"convector"},"onRule":"notOff"},"device.towel_rail":{"label":"Heated towel rail","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"convector","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","climate"],"defaults":{"rot":0,"watt":150,"size":8.5,"variant":"convector"}},"device.floor_heating":{"label":"Underfloor heating","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"element","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["climate","switch"],"defaults":{"rot":0,"watt":1200,"size":8.5,"variant":"element"},"onRule":"notOff"},"device.dehumidifier":{"label":"Dehumidifier","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["humidifier","switch"],"defaults":{"rot":0,"watt":300,"litres":12,"size":8.5,"variant":"drop"}},"device.air_curtain":{"label":"Air curtain","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"fanBlades","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"fan","variant":"slim","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","fan"],"defaults":{"rot":0,"fov":140,"range":8,"size":8.5,"variant":"slim","cone":false}},"device.hood":{"label":"Cooker hood / chimney","kind":"device","category":"climate","render":{"shape":"disc","size":8.5,"tap":17,"icon":"fanBlades","iconScale":0.8,"cone":{"style":"air","opacity":0.12},"family":"fan","variant":"caged","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true,"resize2":{"prop":"hoodDepth","unit":"ft","min":0.25,"max":4,"aspect":0.48}},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["fan","switch"],"defaults":{"rot":0,"fov":90,"range":6,"size":8.5,"variant":"caged","cone":false}},"device.oven":{"label":"Oven (smart)","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor","climate"],"defaults":{"rot":0,"watt":2200,"size":8.5,"variant":"oven"}},"device.microwave":{"label":"Microwave (smart)","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":900,"size":8.5,"variant":"oven"}},"device.induction":{"label":"Induction hob","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"element","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":2000,"size":8.5,"variant":"element"}},"device.coffee":{"label":"Coffee machine","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1400,"size":8.5,"variant":"oven"}},"device.kettle":{"label":"Kettle","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"boiler","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":2000,"size":8.5,"variant":"boiler"}},"device.air_fryer":{"label":"Air fryer","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":1500,"size":8.5,"variant":"oven"}},"device.rice_cooker":{"label":"Rice cooker","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"heat","variant":"oven","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":700,"size":8.5,"variant":"oven"}},"device.freezer":{"label":"Freezer","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":200,"litres":200,"size":8.5,"variant":"portable"}},"device.wine_cooler":{"label":"Wine cooler","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":120,"size":8.5,"variant":"portable"}},"device.ice_maker":{"label":"Ice maker","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"snowflake","iconScale":0.8,"family":"cool","variant":"portable","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"watt":300,"size":8.5,"variant":"portable"}},"device.water_dispenser":{"label":"Water dispenser","kind":"device","category":"appliance","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"tap","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","sensor"],"defaults":{"rot":0,"watt":500,"size":8.5,"variant":"tap"}},"device.co_sensor":{"label":"Carbon monoxide sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"}},"device.co2_sensor":{"label":"CO₂ sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"},"onRule":"numeric"},"device.noise_sensor":{"label":"Noise level sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"family":"speaker","variant":"round","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"round"},"onRule":"numeric"},"device.lux_sensor":{"label":"Light level sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@warmTint","stroke":"@warmRim","glyph":"@warmRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"disc"},"onRule":"numeric"},"device.pressure_sensor":{"label":"Pressure sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"energy","iconScale":0.8,"family":"energy","variant":"meter","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"meter"},"onRule":"numeric"},"device.heat_detector":{"label":"Heat detector","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"flame","iconScale":0.8,"family":"alarm","variant":"smoke","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"smoke"}},"device.glass_break":{"label":"Glass-break sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"contact","iconScale":0.8,"family":"contact","variant":"reed","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"reed"}},"device.panic_button":{"label":"Panic button","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bell","iconScale":0.8,"family":"alarm","variant":"button","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","button","input_button"],"defaults":{"rot":0,"size":8.5,"variant":"button"}},"device.keypad":{"label":"Alarm keypad","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"keypad","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"keypad"}},"device.alarm_panel":{"label":"Alarm panel","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"lock","iconScale":0.8,"family":"lock","variant":"keypad","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["alarm_control_panel"],"defaults":{"rot":0,"size":8.5,"variant":"keypad"},"onRule":"notOff"},"device.nvr":{"label":"NVR / recorder","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"camera","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26},"hold":{"domain":"binary_sensor","strip":["_mainstream","_stream"],"suffix":["_motion","_person_detection"]}},"states":{"on":{"fill":"@alertTint","stroke":"@alertRim","glyph":"@alertRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"server"}},"device.intercom":{"label":"Intercom","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"speaker","iconScale":0.8,"family":"speaker","variant":"horn","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch","binary_sensor","media_player"],"defaults":{"rot":0,"size":8.5,"variant":"horn"}},"device.rain_sensor":{"label":"Rain sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["binary_sensor","sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.soil_moisture":{"label":"Soil moisture sensor","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim","badge":"value"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff","badge":"value"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor"],"defaults":{"rot":0,"size":8.5,"variant":"drop"},"onRule":"numeric"},"device.weather_station":{"label":"Weather station","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"droplet","iconScale":0.8,"family":"water","variant":"drop","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@coolTint","stroke":"@coolRim","glyph":"@coolRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","weather"],"defaults":{"rot":0,"size":8.5,"variant":"drop"}},"device.mosquito_trap":{"label":"Mosquito / pest trap","kind":"device","category":"sensing","render":{"shape":"disc","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"family":"sense","variant":"disc","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@activeTint","stroke":"@fanRim","glyph":"@fanRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["switch"],"defaults":{"rot":0,"size":8.5,"variant":"disc"}},"device.access_point":{"label":"Wi-Fi access point","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"cone":{"style":"signal","opacity":0.1},"family":"network","variant":"ap","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"range":40,"fov":360,"size":8.5,"variant":"ap","cone":false}},"device.network_switch":{"label":"Network switch","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"ports","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","binary_sensor","switch"],"defaults":{"rot":0,"size":8.5,"variant":"ports"}},"device.nas":{"label":"NAS / storage","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"server"}},"device.server":{"label":"Server","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"network","variant":"server","resize":{"prop":"size","unit":"px","min":5,"max":26}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"watt":150,"size":8.5,"variant":"server"}},"device.printer":{"label":"Printer","kind":"device","category":"media","render":{"shape":"disc","size":8.5,"tap":17,"icon":"router","iconScale":0.8,"family":"sense","variant":"square","resize":{"prop":"size","unit":"px","min":5,"max":26},"smartPlug":true},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["sensor","switch","binary_sensor"],"defaults":{"rot":0,"size":8.5,"variant":"square"}},"fixture.pool_light":{"label":"Pool light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":17,"icon":"pool_light","iconScale":0.8,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"count":1,"efficacy":90,"kelvin":5000,"spread":10,"size":8.5}},"fixture.garden_spike":{"label":"Garden spike light","kind":"fixture","category":"lighting","render":{"family":"garden_spike","variant":"spot","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":7,"count":1,"efficacy":90,"kelvin":2700,"spread":5,"variant":"spot","size":8.5,"rot":0}},"fixture.bollard":{"label":"Bollard light","kind":"fixture","category":"lighting","render":{"family":"bollard","variant":"cylinder","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":90,"kelvin":3000,"spread":7,"variant":"cylinder","size":8.5,"rot":0}},"fixture.signage":{"label":"Signage light","kind":"fixture","category":"lighting","render":{"family":"signage","variant":"plate","size":8.5,"tap":17,"resize":{"prop":"w","unit":"ft","min":0.3,"max":15},"resize2":{"prop":"d","unit":"ft","min":0.1,"max":6,"aspect":0.4}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":12,"count":1,"efficacy":90,"kelvin":3000,"spread":3,"variant":"plate","w":0.8,"rot":0,"d":0.34}},"fixture.wall_washer":{"label":"Wall washer","kind":"fixture","category":"lighting","render":{"shape":"line","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"thickness":3,"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":18,"count":1,"efficacy":90,"kelvin":3000,"spread":9,"len":4}},"fixture.chandelier":{"label":"Chandelier","kind":"fixture","category":"lighting","render":{"family":"chandelier","variant":"classic","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":40,"count":6,"efficacy":90,"kelvin":2700,"spread":12,"variant":"classic","size":8.5,"rot":0}},"fixture.pendant":{"label":"Pendant","kind":"fixture","category":"lighting","render":{"family":"pendant","variant":"dome","size":8.5,"tap":17,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":9,"count":1,"efficacy":90,"kelvin":2700,"spread":6,"variant":"dome","size":8.5,"rot":0}},"fixture.mirror_light":{"label":"Mirror light","kind":"fixture","category":"lighting","render":{"shape":"line","size":8.5,"tap":17,"icon":"bulb","iconScale":0.8,"thickness":2.5,"resize":{"prop":"len","unit":"ft","min":0.25,"max":40}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":10,"count":1,"efficacy":90,"kelvin":4000,"spread":4,"len":2.5}},"fixture.emergency":{"label":"Emergency light","kind":"fixture","category":"lighting","render":{"shape":"disc","size":8.5,"tap":17,"icon":"emergency","iconScale":0.8,"resize":{"prop":"size","unit":"px","min":3,"max":60}},"states":{"on":{"fill":"@lampWarm","stroke":"@lampRim","glyph":"@lampRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["light","switch"],"defaults":{"watt":5,"count":1,"efficacy":90,"kelvin":6000,"spread":8,"size":8.5}},"furniture.pool":{"label":"Swimming pool","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"pool"},"defaults":{"w":24,"h":12,"rot":0,"ladder":1,"variant":"rectangular"},"aboveDaylight":false},"furniture.lawn":{"label":"Lawn","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"lawn"},"defaults":{"w":20,"h":14,"rot":0},"aboveDaylight":false},"furniture.garden_bed":{"label":"Garden bed","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"garden_bed"},"defaults":{"w":8,"h":3,"rot":0},"aboveDaylight":false},"furniture.hedge":{"label":"Hedge","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"hedge"},"defaults":{"w":10,"h":1.5,"rot":0},"aboveDaylight":false},"furniture.pond":{"label":"Pond","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"pond"},"defaults":{"w":8,"h":5,"rot":0},"aboveDaylight":false},"furniture.fountain":{"label":"Fountain","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"fountain","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":4,"h":4,"rot":0},"aboveDaylight":false},"furniture.gazebo":{"label":"Gazebo","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"gazebo"},"defaults":{"w":10,"h":10,"rot":0},"aboveDaylight":false},"furniture.bbq":{"label":"Barbecue / grill","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"grill"},"defaults":{"w":4,"h":2,"rot":0,"variant":"cart"},"aboveDaylight":false},"furniture.outdoor_kitchen":{"label":"Outdoor kitchen","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"counter"},"defaults":{"w":8,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.deck_chair":{"label":"Sun lounger","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"deck_chair"},"defaults":{"w":6,"h":2.2,"rot":0},"aboveDaylight":false},"furniture.hammock":{"label":"Hammock","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"hammock"},"defaults":{"w":8,"h":3,"rot":0},"aboveDaylight":false},"furniture.swing_set":{"label":"Swing set","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"swing_set"},"defaults":{"w":8,"h":4,"rot":0},"aboveDaylight":false},"furniture.slide":{"label":"Slide","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"slide"},"defaults":{"w":3,"h":8,"rot":0},"aboveDaylight":false},"furniture.trampoline":{"label":"Trampoline","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"trampoline"},"defaults":{"w":10,"h":10,"rot":0},"aboveDaylight":false},"furniture.sandpit":{"label":"Sandpit","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"sandpit"},"defaults":{"w":6,"h":6,"rot":0,"radius":6},"aboveDaylight":false},"furniture.fire_pit":{"label":"Fire pit","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"fire_pit"},"defaults":{"w":4,"h":4,"rot":0},"aboveDaylight":false},"furniture.parasol":{"label":"Parasol","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"parasol"},"defaults":{"w":8,"h":8,"rot":0},"aboveDaylight":true},"furniture.statue":{"label":"Statue / sculpture","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"statue"},"defaults":{"w":2,"h":2,"rot":0},"aboveDaylight":false},"furniture.planter":{"label":"Planter","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"plant","fill":"#62964d","line":"#2d5637"},"defaults":{"w":2,"h":2,"rot":0,"variant":"potted","flowerColor":"#e88baf"},"aboveDaylight":false},"furniture.compost":{"label":"Compost bin","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"compost"},"defaults":{"w":3,"h":3,"rot":0},"aboveDaylight":false},"furniture.clothesline":{"label":"Clothesline","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"clothesline"},"defaults":{"w":12,"h":0.5,"rot":0},"aboveDaylight":false},"furniture.shed":{"label":"Garden shed","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"shed"},"defaults":{"w":8,"h":6,"rot":0},"aboveDaylight":false},"furniture.greenhouse":{"label":"Greenhouse","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"greenhouse"},"defaults":{"w":10,"h":8,"rot":0},"aboveDaylight":false},"furniture.dog_house":{"label":"Dog house","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"dog_house"},"defaults":{"w":3,"h":3,"rot":0},"aboveDaylight":false},"furniture.bird_bath":{"label":"Bird bath","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"bird_bath"},"defaults":{"w":2.5,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.gate_leaf":{"label":"Gate leaf","kind":"furniture","category":"furniture","group":"Outdoors","render":{"shape":"gate_leaf"},"defaults":{"w":8,"h":0.5,"rot":0},"aboveDaylight":false},"furniture.treadmill":{"label":"Treadmill","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"treadmill","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":6,"h":3,"rot":0},"aboveDaylight":false},"furniture.gym_bench":{"label":"Gym bench","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"gym_bench"},"defaults":{"w":4.5,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.exercise_bike":{"label":"Exercise bike","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"exercise_bike"},"defaults":{"w":3.5,"h":2,"rot":0},"aboveDaylight":false},"furniture.yoga_mat":{"label":"Yoga mat","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"rug"},"defaults":{"w":6,"h":2,"rot":0},"aboveDaylight":false},"furniture.pool_table":{"label":"Pool table","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"pool_table"},"defaults":{"w":9,"h":4.5,"rot":0},"aboveDaylight":false},"furniture.table_tennis":{"label":"Table tennis table","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"table_tennis"},"defaults":{"w":9,"h":5,"rot":0},"aboveDaylight":false},"furniture.play_mat":{"label":"Play mat","kind":"furniture","category":"furniture","group":"Gym & play","render":{"shape":"rug"},"defaults":{"w":6,"h":6,"rot":0},"aboveDaylight":false},"furniture.crib":{"label":"Cot / crib","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"crib"},"defaults":{"w":4.5,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.changing_table":{"label":"Changing table","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"changing_table"},"defaults":{"w":3,"h":2,"rot":0},"aboveDaylight":false},"furniture.dressing_table":{"label":"Dressing table","kind":"furniture","category":"furniture","group":"Bedroom","render":{"shape":"dressing_table"},"defaults":{"w":4,"h":1.8,"rot":0},"aboveDaylight":false},"furniture.ottoman":{"label":"Ottoman","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"ottoman"},"defaults":{"w":3,"h":1.8,"rot":0,"radius":4},"aboveDaylight":false},"furniture.recliner":{"label":"Recliner","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"recliner"},"defaults":{"w":3.4,"h":3.4,"rot":0,"variant":"single"},"aboveDaylight":false},"furniture.console_table":{"label":"Console table","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"console_table"},"defaults":{"w":4,"h":1.4,"rot":0},"aboveDaylight":false},"furniture.bar_counter":{"label":"Bar counter","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"bar_counter"},"defaults":{"w":7,"h":2,"rot":0,"seats":3},"aboveDaylight":false},"furniture.kitchen_trolley":{"label":"Kitchen trolley","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"kitchen_trolley"},"defaults":{"w":2.5,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.wine_rack":{"label":"Wine rack","kind":"furniture","category":"furniture","group":"Kitchen & dining","render":{"shape":"wine_rack"},"defaults":{"w":2.5,"h":1.2,"rot":0,"shelves":5},"aboveDaylight":false},"furniture.aquarium":{"label":"Aquarium","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"aquarium","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":4,"h":1.5,"rot":0},"aboveDaylight":false},"furniture.server_rack":{"label":"Server rack","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"rack"},"defaults":{"w":2.5,"h":2.5,"rot":0,"shelves":6},"aboveDaylight":false},"furniture.filing_cabinet":{"label":"Filing cabinet","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"filing_cabinet"},"defaults":{"w":1.5,"h":2,"rot":0,"shelves":4},"aboveDaylight":false},"furniture.safe":{"label":"Safe","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"safe"},"defaults":{"w":2,"h":1.6,"rot":0},"aboveDaylight":false},"furniture.laundry_basket":{"label":"Laundry basket","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"laundry_basket"},"defaults":{"w":2,"h":1.5,"rot":0,"radius":5},"aboveDaylight":false},"furniture.ironing_board":{"label":"Ironing board","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"ironing_board"},"defaults":{"w":4.5,"h":1.4,"rot":0},"aboveDaylight":false},"furniture.storage_rack":{"label":"Storage rack","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"rack"},"defaults":{"w":6,"h":2,"rot":0,"shelves":4},"aboveDaylight":false},"furniture.sump":{"label":"Sump / underground tank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"sump"},"defaults":{"w":8,"h":6,"rot":0},"aboveDaylight":false},"furniture.septic":{"label":"Septic tank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"septic"},"defaults":{"w":8,"h":5,"rot":0},"aboveDaylight":false},"furniture.generator_set":{"label":"Generator set","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"generator_set"},"defaults":{"w":5,"h":3,"rot":0},"aboveDaylight":false},"furniture.ups_rack":{"label":"UPS / battery bank","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"ups_rack"},"defaults":{"w":3,"h":2,"rot":0,"shelves":3},"aboveDaylight":false},"furniture.boiler_unit":{"label":"Boiler unit","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"boiler_unit"},"defaults":{"w":2.5,"h":2,"rot":0},"aboveDaylight":false},"furniture.softener_unit":{"label":"Softener / filter unit","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"softener_unit"},"defaults":{"w":2,"h":2,"rot":0},"aboveDaylight":false},"furniture.workbench":{"label":"Workbench","kind":"furniture","category":"furniture","group":"Service","render":{"shape":"workbench"},"defaults":{"w":6,"h":2.5,"rot":0},"aboveDaylight":false},"furniture.projector_screen":{"label":"Projector screen","kind":"furniture","category":"furniture","group":"Living","render":{"shape":"screen","smartPlug":true,"bindable":true},"domains":["switch"],"defaults":{"w":8,"h":0.6,"variant":"projector"},"aboveDaylight":false},"device.projector_screen":{"label":"Projector screen (motorised)","kind":"device","category":"covers","render":{"shape":"disc","size":8.5,"tap":17,"icon":"screen","iconScale":0.8,"rotateIcon":true,"family":"cover","variant":"projection","resize":{"prop":"w","unit":"ft","min":1,"max":24}},"states":{"on":{"fill":"@mediaTint","stroke":"@mediaRim","glyph":"@mediaRim"},"off":{"fill":"@offFill","stroke":"@offRim","glyph":"@glyphOff"},"unavailable":{"fill":"@deadFill","stroke":"@deadRim","glyph":"@deadRim"}},"domains":["cover","switch"],"defaults":{"rot":0,"w":8,"diagonal":120,"variant":"projection"},"onRule":"notOff"}},"aliases":{"ac":"device.ac","ac_outdoor":"device.ac_outdoor","air_purifier":"device.air_purifier","air_quality":"device.air_quality","appliance":"furniture.appliance","appliance_generic":"furniture.appliance_generic","armchair":"furniture.armchair","awning":"device.awning","basin":"furniture.basin","bathtub":"furniture.bathtub","battery":"device.battery","bed":"furniture.bed","bed_single":"furniture.bed_single","bench":"furniture.bench","bidet":"furniture.bidet","bike":"furniture.bike","bicycle":"furniture.bike","blind":"device.blind","bookshelf":"furniture.bookshelf","bulb":"fixture.bulb","bunk":"furniture.bunk","camera":"device.camera","car":"furniture.car","chair":"furniture.chair","coffee_table":"furniture.coffee_table","console":"device.console","contact":"device.contact","cove":"fixture.cove","curtain":"device.curtain","damper":"device.damper","curtain_drape":"furniture.curtain_drape","desk":"furniture.desk","device.mmwave":"device.occupancy","device.motion":"device.pir","device.presence":"device.occupancy","device.water_heater":"device.geyser","dining_table":"furniture.dining_table","dishwasher":"device.dishwasher","doorbell":"device.doorbell","dresser":"furniture.dresser","dryer":"device.dryer","energy_meter":"device.energy_meter","ev_charger":"device.ev_charger","extension":"device.extension","fan":"device.fan","fan_exhaust":"device.fan_exhaust","fan_light":"fixture.fan_light","fixture.downlight":"fixture.spot","fixture.festoon":"fixture.string","fixture.tubelight":"fixture.tube","flood":"fixture.flood","floor_lamp":"fixture.floor_lamp","fridge":"furniture.fridge","furniture.sofa_l":"furniture.sectional","furniture.television":"furniture.screen","furniture.tv":"furniture.screen","furniture.washer":"furniture.washer_unit","garage":"device.garage","gas":"device.gas","gate_motor":"device.gate_motor","geyser":"device.geyser","glazing":"furniture.glazing","hatch":"furniture.hatch","heater":"device.heater","hob":"furniture.hob","humidifier":"device.humidifier","humidity":"device.humidity","inverter":"device.inverter","island":"furniture.island","leak":"device.leak","lawn_mower":"device.lawn_mower","lift":"furniture.lift","linear":"fixture.linear","label":"device.label","lock":"device.lock","mirror":"furniture.mirror","motorbike":"furniture.motorcycle","motorcycle":"furniture.motorcycle","nightstand":"furniture.nightstand","occupancy":"device.occupancy","pergola":"furniture.pergola","piano":"furniture.piano","pir":"device.pir","plant":"furniture.plant","plug":"device.plug","pooja":"furniture.pooja","pump":"device.pump","rect":"furniture.rect","remote_hub":"device.remote_hub","round_table":"furniture.round_table","router":"device.router","rug":"furniture.rug","screen":"furniture.screen","sectional":"furniture.sectional","shoe_rack":"furniture.shoe_rack","shower":"furniture.shower","shutter":"device.shutter","side_table":"furniture.side_table","sideboard":"furniture.sideboard","sink":"furniture.sink","siren":"device.siren","skylight_cover":"device.skylight_cover","smoke":"device.smoke","sofa":"furniture.sofa","scooter":"furniture.scooter","speaker":"device.speaker","spot":"fixture.spot","stairs":"furniture.stairs","stb":"device.stb","step_light":"fixture.step_light","string":"fixture.string","strip":"fixture.strip","switch_module":"device.switch_module","table":"furniture.table","temp_sensor":"device.temp_sensor","thermostat":"device.thermostat","tree":"furniture.tree","tube":"fixture.tube","tv":"device.tv","tv_unit":"furniture.tv_unit","vacuum":"device.vacuum","valve":"device.valve","vibration":"device.vibration","wardrobe":"furniture.wardrobe","washer":"device.washer","washer_unit":"furniture.washer_unit","wc":"furniture.wc","automation":"logic.automation","scene":"logic.scene","script":"logic.script","toggle":"logic.toggle","button":"logic.button","number":"logic.number","select":"logic.select","timer":"logic.timer","pump_borewell":"device.pump_borewell","pump_sump":"device.pump_sump","pump_booster":"device.pump_booster","pump_pool":"device.pump_pool","water_level":"device.water_level","water_quality":"device.water_quality","water_meter":"device.water_meter","flow_meter":"device.flow_meter","water_softener":"device.water_softener","ro_purifier":"device.ro_purifier","chlorinator":"device.chlorinator","irrigation_valve":"device.irrigation_valve","sprinkler":"device.sprinkler","generator":"device.generator","ups":"device.ups","transformer":"device.transformer","db_panel":"device.db_panel","air_compressor":"device.air_compressor","vacuum_dock":"device.vacuum_dock","vacuum_handheld":"device.vacuum_handheld","mop_robot":"device.mop_robot","ac_window":"device.ac_window","ac_cassette":"device.ac_cassette","heat_pump":"device.heat_pump","boiler":"device.boiler","radiator":"device.radiator","towel_rail":"device.towel_rail","floor_heating":"device.floor_heating","dehumidifier":"device.dehumidifier","air_curtain":"device.air_curtain","hood":"device.hood","induction":"device.induction","coffee":"device.coffee","kettle":"device.kettle","air_fryer":"device.air_fryer","rice_cooker":"device.rice_cooker","freezer":"device.freezer","wine_cooler":"device.wine_cooler","ice_maker":"device.ice_maker","water_dispenser":"device.water_dispenser","co_sensor":"device.co_sensor","co2_sensor":"device.co2_sensor","noise_sensor":"device.noise_sensor","lux_sensor":"device.lux_sensor","pressure_sensor":"device.pressure_sensor","heat_detector":"device.heat_detector","glass_break":"device.glass_break","panic_button":"device.panic_button","keypad":"device.keypad","alarm_panel":"device.alarm_panel","nvr":"device.nvr","intercom":"device.intercom","rain_sensor":"device.rain_sensor","soil_moisture":"device.soil_moisture","weather_station":"device.weather_station","mosquito_trap":"device.mosquito_trap","access_point":"device.access_point","network_switch":"device.network_switch","nas":"device.nas","server":"device.server","printer":"device.printer","pool_light":"fixture.pool_light","garden_spike":"fixture.garden_spike","bollard":"fixture.bollard","signage":"fixture.signage","wall_washer":"fixture.wall_washer","chandelier":"fixture.chandelier","pendant":"fixture.pendant","mirror_light":"fixture.mirror_light","emergency":"fixture.emergency","pool":"furniture.pool","lawn":"furniture.lawn","garden_bed":"furniture.garden_bed","hedge":"furniture.hedge","pond":"furniture.pond","fountain":"furniture.fountain","gazebo":"furniture.gazebo","bbq":"furniture.bbq","outdoor_kitchen":"furniture.outdoor_kitchen","deck_chair":"furniture.deck_chair","hammock":"furniture.hammock","swing_set":"furniture.swing_set","slide":"furniture.slide","trampoline":"furniture.trampoline","sandpit":"furniture.sandpit","fire_pit":"furniture.fire_pit","parasol":"furniture.parasol","statue":"furniture.statue","planter":"furniture.planter","compost":"furniture.compost","clothesline":"furniture.clothesline","shed":"furniture.shed","greenhouse":"furniture.greenhouse","dog_house":"furniture.dog_house","bird_bath":"furniture.bird_bath","gate_leaf":"furniture.gate_leaf","treadmill":"furniture.treadmill","gym_bench":"furniture.gym_bench","exercise_bike":"furniture.exercise_bike","yoga_mat":"furniture.yoga_mat","pool_table":"furniture.pool_table","table_tennis":"furniture.table_tennis","play_mat":"furniture.play_mat","crib":"furniture.crib","changing_table":"furniture.changing_table","dressing_table":"furniture.dressing_table","ottoman":"furniture.ottoman","recliner":"furniture.recliner","console_table":"furniture.console_table","bar_counter":"furniture.bar_counter","kitchen_trolley":"furniture.kitchen_trolley","wine_rack":"furniture.wine_rack","aquarium":"furniture.aquarium","server_rack":"furniture.server_rack","filing_cabinet":"furniture.filing_cabinet","safe":"furniture.safe","laundry_basket":"furniture.laundry_basket","ironing_board":"furniture.ironing_board","storage_rack":"furniture.storage_rack","sump":"furniture.sump","septic":"furniture.septic","generator_set":"furniture.generator_set","ups_rack":"furniture.ups_rack","boiler_unit":"furniture.boiler_unit","softener_unit":"furniture.softener_unit","workbench":"furniture.workbench"},"categories":[{"id":"lighting","label":"Lighting"},{"id":"climate","label":"Climate & air"},{"id":"media","label":"Media"},{"id":"sensing","label":"Sensors & security"},{"id":"power","label":"Power & water"},{"id":"covers","label":"Covers & openings"},{"id":"furniture","label":"Furniture"},{"id":"appliance","label":"Appliances"},{"id":"logic","label":"Automation & helpers"}]},"themes":{"active":"frosted","themes":{"frosted":{"label":"Frosted Glass Light","name":"Frosted Glass Light","plan":{"sheet":"#f3f5f9","floorWood":"#e8ddcd","floorTile":"#dfe6ee","floorMarble":"#eef1f5","floorOutdoor":"#dde5db","floorDefault":"#e6eaf0","wallThick":"#2c3346","wallThin":"#7e879b","aperture":"#f3f5f9","apertureGlass":"#6fd3ff","furnFill":"#d9dfe8","furnLine":"#a9b3c4","gridLine":"#dbe2ec","gridLineStrong":"#c3ccdb","roomLabel":"#3a4459","roomLabelHalo":"#ffffff","chipBg":"#ffffff","chipInk":"#243049","chipBorder":"#c9d2e0","handle":"#ffffff","lampWarm":"#ffc88c","daylightWash":"#fff6d8","sunBeam":"#fff3c4","lampRim":"#e0a52c","offFill":"#f2f5fa","offRim":"#7f8798","glyphOff":"#8b95a8","deadFill":"#fdf0f0","deadRim":"#c05a5a","activeTint":"#e8fbf7","fanRim":"#2fb5a4","coolTint":"#e8f2ff","coolRim":"#3d8bd6","warmTint":"#fff1e4","warmRim":"#d97a1c","mediaTint":"#efe7ff","mediaRim":"#7b5bd6","logicTint":"#e6f0ff","logicRim":"#3f6fd8","alertTint":"#fff2e0","alertRim":"#e08a2c","powerTint":"#eafaef","powerRim":"#2e8b4d","solarRim":"#e0a52c","readoutFill":"#ffffff","levelOk":"#2fa85c","levelWarn":"#e8a83c","levelLow":"#e05555","glow":"#ffc88c","glowOpacity":0.55,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#eef1f6","panelBg":"#ffffff","panelBorder":"#d8dfea","ink":"#243049","inkSoft":"#5f6982","accent":"#2e74b8","accentInk":"#ffffff","danger":"#c05a5a","railBg":"#f6f8fc","swatchRing":"#7f889c","scrim":"#0e1424"}},"blueprint":{"label":"Blueprint Dark","name":"Blueprint Dark","plan":{"sheet":"#101828","floorWood":"#1c2740","floorTile":"#182338","floorMarble":"#1a2540","floorOutdoor":"#152232","floorDefault":"#1a2338","wallThick":"#8fc9ff","wallThin":"#4a6390","aperture":"#101828","apertureGlass":"#6fd3ff","furnFill":"#1e2b44","furnLine":"#3d5075","gridLine":"#1b2740","gridLineStrong":"#27385a","roomLabel":"#a9bcdd","roomLabelHalo":"#0d1524","chipBg":"#18233a","chipInk":"#dbe3f2","chipBorder":"#2f3f61","handle":"#0f1420","lampWarm":"#ffd08a","daylightWash":"#dfe9ff","sunBeam":"#cfe0ff","lampRim":"#ffb44d","offFill":"#1a2338","offRim":"#57668a","glyphOff":"#6b7ba0","deadFill":"#2a1a1e","deadRim":"#e0736f","activeTint":"#10302c","fanRim":"#3fd7c3","coolTint":"#10263f","coolRim":"#63b5ff","warmTint":"#33210f","warmRim":"#ff9d42","mediaTint":"#241a3d","mediaRim":"#a98bff","logicTint":"#152744","logicRim":"#6f9dff","alertTint":"#33260f","alertRim":"#ffb44d","powerTint":"#13301f","powerRim":"#4bd07c","solarRim":"#ffc861","readoutFill":"#0f1420","levelOk":"#4bd07c","levelWarn":"#ffc861","levelLow":"#ff7676","glow":"#ffd08a","glowOpacity":0.42,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#0f1420","panelBg":"#161d2c","panelBorder":"#26304a","ink":"#dbe3f2","inkSoft":"#8391ad","accent":"#6fd3ff","accentInk":"#08131c","danger":"#e0736f","railBg":"#121927","swatchRing":"#6b7ba0","scrim":"#000000"}},"ha":{"label":"Follow Home Assistant","name":"Follow Home Assistant","plan":{"sheet":"#f3f5f9","floorWood":"#e8ddcd","floorTile":"#dfe6ee","floorMarble":"#eef1f5","floorOutdoor":"#dde5db","floorDefault":"#e6eaf0","wallThick":"#2c3346","wallThin":"#7e879b","aperture":"#f3f5f9","apertureGlass":"#6fd3ff","furnFill":"#d9dfe8","furnLine":"#a9b3c4","gridLine":"#dbe2ec","gridLineStrong":"#c3ccdb","roomLabel":"#3a4459","roomLabelHalo":"#ffffff","chipBg":"#ffffff","chipInk":"#243049","chipBorder":"#c9d2e0","handle":"#ffffff","lampWarm":"#ffc88c","daylightWash":"#fff6d8","sunBeam":"#fff3c4","lampRim":"#e0a52c","offFill":"#f2f5fa","offRim":"#7f8798","glyphOff":"#8b95a8","deadFill":"#fdf0f0","deadRim":"#c05a5a","activeTint":"#e8fbf7","fanRim":"#2fb5a4","coolTint":"#e8f2ff","coolRim":"#3d8bd6","warmTint":"#fff1e4","warmRim":"#d97a1c","mediaTint":"#efe7ff","mediaRim":"#7b5bd6","logicTint":"#e6f0ff","logicRim":"#3f6fd8","alertTint":"#fff2e0","alertRim":"#e08a2c","powerTint":"#eafaef","powerRim":"#2e8b4d","solarRim":"#e0a52c","readoutFill":"#ffffff","levelOk":"#2fa85c","levelWarn":"#e8a83c","levelLow":"#e05555","glow":"#ffc88c","glowOpacity":0.55,"nightScrim":"#050912","annotationPin":"#945318","annotationInk":"#ffffff"},"ui":{"appBg":"#eef1f6","panelBg":"#ffffff","panelBorder":"#d8dfea","ink":"#243049","inkSoft":"#5f6982","accent":"#2e74b8","accentInk":"#ffffff","danger":"#c05a5a","railBg":"#f6f8fc","swatchRing":"#7f889c","scrim":"#0e1424"},"follows":{"light":"frosted","dark":"blueprint"},"vars":{"sheet":["--ha-card-background","--card-background-color"],"wallThick":["--primary-text-color"],"wallThin":["--secondary-text-color"],"gridLine":["--divider-color"],"gridLineStrong":["--divider-color"],"roomLabel":["--secondary-text-color"],"roomLabelHalo":["--ha-card-background","--card-background-color"],"chipBg":["--secondary-background-color"],"chipInk":["--primary-text-color"],"chipBorder":["--divider-color"],"offFill":["--secondary-background-color"],"offRim":["--secondary-text-color"],"glyphOff":["--secondary-text-color"],"lampRim":["--state-icon-active-color","--primary-color"],"handle":["--primary-color"],"furnLine":["--divider-color"]}}}},"boundaries":{"schemaVersion":1,"_comment":"Boundary treatments — what sits on a room edge. A wall, a glass railing, a grill and an open edge differ in exactly three ways: how they DRAW, how much light they pass (transmission 0..1), and whether they read as enclosure. Making that one registry means 'change this balcony edge to glass railing' is a dropdown, and the daylight model picks it up for free because it only ever reads `transmission`.","_surface_comment":"A floor boundary run may override its type render with props.thicknessFt (ft), props.topFinish (a flooring key) and props.topFinishOptions (generator overrides). Only enclosing types have a horizontal wall top.","defaults":{"exterior":"wall_exterior","interior":"wall_partition"},"types":{"wall_exterior":{"label":"Exterior wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.75,"render":{"style":"solid","widthPx":5,"color":"@wallThick","fill":"@wallThick"}},"wall_partition":{"label":"Partition wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.35,"render":{"style":"solid","widthPx":1.6,"color":"@wallThin","fill":"@wallThin"}},"wall_load":{"label":"Load-bearing wall","group":"Solid","transmission":0,"encloses":true,"thicknessFt":0.9,"render":{"style":"solid","widthPx":6.5,"color":"@wallThick","fill":"@wallThick"}},"wall_half":{"label":"Half wall / parapet","group":"Solid","transmission":0.55,"encloses":true,"thicknessFt":0.5,"heightFt":3,"render":{"style":"double","widthPx":3.2,"gapPx":2.2,"color":"@wallThin","fill":"@wallThin"}},"wall_planter":{"label":"Planter wall","group":"Solid","transmission":0.35,"encloses":true,"thicknessFt":1.2,"heightFt":2.5,"render":{"style":"scallop","widthPx":3,"color":"@floorOutdoor","accent":"@wallThin"}},"glass_railing":{"label":"Glass railing (frameless)","group":"Railings","transmission":0.85,"encloses":true,"thicknessFt":0.2,"heightFt":3.5,"render":{"style":"glass","widthPx":3,"color":"@apertureGlass","postEveryFt":4}},"glass_full":{"label":"Full-height glazing","group":"Transparent","transmission":0.9,"encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","postEveryFt":6}},"grill":{"label":"Grill / bars","group":"Transparent","transmission":0.75,"encloses":true,"thicknessFt":0.2,"heightFt":4,"render":{"style":"bars","widthPx":2,"color":"@wallThin","pitchFt":0.45}},"louvre":{"label":"Louvre / jaali","group":"Transparent","transmission":0.45,"encloses":true,"thicknessFt":0.35,"render":{"style":"hatchAngle","widthPx":2.4,"color":"@wallThin","pitchFt":0.4,"angleDeg":35}},"metal_railing":{"label":"Metal railing (vertical rods)","group":"Railings","transmission":0.8,"encloses":true,"thicknessFt":0.15,"heightFt":3.5,"render":{"style":"bars","widthPx":1.6,"color":"@wallThin","pitchFt":0.4,"rail":true}},"railing_glass_framed":{"label":"Glass railing (framed)","group":"Railings","transmission":0.78,"encloses":true,"thicknessFt":0.3,"heightFt":3.5,"render":{"style":"glass","widthPx":3.4,"color":"@apertureGlass","postEveryFt":2}},"railing_cable":{"label":"Cable railing (stainless)","group":"Railings","transmission":0.9,"encloses":true,"thicknessFt":0.12,"heightFt":3.5,"render":{"style":"bars","widthPx":1.4,"color":"@wallThin","pitchFt":3,"rail":true}},"railing_grill":{"label":"Wrought iron / MS grill","group":"Railings","transmission":0.6,"encloses":true,"thicknessFt":0.2,"heightFt":3.5,"render":{"style":"hatchAngle","widthPx":2,"color":"@wallThin","pitchFt":0.25,"angleDeg":60}},"railing_wood":{"label":"Timber balustrade","group":"Railings","transmission":0.45,"encloses":true,"thicknessFt":0.25,"heightFt":3.5,"render":{"style":"bars","widthPx":2.4,"color":"@furnLine","pitchFt":0.6,"rail":true}},"railing_balustrade":{"label":"Stone / concrete balustrade","group":"Railings","transmission":0.4,"encloses":true,"thicknessFt":0.6,"heightFt":3,"render":{"style":"balusters","widthPx":3,"color":"@wallThin","pitchFt":0.65,"radiusPx":2.4}},"parapet_glass":{"label":"Parapet with glass above","group":"Railings","transmission":0.62,"encloses":true,"thicknessFt":0.5,"heightFt":3.5,"render":{"style":"double","widthPx":2.6,"gapPx":3.4,"color":"@wallThin","fill":"@wallThin","fillOpacity":0.45}},"mesh":{"label":"Mesh / netting","group":"Transparent","transmission":0.7,"encloses":true,"thicknessFt":0.1,"render":{"style":"dotted","widthPx":1.4,"color":"@wallThin","dash":"2 2"}},"open_edge":{"label":"Open (no barrier)","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"none"}},"threshold":{"label":"Threshold / cased opening","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"dashed","widthPx":1.2,"color":"@wallThin","dash":"5 4"}},"stepdown":{"label":"Step / level change","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"double","widthPx":1.2,"gapPx":3,"color":"@wallThin"}},"void_edge":{"label":"Void / double height","group":"Open","transmission":1,"encloses":false,"thicknessFt":0,"render":{"style":"dashed","widthPx":1.6,"color":"@wallThin","dash":"8 4"}},"fence":{"label":"Fence","group":"Outdoor","transmission":0.55,"encloses":true,"thicknessFt":0.2,"heightFt":5,"render":{"style":"bars","widthPx":2,"color":"@furnLine","pitchFt":0.6}},"hedge":{"label":"Hedge","group":"Outdoor","transmission":0.2,"encloses":true,"thicknessFt":1.5,"heightFt":5,"render":{"style":"scallop","widthPx":4,"color":"@floorOutdoor","accent":"@furnLine"}},"compound_wall":{"label":"Compound wall","group":"Outdoor","transmission":0,"encloses":true,"thicknessFt":0.75,"heightFt":6,"render":{"style":"solid","widthPx":4.5,"color":"@wallThick","fill":"@wallThick"}},"gate":{"label":"Gate","group":"Outdoor","transmission":0.6,"encloses":true,"thicknessFt":0.2,"render":{"style":"bars","widthPx":2.4,"color":"@furnLine","pitchFt":0.5,"rail":true}},"glass_tinted":{"label":"Tinted glass","group":"Transparent","transmission":0.45,"tint":"#7fb3c8","encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","fill":"#7fb3c855","postEveryFt":6}},"glass_frosted":{"label":"Frosted / obscured glass","group":"Transparent","transmission":0.6,"tint":"#dfe7ec","encloses":true,"thicknessFt":0.25,"render":{"style":"glass","widthPx":4,"color":"@apertureGlass","fill":"#dfe7ec66","postEveryFt":6}},"glass_partition":{"label":"Glass partition (interior)","group":"Transparent","transmission":0.92,"encloses":true,"thicknessFt":0.15,"render":{"style":"glass","widthPx":2.4,"color":"@apertureGlass","fill":"#cfe3ee33","postEveryFt":8}},"curtain_wall":{"label":"Curtain wall / structural glazing","group":"Transparent","transmission":0.8,"tint":"#9fc4d6","encloses":true,"thicknessFt":0.4,"render":{"style":"double","widthPx":2,"gapPx":4,"color":"@apertureGlass","fill":"#9fc4d644"}},"polycarbonate":{"label":"Polycarbonate sheet","group":"Transparent","transmission":0.65,"tint":"#e8e4c8","encloses":true,"thicknessFt":0.15,"render":{"style":"dashed","widthPx":2.6,"color":"@wallThin","dash":"10 3","fill":"#e8e4c855"}},"jali":{"label":"Jali / perforated screen","group":"Transparent","transmission":0.5,"encloses":true,"thicknessFt":0.5,"heightFt":8,"render":{"style":"scallop","widthPx":2,"color":"@wallThin","fill":"@wallThin"}}},"_openings_comment":"Openings are cut INTO a boundary. Each carries its own transmission, which multiplies the boundary's: a curtained window in a glass wall is 0.9 × 0.25. `defaultOpen` matters for doors — an unsensored door, or one whose sensor is dead, draws open, because claiming a door is shut when nothing knows is worse than the reverse.","openingTypes":{"door":{"label":"Door","transmission":0.15,"defaultOpen":true,"render":{"style":"swing"},"props":{"w":2.75,"h":6.75,"swing":"in","hinge":"start","leaves":1,"covering":null}},"door_double":{"label":"Double door","transmission":0.15,"defaultOpen":true,"render":{"style":"swing"},"props":{"w":5.5,"h":6.75,"swing":"in","hinge":"start","leaves":2,"covering":null}},"door_sliding":{"label":"Sliding door","transmission":0.5,"defaultOpen":true,"render":{"style":"slide"},"props":{"w":5,"h":6.75,"slideTo":"start","covering":null}},"door_pocket":{"label":"Pocket door","transmission":0.1,"defaultOpen":true,"render":{"style":"pocket"},"props":{"w":2.75,"h":6.75,"slideTo":"start","covering":null}},"door_folding":{"label":"Bi-fold / folding","transmission":0.4,"defaultOpen":true,"render":{"style":"fold"},"props":{"w":6,"h":6.75,"leaves":4,"covering":null}},"window":{"label":"Window","transmission":0.85,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":3,"h":4,"sill":2.5,"curtain":1,"covering":null}},"window_fixed":{"label":"Fixed glazing","transmission":0.9,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":4,"h":4,"sill":2.5,"curtain":1,"fixed":true,"covering":null}},"window_bay":{"label":"Bay window","transmission":0.85,"defaultOpen":false,"render":{"style":"bay"},"props":{"w":6,"h":4.5,"sill":1.5,"projectFt":1.5,"covering":null}},"clerestory":{"label":"Clerestory","transmission":0.8,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":6,"h":1.5,"sill":7,"covering":null}},"skylight":{"label":"Skylight","transmission":0.9,"defaultOpen":false,"render":{"style":"glazed"},"props":{"w":4,"h":4,"overhead":true,"covering":null}},"opening":{"label":"Cased opening","transmission":1,"defaultOpen":true,"render":{"style":"cased"},"props":{"w":5,"h":7,"covering":null}},"arch":{"label":"Arch","transmission":1,"defaultOpen":true,"render":{"style":"arch"},"props":{"w":5,"h":7.5,"covering":null}},"grill_vent":{"label":"Vent / grill","transmission":0.6,"defaultOpen":false,"render":{"style":"bars"},"props":{"w":3,"h":2,"sill":5,"covering":null}},"gate_pedestrian":{"label":"Pedestrian gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":3.5,"h":7,"swing":"in","hinge":"start","leaves":1},"hint":"A single narrow leaf for pedestrian access. Place beside a vehicle gate to track the two independently.","openTransmission":1},"gate_swing":{"label":"Single swing gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":10,"h":7,"swing":"in","hinge":"start","leaves":1},"hint":"One vehicle-width leaf hinges inward or outward from either jamb.","openTransmission":1},"gate_double":{"label":"Paired swing gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"swing","gate":true},"props":{"w":12,"h":7,"swing":"in","hinge":"start","leaves":2,"leafRatio":0.5},"hint":"Two leaves meet between the posts. Adjust the first leaf share for an unequal vehicle/pedestrian pair.","openTransmission":1},"gate_sliding":{"label":"Sliding gate (tracked)","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true},"props":{"w":12,"h":7,"slideTo":"start"},"hint":"The full leaf slides alongside the boundary to either end; allow a clear run-back equal to the opening width.","openTransmission":1},"gate_cantilever":{"label":"Cantilever sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true,"cantilever":true},"props":{"w":12,"h":7,"slideTo":"start"},"hint":"A supported sliding leaf with a counterbalance tail, without a ground track.","openTransmission":1},"gate_sliding_pair":{"label":"Paired sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"slide","gate":true},"props":{"w":16,"h":7,"slideTo":"both"},"hint":"Two half-width leaves slide away from the centre to opposite sides.","openTransmission":1},"gate_telescopic":{"label":"Telescopic sliding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"telescopic","gate":true},"props":{"w":12,"h":7,"slideTo":"start","leaves":3},"hint":"Two to six staggered leaves overlap to reduce the required run-back.","openTransmission":1},"gate_folding":{"label":"Folding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"fold","gate":true},"props":{"w":10,"h":7,"swing":"in","hinge":"start","leaves":4},"hint":"Linked leaves stack at one jamb, folding inward or outward. Hinge chooses the stacking end.","openTransmission":1},"gate_folding_pair":{"label":"Paired folding gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"fold","gate":true,"split":true},"props":{"w":16,"h":7,"swing":"in","hinge":"start","leaves":4},"hint":"Two folding banks stack at opposite jambs. Leaves is the total panel count: 4, 8 or 12.","openTransmission":1},"gate_scissor":{"label":"Collapsible lattice gate","group":"Outdoor gates","transmission":0,"defaultOpen":true,"render":{"style":"scissor","gate":true},"props":{"w":10,"h":7,"slideTo":"start","leaves":6},"hint":"An expanding lattice retracts to a compact stack at the selected end.","openTransmission":1},"garage_rolling":{"label":"Rolling garage shutter","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"roll","gate":false},"props":{"w":9,"h":7},"hint":"A slatted curtain rolls into a barrel above the lintel. Dashed overhead markings show the roll in plan; the threshold bar shows remaining closure.","openTransmission":1},"garage_sectional":{"label":"Sectional overhead garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"sectional","gate":false},"props":{"w":9,"h":7,"depth":7},"hint":"Hinged sections travel on tracks into the garage ceiling. Dashed panels show the overhead footprint when raised.","openTransmission":1},"garage_tilt":{"label":"Tilt-up garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"tilt","gate":false},"props":{"w":9,"h":7,"depth":7},"hint":"One rigid panel tilts overhead. The dashed footprint indicates the raised panel and its outward clearance.","openTransmission":1},"garage_side":{"label":"Side-sliding sectional garage door","group":"Garage doors","transmission":0,"defaultOpen":true,"render":{"style":"side_sectional","gate":false},"props":{"w":9,"h":7,"slideTo":"start","depth":9},"hint":"Sections turn through a corner and park along an inside side wall. Slide direction chooses that wall.","openTransmission":1}},"_coverings_comment":"What hangs in front of an opening. `open` and `closed` are the light that gets through at each extreme; the opening's own `covering.position` (0 closed .. 100 open, Home Assistant's own scale for a cover) picks a point between them. Bind `covering.entity` to a cover entity and the position follows it live — `current_position` when the cover reports one, otherwise its open/closed state. Adding one is a JSON entry: nothing in the renderer knows the word \"blind\".","coverings":{"none":{"label":"None","group":"Bare","open":1,"closed":1,"render":"none"},"mesh":{"label":"Insect mesh","group":"Fixed","open":0.92,"closed":0.92,"render":"mesh"},"film":{"label":"Solar film","group":"Fixed","open":0.62,"closed":0.62,"render":"none"},"frosted":{"label":"Frosted glazing","group":"Fixed","open":0.7,"closed":0.7,"render":"none"},"sheer":{"label":"Sheer curtain","group":"Curtains","open":1,"closed":0.55,"render":"drape"},"drape":{"label":"Curtain / drape","group":"Curtains","open":1,"closed":0.12,"render":"drape"},"blackout":{"label":"Blackout curtain","group":"Curtains","open":1,"closed":0.02,"render":"drape"},"day_night":{"label":"Day/night curtain pair","group":"Curtains","open":1,"closed":0.3,"render":"drape"},"roller":{"label":"Roller blind","group":"Blinds","open":1,"closed":0.08,"render":"roller"},"roman":{"label":"Roman blind","group":"Blinds","open":1,"closed":0.1,"render":"roller"},"honeycomb":{"label":"Honeycomb blind","group":"Blinds","open":1,"closed":0.06,"render":"roller"},"venetian":{"label":"Venetian blind","group":"Blinds","open":1,"closed":0.18,"render":"slats"},"vertical":{"label":"Vertical blind","group":"Blinds","open":1,"closed":0.16,"render":"slats"},"bamboo":{"label":"Bamboo / reed blind","group":"Blinds","open":1,"closed":0.22,"render":"slats"},"shutter":{"label":"Plantation shutter","group":"Shutters","open":1,"closed":0.06,"render":"slats"},"rolling_shutter":{"label":"Rolling shutter","group":"Shutters","open":1,"closed":0,"render":"roller"},"louvre_panel":{"label":"Louvred panel","group":"Shutters","open":1,"closed":0.2,"render":"slats"},"awning":{"label":"Awning","group":"Outside","open":1,"closed":0.35,"render":"awning"},"pergola_slat":{"label":"Adjustable pergola slats","group":"Outside","open":1,"closed":0.1,"render":"slats"}}},"flooring":{"schemaVersion":1,"fallback":"plain","types":{"plain":{"label":"Plain","group":"Basic","generator":"plain","reflectance":0.35,"options":{"color":"@floorDefault"}},"solid":{"label":"Solid colour","group":"Basic","generator":"plain","reflectance":0,"options":{"color":"#d8dce2","reflectance":0}},"concrete":{"label":"Concrete","group":"Basic","generator":"speckle","reflectance":0.3,"options":{"color":"#d6d8da","density":160}},"concrete_polished":{"label":"Polished concrete","group":"Basic","generator":"speckle","reflectance":0.42,"options":{"color":"#b9b9b6","density":70}},"microcement":{"label":"Microcement","group":"Basic","generator":"plain","reflectance":0.34,"options":{"color":"#c4c0b8"}},"epoxy":{"label":"Epoxy / resin","group":"Basic","generator":"plain","reflectance":0.5,"options":{"color":"#c8ccd0"}},"carpet":{"label":"Carpet","group":"Basic","generator":"speckle","reflectance":0.15,"options":{"color":"#c9c3bb","density":320}},"carpet_tile":{"label":"Carpet tile","group":"Basic","generator":"checker","reflectance":0.14,"options":{"color":"#9ea4a8","color2":"#8c9296","tileW":1.6}},"screed":{"label":"Screed / IPS","group":"Basic","generator":"speckle","reflectance":0.3,"options":{"color":"#cfcdc6","density":90}},"rubber_stud":{"label":"Rubber, studded","group":"Basic","generator":"speckle","reflectance":0.08,"options":{"color":"#4a4d50","density":260}},"vinyl_sheet":{"label":"Vinyl sheet","group":"Basic","generator":"plain","reflectance":0.32,"options":{"color":"#cfc9bf"}},"wood":{"label":"Wood planks","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"@floorWood","plankWidth":0.5,"plankLength":4,"angle":0,"variation":0.1}},"wood_wide":{"label":"Wide oak planks","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#e3d2b6","plankWidth":0.75,"plankLength":6,"angle":0,"variation":0.12}},"wood_diag":{"label":"Planks, diagonal","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"@floorWood","plankWidth":0.5,"plankLength":4,"angle":45}},"oak_natural":{"label":"Oak, natural","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#c9a678","plankWidth":0.6,"plankLength":5,"variation":0.1}},"walnut":{"label":"Walnut, dark","group":"Wood","generator":"plank","reflectance":0.1,"options":{"color":"#6b4a32","plankWidth":0.6,"plankLength":5,"variation":0.12}},"maple":{"label":"Maple, pale","group":"Wood","generator":"plank","reflectance":0.38,"options":{"color":"#dcc39a","plankWidth":0.5,"plankLength":5,"variation":0.08}},"teak":{"label":"Teak","group":"Wood","generator":"plank","reflectance":0.2,"options":{"color":"#a97441","plankWidth":0.55,"plankLength":5,"variation":0.1}},"bamboo":{"label":"Bamboo","group":"Wood","generator":"plank","reflectance":0.32,"options":{"color":"#d3b183","plankWidth":0.35,"plankLength":6,"variation":0.06}},"cork":{"label":"Cork","group":"Wood","generator":"speckle","reflectance":0.22,"options":{"color":"#c08b52","density":240}},"lvt_oak":{"label":"Vinyl plank, grey oak","group":"Wood","generator":"plank","reflectance":0.28,"options":{"color":"#b8ab9c","plankWidth":0.6,"plankLength":4,"variation":0.1}},"laminate":{"label":"Laminate","group":"Wood","generator":"plank","reflectance":0.27,"options":{"color":"#cbb08a","plankWidth":0.65,"plankLength":4.5,"variation":0.07}},"wood_tile":{"label":"Wooden-finish tile","group":"Wood","generator":"plank","reflectance":0.23,"options":{"color":"#bf9d72","plankWidth":0.66,"plankLength":4,"variation":0.16,"grain":3,"jointPx":0.9}},"herringbone":{"label":"Herringbone","group":"Wood","generator":"herringbone","reflectance":0.26,"options":{"color":"#e0d0b8","plankLength":1.5,"plankWidth":0.4,"angle":45}},"chevron":{"label":"Chevron","group":"Wood","generator":"chevron","reflectance":0.26,"options":{"color":"#dccbb0","plankLength":1.8,"plankWidth":0.45,"angle":0}},"deck":{"label":"Deck boards","group":"Wood","generator":"deck","reflectance":0.18,"options":{"color":"#b99a72","boardWidth":0.5,"angle":0}},"tile":{"label":"Tile 2×2","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"@floorTile","tileW":2,"tileH":2,"groutPx":1.1}},"tile_large":{"label":"Large format 4×2","group":"Stone","generator":"tile","reflectance":0.45,"options":{"color":"#e2e6ea","tileW":4,"tileH":2}},"tile_small":{"label":"Tile 1×1","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"#dbe3ea","tileW":1,"tileH":1}},"tile_diag":{"label":"Tile, diagonal","group":"Stone","generator":"tile","reflectance":0.4,"options":{"color":"@floorTile","tileW":2,"tileH":2,"angle":45}},"marble":{"label":"Marble","group":"Stone","generator":"marble","reflectance":0.6,"options":{"color":"@floorMarble","veins":18,"seed":"marble"}},"marble_dark":{"label":"Marble, dark","group":"Stone","generator":"marble","reflectance":0.22,"options":{"color":"#c9ccd4","veinColor":"#6d7480","veins":22,"seed":"dark"}},"granite":{"label":"Granite","group":"Stone","generator":"terrazzo","reflectance":0.25,"options":{"color":"#cdd0d3","density":200,"chips":["#5c6068","#8d929a","#b0b4bb"]}},"terrazzo":{"label":"Terrazzo","group":"Stone","generator":"terrazzo","reflectance":0.45,"options":{"color":"#eceae4","density":110}},"mosaic":{"label":"Mosaic","group":"Stone","generator":"tile","reflectance":0.35,"options":{"color":"#cfe0e6","tileW":0.35,"tileH":0.35,"groutPx":0.7}},"checker":{"label":"Chequerboard","group":"Stone","generator":"checker","reflectance":0.35,"options":{"color":"#eceff4","color2":"#3a3f4a","tileW":1.5}},"travertine":{"label":"Travertine","group":"Stone","generator":"marble","reflectance":0.45,"options":{"color":"#ddc9a8","veinColor":"#c2a882","veins":12,"seed":"trav"}},"limestone":{"label":"Limestone","group":"Stone","generator":"tile","reflectance":0.42,"options":{"color":"#d6cfbe","tileW":2,"tileH":1.5,"groutPx":0.9}},"sandstone":{"label":"Sandstone","group":"Stone","generator":"tile","reflectance":0.35,"options":{"color":"#c9a97b","tileW":2,"tileH":1,"groutPx":1}},"slate":{"label":"Slate, riven","group":"Stone","generator":"tile","reflectance":0.1,"options":{"color":"#4c5257","tileW":1.5,"tileH":1,"groutPx":1.2}},"basalt":{"label":"Basalt, honed","group":"Stone","generator":"tile","reflectance":0.09,"options":{"color":"#42474b","tileW":2,"tileH":2,"groutPx":0.8}},"encaustic":{"label":"Encaustic / cement tile","group":"Stone","generator":"checker","reflectance":0.3,"options":{"color":"#e6e0d2","color2":"#4d6b74","tileW":0.8}},"vitrified_gloss":{"label":"Vitrified tile, gloss","group":"India","generator":"tile","reflectance":0.58,"options":{"color":"#efe9df","tileW":2,"tileH":2,"groutPx":0.6}},"vitrified_matte":{"label":"Vitrified tile, matte","group":"India","generator":"tile","reflectance":0.36,"options":{"color":"#ddd9d2","tileW":2,"tileH":2,"groutPx":0.8}},"vitrified_marble":{"label":"Marble-look tile 4×2, grey & gold veins","group":"India","generator":"marble","reflectance":0.62,"options":{"color":"#f4f5f7","veinColor":"#8e96a2","veinColor2":"#b08d3f","veins":60,"veinWidth":1.4,"veinOpacity":1.2,"seed":"statuario","tileW":4,"tileH":2,"grout":"#dee1e6","groutPx":0.5}},"double_charge":{"label":"Double-charge vitrified","group":"India","generator":"terrazzo","reflectance":0.5,"options":{"color":"#dcd7ce","density":260,"chips":["#b9b2a6","#efece5"]}},"kota":{"label":"Kota stone","group":"India","generator":"tile","reflectance":0.18,"options":{"color":"#8e9a92","tileW":2,"tileH":2,"groutPx":1}},"cuddapah":{"label":"Cuddapah black","group":"India","generator":"tile","reflectance":0.07,"options":{"color":"#3a3f42","tileW":2,"tileH":2,"groutPx":0.9}},"tandur":{"label":"Tandur grey","group":"India","generator":"tile","reflectance":0.24,"options":{"color":"#9a9a92","tileW":2,"tileH":2,"groutPx":0.9}},"makrana":{"label":"Makrana white marble","group":"India","generator":"marble","reflectance":0.65,"options":{"color":"#efece2","veinColor":"#cfc9b8","veins":14,"seed":"makrana"}},"jaisalmer":{"label":"Jaisalmer yellow marble","group":"India","generator":"marble","reflectance":0.5,"options":{"color":"#e6cf8f","veinColor":"#c9ae66","veins":12,"seed":"jaisalmer"}},"granite_black":{"label":"Granite, Black Galaxy","group":"India","generator":"terrazzo","reflectance":0.05,"options":{"color":"#1c1c1e","density":300,"chips":["#8d8f96","#c8b98a"]}},"granite_tan":{"label":"Granite, Tan Brown","group":"India","generator":"terrazzo","reflectance":0.1,"options":{"color":"#5a3b34","density":220,"chips":["#2c2523","#9a6a55"]}},"granite_steel":{"label":"Granite, Steel Grey","group":"India","generator":"terrazzo","reflectance":0.14,"options":{"color":"#4a4f54","density":240,"chips":["#2f3337","#7d848c"]}},"granite_kashmir":{"label":"Granite, Kashmir White","group":"India","generator":"terrazzo","reflectance":0.45,"options":{"color":"#ded8c8","density":240,"chips":["#8d7f6a","#b9412f"]}},"red_oxide":{"label":"Red oxide (IPS)","group":"India","generator":"plain","reflectance":0.25,"options":{"color":"#a5462f"}},"green_oxide":{"label":"Green oxide (IPS)","group":"India","generator":"plain","reflectance":0.22,"options":{"color":"#4f6b52"}},"athangudi":{"label":"Athangudi tile","group":"India","generator":"checker","reflectance":0.3,"options":{"color":"#eadfb8","color2":"#2f6b6b","tileW":0.7}},"terracotta":{"label":"Terracotta","group":"India","generator":"tile","reflectance":0.2,"options":{"color":"#b5643c","tileW":1,"tileH":1,"groutPx":1.2}},"brick":{"label":"Brick paving","group":"Outdoor","generator":"brick","reflectance":0.2,"options":{"color":"#c98b6b","brickW":0.75,"brickH":0.35}},"paver":{"label":"Concrete pavers","group":"Outdoor","generator":"brick","reflectance":0.28,"options":{"color":"#c3c6c2","brickW":1.5,"brickH":0.75}},"cobble":{"label":"Cobblestone","group":"Outdoor","generator":"gravel","reflectance":0.2,"options":{"color":"#b9b6ae","density":170,"stoneScale":2.4}},"gravel":{"label":"Gravel","group":"Outdoor","generator":"gravel","reflectance":0.2,"options":{"color":"#d8d4cb","density":140}},"soil":{"label":"Bare soil","group":"Outdoor","generator":"soil","reflectance":0.12,"options":{"color":"#6b4a35","density":130}},"grass":{"label":"Grass / lawn","group":"Outdoor","generator":"grass","reflectance":0.08,"options":{"color":"#56853d","density":110}},"water_surface":{"label":"Water","group":"Outdoor","generator":"plain","reflectance":0.06,"options":{"color":"#7fb6d9"}},"oak_whitewashed":{"label":"Oak, whitewashed","group":"Wood","generator":"plank","reflectance":0.42,"options":{"color":"#e1d6c1","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_smoked":{"label":"Oak, smoked","group":"Wood","generator":"plank","reflectance":0.19,"options":{"color":"#89715a","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_honey":{"label":"Oak, honey","group":"Wood","generator":"plank","reflectance":0.29,"options":{"color":"#c19a60","plankWidth":0.55,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"oak_espresso":{"label":"Oak, espresso","group":"Wood","generator":"plank","reflectance":0.09,"options":{"color":"#514037","plankWidth":0.65,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"ash_natural":{"label":"Ash, natural","group":"Wood","generator":"plank","reflectance":0.37,"options":{"color":"#d8c7a5","plankWidth":0.55,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"birch":{"label":"Birch, pale","group":"Wood","generator":"plank","reflectance":0.39,"options":{"color":"#e0c6a0","plankWidth":0.45,"plankLength":4,"variation":0.14,"grain":3,"jointPx":0.55}},"cherry":{"label":"Cherry, warm red","group":"Wood","generator":"plank","reflectance":0.21,"options":{"color":"#ac7252","plankWidth":0.5,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"chestnut":{"label":"Chestnut","group":"Wood","generator":"plank","reflectance":0.23,"options":{"color":"#a98156","plankWidth":0.6,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"douglas_fir":{"label":"Douglas fir","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#cd9c69","plankWidth":0.5,"plankLength":7,"variation":0.14,"grain":3,"jointPx":0.55}},"pine_reclaimed":{"label":"Pine, reclaimed","group":"Wood","generator":"plank","reflectance":0.25,"options":{"color":"#ae8960","plankWidth":0.8,"plankLength":7,"variation":0.14,"grain":3,"jointPx":0.55}},"walnut_light":{"label":"Walnut, natural","group":"Wood","generator":"plank","reflectance":0.2,"options":{"color":"#967357","plankWidth":0.65,"plankLength":5,"variation":0.14,"grain":3,"jointPx":0.55}},"bamboo_carbonised":{"label":"Bamboo, carbonised","group":"Wood","generator":"plank","reflectance":0.24,"options":{"color":"#ae8756","plankWidth":0.3,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"wood_ebonised":{"label":"Timber, ebonised","group":"Wood","generator":"plank","reflectance":0.06,"options":{"color":"#393330","plankWidth":0.6,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"wood_greywashed":{"label":"Timber, greywashed","group":"Wood","generator":"plank","reflectance":0.3,"options":{"color":"#b9b3a8","plankWidth":0.7,"plankLength":6,"variation":0.14,"grain":3,"jointPx":0.55}},"parquet_oak_basket":{"label":"Oak, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.28,"options":{"color":"#bb9567","blockSize":1.5,"jointPx":0.6}},"parquet_oak_chevron":{"label":"Oak, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.28,"options":{"color":"#bb9567","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"parquet_walnut_basket":{"label":"Walnut, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.15,"options":{"color":"#78583e","blockSize":1.5,"jointPx":0.6}},"parquet_walnut_chevron":{"label":"Walnut, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.15,"options":{"color":"#78583e","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"parquet_smoked_basket":{"label":"Smoked oak, basket parquet","group":"Parquet","generator":"basketweave","reflectance":0.21,"options":{"color":"#8c7b65","blockSize":1.5,"jointPx":0.6}},"parquet_smoked_chevron":{"label":"Smoked oak, mitred chevron","group":"Parquet","generator":"chevron","reflectance":0.21,"options":{"color":"#8c7b65","plankLength":1.25,"plankWidth":0.3,"jointPx":0.6}},"porcelain_ivory":{"label":"Porcelain, ivory","group":"Ceramic & porcelain","generator":"tile","reflectance":0.55,"options":{"color":"#ebe4d8","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_greige":{"label":"Porcelain, greige","group":"Ceramic & porcelain","generator":"tile","reflectance":0.4,"options":{"color":"#c6bdb0","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_charcoal":{"label":"Porcelain, charcoal","group":"Ceramic & porcelain","generator":"tile","reflectance":0.12,"options":{"color":"#55595a","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_sand":{"label":"Porcelain, sand","group":"Ceramic & porcelain","generator":"tile","reflectance":0.44,"options":{"color":"#d5c7ac","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"porcelain_cotto":{"label":"Porcelain, cotto look","group":"Ceramic & porcelain","generator":"tile","reflectance":0.23,"options":{"color":"#ba7a59","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_white":{"label":"Ceramic, warm white","group":"Ceramic & porcelain","generator":"tile","reflectance":0.6,"options":{"color":"#f0ece3","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_sage":{"label":"Ceramic, sage","group":"Ceramic & porcelain","generator":"tile","reflectance":0.32,"options":{"color":"#a6b2a0","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"ceramic_blue":{"label":"Ceramic, slate blue","group":"Ceramic & porcelain","generator":"tile","reflectance":0.25,"options":{"color":"#80949c","tileW":2,"tileH":2,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"quarry_red":{"label":"Quarry tile, red","group":"Ceramic & porcelain","generator":"tile","reflectance":0.19,"options":{"color":"#a95f45","tileW":1,"tileH":1,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"quarry_brown":{"label":"Quarry tile, brown","group":"Ceramic & porcelain","generator":"tile","reflectance":0.14,"options":{"color":"#825a45","tileW":1,"tileH":1,"grout":"#b6b0a5","groutPx":0.8,"variation":0.09}},"hex_white":{"label":"Hexagon, chalk white","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.55,"options":{"color":"#e9e6dd","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_black":{"label":"Hexagon, charcoal","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.09,"options":{"color":"#3f4344","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_terracotta":{"label":"Hexagon, terracotta","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.23,"options":{"color":"#b97855","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_sage":{"label":"Hexagon, sage","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.33,"options":{"color":"#a0b09a","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_blue":{"label":"Hexagon, dusty blue","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.28,"options":{"color":"#8199a5","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"hex_sand":{"label":"Hexagon, sand","group":"Ceramic & porcelain","generator":"hexagon","reflectance":0.42,"options":{"color":"#d7c5a5","tileW":0.8,"grout":"#b9b2a7","groutPx":0.7,"variation":0.05}},"marble_carrara":{"label":"Carrara, white and grey","group":"Marble & travertine","generator":"marble","reflectance":0.58,"options":{"color":"#e8e8e3","veinColor":"#9ca2a1","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_carrara"}},"marble_calacatta":{"label":"Calacatta, warm gold","group":"Marble & travertine","generator":"marble","reflectance":0.6,"options":{"color":"#f0ebe0","veinColor":"#9c988d","veinColor2":"#b79a62","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_calacatta"}},"marble_statuario":{"label":"Statuario, cool white","group":"Marble & travertine","generator":"marble","reflectance":0.62,"options":{"color":"#f0f1ef","veinColor":"#8b9398","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_statuario"}},"marble_nero":{"label":"Nero Marquina, black and white","group":"Marble & travertine","generator":"marble","reflectance":0.08,"options":{"color":"#282d30","veinColor":"#d8d9d5","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_nero"}},"marble_emperador":{"label":"Emperador, dark brown","group":"Marble & travertine","generator":"marble","reflectance":0.17,"options":{"color":"#665044","veinColor":"#bda489","veinColor2":"#e0ceb1","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_emperador"}},"marble_crema":{"label":"Crema Marfil, cream","group":"Marble & travertine","generator":"marble","reflectance":0.47,"options":{"color":"#e1cfb0","veinColor":"#b5a48a","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_crema"}},"marble_crema_breccia":{"label":"Crema Breccia, cloudy cream with rust cracks","group":"Marble & travertine","generator":"marble","reflectance":0.44,"options":{"color":"#ddd3c2","veinColor":"#a8977f","veinColor2":"#bca98e","veins":10,"veinWidth":0.6,"veinOpacity":0.75,"clasts":260,"clastColor":"#e8e1d4","clastColor2":"#cdbfa8","clastScale":0.9,"crackle":80,"crackleColor":"#937052","spots":120,"spotColor":"#f4f0e8","seed":"marble_crema_breccia"}},"stone_grey_cloud":{"label":"Stone-look tile 4×2, cloudy grey","group":"Ceramic & porcelain","generator":"marble","reflectance":0.22,"options":{"color":"#86837d","veinColor":"#a9a59d","veins":6,"veinWidth":0.8,"veinOpacity":0.7,"clasts":220,"clastColor":"#9d9a93","clastColor2":"#6b6863","clastScale":1.1,"tileW":4,"tileH":2,"grout":"#5f5c58","groutPx":0.6,"seed":"stone_grey_cloud"}},"inlay_floral_lattice":{"label":"Inlay panel, floral border and lattice squares","group":"Inlay","generator":"inlay","reflectance":0.45,"options":{"color":"#efe8da","color2":"#57524c","color3":"#a8704a","cols":2,"rows":2,"borderFt":0.45,"latticeFt":0.26}},"marble_rosso":{"label":"Rosso, red marble","group":"Marble & travertine","generator":"marble","reflectance":0.2,"options":{"color":"#984f43","veinColor":"#d4a88e","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_rosso"}},"marble_verde":{"label":"Verde, green marble","group":"Marble & travertine","generator":"marble","reflectance":0.14,"options":{"color":"#405e52","veinColor":"#a1b5a0","veinColor2":"#d4d8c4","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_verde"}},"marble_pietra":{"label":"Pietra grey","group":"Marble & travertine","generator":"marble","reflectance":0.2,"options":{"color":"#66676a","veinColor":"#b8b8b3","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_pietra"}},"marble_pink":{"label":"Rose marble","group":"Marble & travertine","generator":"marble","reflectance":0.4,"options":{"color":"#d6b7b0","veinColor":"#a98986","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"marble_pink"}},"travertine_silver":{"label":"Travertine, silver","group":"Marble & travertine","generator":"marble","reflectance":0.36,"options":{"color":"#c2bfb3","veinColor":"#92948e","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"travertine_silver"}},"travertine_honey":{"label":"Travertine, honey","group":"Marble & travertine","generator":"marble","reflectance":0.36,"options":{"color":"#d1b184","veinColor":"#ad8c65","veins":45,"veinWidth":1.2,"veinOpacity":1.15,"seed":"travertine_honey"}},"limestone_cream":{"label":"Limestone, cream","group":"Natural stone","generator":"tile","reflectance":0.45,"options":{"color":"#d9d0b9","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"limestone_blue":{"label":"Limestone, blue-grey","group":"Natural stone","generator":"tile","reflectance":0.24,"options":{"color":"#858d8d","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"slate_multicolour":{"label":"Slate, warm multicolour","group":"Natural stone","generator":"tile","reflectance":0.21,"options":{"color":"#807a6b","tileW":1.5,"tileH":1,"groutPx":0.8,"variation":0.22}},"slate_green":{"label":"Slate, green","group":"Natural stone","generator":"tile","reflectance":0.2,"options":{"color":"#6d7a6f","tileW":1.5,"tileH":1,"groutPx":0.8,"variation":0.22}},"sandstone_buff":{"label":"Sandstone, buff","group":"Natural stone","generator":"tile","reflectance":0.36,"options":{"color":"#d0b38a","tileW":2,"tileH":1.5,"groutPx":0.8,"variation":0.22}},"sandstone_red":{"label":"Sandstone, red","group":"Natural stone","generator":"tile","reflectance":0.24,"options":{"color":"#b0755f","tileW":2,"tileH":1,"groutPx":0.8,"variation":0.22}},"basalt_large":{"label":"Basalt, large slabs","group":"Natural stone","generator":"tile","reflectance":0.12,"options":{"color":"#505658","tileW":3,"tileH":2,"groutPx":0.8,"variation":0.22}},"kota_brown":{"label":"Kota, brown","group":"Natural stone","generator":"tile","reflectance":0.29,"options":{"color":"#a29579","tileW":2,"tileH":2,"groutPx":0.8,"variation":0.22}},"tandur_blue":{"label":"Tandur, blue","group":"Natural stone","generator":"tile","reflectance":0.29,"options":{"color":"#8b9698","tileW":2,"tileH":2,"groutPx":0.8,"variation":0.22}},"terrazzo_cream":{"label":"Terrazzo, cream and earth","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.45,"options":{"color":"#e2d5bc","chips":["#a88766","#7e7367","#eee6d4"],"density":2200,"chipScale":1.8,"chipSides":5}},"terrazzo_blush":{"label":"Terrazzo, blush","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.36,"options":{"color":"#d7b8b0","chips":["#945f58","#ece0cd","#647976"],"density":2200,"chipScale":2,"chipSides":5}},"terrazzo_sage":{"label":"Terrazzo, sage","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.36,"options":{"color":"#b8c3ad","chips":["#687866","#e2d9ba","#929082"],"density":2200,"chipScale":1.6,"chipSides":5}},"terrazzo_charcoal":{"label":"Terrazzo, charcoal","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.15,"options":{"color":"#4c5255","chips":["#a4acac","#d5cbbb","#787775"],"density":2200,"chipScale":1.5,"chipSides":5}},"terrazzo_white_large":{"label":"Terrazzo, large marble chips","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.5,"options":{"color":"#eee7db","chips":["#b8aaa0","#535d60","#d0baa4"],"density":2200,"chipScale":3,"chipSides":5}},"terrazzo_blue":{"label":"Terrazzo, blue-grey","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.34,"options":{"color":"#a9bbc3","chips":["#506c7c","#e0dbcd","#849896"],"density":2200,"chipScale":1.8,"chipSides":5}},"granite_salt_pepper":{"label":"Granite, salt and pepper","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.32,"options":{"color":"#b7b9b7","chips":["#424747","#e6e4de","#8b9291"],"density":4800,"chipScale":0.45,"chipSides":5}},"granite_rose":{"label":"Granite, rose","group":"Terrazzo & granite","generator":"terrazzo","reflectance":0.27,"options":{"color":"#ba9b8c","chips":["#695d57","#dec2ab","#967b6a"],"density":4800,"chipScale":0.6,"chipSides":5}},"cement_indigo":{"label":"Cement tile, indigo and ivory","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e5ddc9","color2":"#3d5a72","color3":"#ae8050","tileW":0.8,"groutPx":0.65}},"cement_sage":{"label":"Cement tile, sage and chalk","group":"Patterned cement","generator":"encaustic","reflectance":0.36,"options":{"color":"#e7e3d5","color2":"#7b8e79","color3":"#b77c59","tileW":0.8,"groutPx":0.65}},"cement_terracotta":{"label":"Cement tile, terracotta and cream","group":"Patterned cement","generator":"encaustic","reflectance":0.32,"options":{"color":"#e4d6bb","color2":"#a65f46","color3":"#586f70","tileW":0.8,"groutPx":0.65}},"cement_mono":{"label":"Cement tile, charcoal and white","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e4e2d9","color2":"#424b50","color3":"#a8a397","tileW":0.8,"groutPx":0.65}},"athangudi_red":{"label":"Athangudi-inspired floral, red","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e5d1a7","color2":"#973c35","color3":"#d4a345","tileW":0.8,"groutPx":0.65}},"athangudi_green":{"label":"Athangudi-inspired floral, green","group":"Patterned cement","generator":"encaustic","reflectance":0.3,"options":{"color":"#e1d5ad","color2":"#35685b","color3":"#a8563f","tileW":0.8,"groutPx":0.65}},"sisal_natural":{"label":"Sisal, natural","group":"Textile & natural fibre","generator":"weave","reflectance":0.29,"options":{"color":"#c5ae82","color2":"#aa9064","threadWidth":0.1}},"jute_wheat":{"label":"Jute, wheat","group":"Textile & natural fibre","generator":"weave","reflectance":0.28,"options":{"color":"#c4a572","color2":"#9e8054","threadWidth":0.12}},"seagrass":{"label":"Seagrass, olive straw","group":"Textile & natural fibre","generator":"weave","reflectance":0.26,"options":{"color":"#b1ae82","color2":"#8d916b","threadWidth":0.1}},"wool_cream":{"label":"Wool, cream","group":"Textile & natural fibre","generator":"weave","reflectance":0.4,"options":{"color":"#ded5c3","color2":"#c1b59e","threadWidth":0.065}},"wool_greige":{"label":"Wool, greige","group":"Textile & natural fibre","generator":"weave","reflectance":0.29,"options":{"color":"#b6ab9d","color2":"#978b7e","threadWidth":0.065}},"carpet_navy":{"label":"Woven carpet, navy","group":"Textile & natural fibre","generator":"weave","reflectance":0.12,"options":{"color":"#43566b","color2":"#2d4055","threadWidth":0.07}},"carpet_moss":{"label":"Woven carpet, moss","group":"Textile & natural fibre","generator":"weave","reflectance":0.2,"options":{"color":"#78806b","color2":"#5a6350","threadWidth":0.07}},"carpet_rust":{"label":"Woven carpet, rust","group":"Textile & natural fibre","generator":"weave","reflectance":0.22,"options":{"color":"#a86e52","color2":"#81503b","threadWidth":0.07}},"carpet_charcoal":{"label":"Woven carpet, charcoal","group":"Textile & natural fibre","generator":"weave","reflectance":0.1,"options":{"color":"#53575a","color2":"#3c4043","threadWidth":0.07}},"tatami_woven":{"label":"Woven rush, tatami tone","group":"Textile & natural fibre","generator":"weave","reflectance":0.3,"options":{"color":"#bfc095","color2":"#9ba273","threadWidth":0.08}},"microcement_chalk":{"label":"Microcement, chalk","group":"Concrete & oxide","generator":"speckle","reflectance":0.48,"options":{"color":"#dfdcd3","density":180}},"microcement_greige":{"label":"Microcement, greige","group":"Concrete & oxide","generator":"speckle","reflectance":0.34,"options":{"color":"#b6ad9f","density":180}},"microcement_clay":{"label":"Microcement, clay","group":"Concrete & oxide","generator":"speckle","reflectance":0.29,"options":{"color":"#bb9681","density":180}},"microcement_graphite":{"label":"Microcement, graphite","group":"Concrete & oxide","generator":"speckle","reflectance":0.18,"options":{"color":"#686c6c","density":180}},"concrete_warm":{"label":"Concrete, warm grey","group":"Concrete & oxide","generator":"speckle","reflectance":0.34,"options":{"color":"#b7b2a7","density":180}},"concrete_dark":{"label":"Concrete, dark grey","group":"Concrete & oxide","generator":"speckle","reflectance":0.23,"options":{"color":"#7e8484","density":180}},"oxide_yellow":{"label":"Oxide cement, ochre","group":"Concrete & oxide","generator":"speckle","reflectance":0.3,"options":{"color":"#bf974e","density":180}},"oxide_black":{"label":"Oxide cement, black","group":"Concrete & oxide","generator":"speckle","reflectance":0.08,"options":{"color":"#434645","density":180}},"linoleum_sage":{"label":"Linoleum, sage","group":"Resilient & utility","generator":"speckle","reflectance":0.34,"options":{"color":"#a6b29c","density":160}},"linoleum_ochre":{"label":"Linoleum, ochre","group":"Resilient & utility","generator":"speckle","reflectance":0.33,"options":{"color":"#c8a15b","density":160}},"linoleum_blue":{"label":"Linoleum, denim","group":"Resilient & utility","generator":"speckle","reflectance":0.27,"options":{"color":"#7793a3","density":160}},"linoleum_greige":{"label":"Linoleum, greige","group":"Resilient & utility","generator":"speckle","reflectance":0.36,"options":{"color":"#bdb3a2","density":160}},"rubber_grey":{"label":"Rubber studs, grey","group":"Resilient & utility","generator":"stud","reflectance":0.24,"options":{"color":"#82898c","spacing":0.16}},"rubber_terracotta":{"label":"Rubber studs, terracotta","group":"Resilient & utility","generator":"stud","reflectance":0.21,"options":{"color":"#a46c54","spacing":0.16}},"rubber_blue":{"label":"Rubber studs, blue","group":"Resilient & utility","generator":"stud","reflectance":0.19,"options":{"color":"#4e728c","spacing":0.16}},"epoxy_flake":{"label":"Epoxy, grey flake","group":"Resilient & utility","generator":"terrazzo","reflectance":0.38,"options":{"color":"#b5babe","density":2200,"chipScale":0.5,"chips":["#697277","#e1e4e1","#909898"],"chipSides":5}},"lvt_warm_oak":{"label":"LVT, warm oak","group":"Resilient & utility","generator":"plank","reflectance":0.28,"options":{"color":"#c1a175","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"lvt_bleached":{"label":"LVT, bleached oak","group":"Resilient & utility","generator":"plank","reflectance":0.36,"options":{"color":"#d4c6ae","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"spc_walnut":{"label":"SPC, walnut look","group":"Resilient & utility","generator":"plank","reflectance":0.18,"options":{"color":"#8a6b52","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"laminate_grey":{"label":"Laminate, driftwood","group":"Resilient & utility","generator":"plank","reflectance":0.28,"options":{"color":"#a7a49b","plankWidth":0.6,"plankLength":4,"grain":2,"variation":0.06,"jointPx":0.45}},"deck_teak":{"label":"Decking, teak","group":"Outdoor","generator":"deck","reflectance":0.22,"options":{"color":"#aa7e4d","boardWidth":0.45}},"deck_ipe":{"label":"Decking, ipe","group":"Outdoor","generator":"deck","reflectance":0.14,"options":{"color":"#76573c","boardWidth":0.45}},"deck_composite_grey":{"label":"Composite decking, grey","group":"Outdoor","generator":"deck","reflectance":0.26,"options":{"color":"#949593","boardWidth":0.45}},"deck_weathered":{"label":"Decking, weathered silver","group":"Outdoor","generator":"deck","reflectance":0.3,"options":{"color":"#aaa69b","boardWidth":0.45}},"paver_clay_red":{"label":"Clay pavers, red","group":"Outdoor","generator":"brick","reflectance":0.21,"options":{"color":"#a66a50","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_clay_buff":{"label":"Clay pavers, buff","group":"Outdoor","generator":"brick","reflectance":0.34,"options":{"color":"#c6ab7c","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_charcoal":{"label":"Pavers, charcoal","group":"Outdoor","generator":"brick","reflectance":0.16,"options":{"color":"#61696a","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"paver_sand":{"label":"Pavers, sandstone tone","group":"Outdoor","generator":"brick","reflectance":0.36,"options":{"color":"#c8b696","brickW":0.8,"brickH":0.4,"grout":"#aaa498"}},"herringbone_oak":{"label":"oak, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.28,"options":{"color":"#bb9567","plankLength":1.5,"plankWidth":0.3,"angle":45}},"herringbone_walnut":{"label":"walnut, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.15,"options":{"color":"#78583e","plankLength":1.5,"plankWidth":0.3,"angle":45}},"herringbone_ash":{"label":"ash, herringbone","group":"Parquet","generator":"herringbone","reflectance":0.36,"options":{"color":"#d6c5a3","plankLength":1.5,"plankWidth":0.3,"angle":45}}}},"controls":{"schemaVersion":2,"designs":{"sheet":{"label":"Bottom sheet","surface":"sheet","anchor":"bottom","size":{"width":"min(560px, 94vw)","maxHeight":"70vh"},"columns":3,"density":"comfortable","animation":"slide-up","backdrop":true,"grabBar":true},"rail":{"label":"Side rail","surface":"drawer","anchor":"right","size":{"width":"340px","maxHeight":"100%"},"columns":2,"density":"comfortable","animation":"slide-in","backdrop":false,"grabBar":false},"dock":{"label":"Docked panel","surface":"inline","anchor":"side","size":{"width":"320px"},"columns":2,"density":"comfortable","animation":"none","backdrop":false,"grabBar":false,"persistent":true},"popover":{"label":"Popover at the room","surface":"popover","anchor":"room","size":{"width":"300px","maxHeight":"50vh"},"columns":2,"density":"compact","animation":"fade","backdrop":true,"grabBar":false},"bar":{"label":"Compact bar","surface":"bar","anchor":"bottom","size":{"width":"100%","height":"62px"},"columns":0,"density":"compact","animation":"slide-up","backdrop":false,"grabBar":false,"inlineSections":true},"grid":{"label":"Tile grid","surface":"modal","anchor":"center","size":{"width":"min(880px, 94vw)","maxHeight":"82vh"},"columns":4,"density":"comfortable","animation":"fade","backdrop":true,"grabBar":false,"tiles":true,"flattenSections":true},"fullscreen":{"label":"Full screen","surface":"modal","anchor":"center","size":{"width":"100vw","maxHeight":"100vh"},"columns":5,"density":"comfortable","animation":"fade","backdrop":false,"grabBar":false}},"shortcutSchema":{"id":"unique within its layer; used to override or hide an inherited shortcut from a nearer one","label":"what the button says","entity":"the entity it acts on. Alone, its domain decides what a tap does — see domainActions below","service":"domain.service to call instead of the domain default, e.g. script.turn_on","data":"extra service data, e.g. {\"speed\": 3} for a script that takes variables","state":"the entity that decides whether the button looks lit; defaults to `entity`","slot":"header | section   (default: section)","section":"which section it lands in when slot is section (default: shortcuts)","confirm":"true to ask before running it","enabled":"false to hide one inherited from a further layer","order":"sort position within its row"},"domainActions":{"default":{"control":"toggle","tap":"toggle","onRule":"on"},"byDomain":{"light":{"control":"toggle","tap":"toggle"},"switch":{"control":"toggle","tap":"toggle"},"fan":{"control":"toggle","tap":"toggle"},"siren":{"control":"toggle","tap":"toggle"},"humidifier":{"control":"toggle","tap":"toggle"},"valve":{"control":"toggle","tap":"toggle"},"climate":{"control":"toggle","tap":"toggle","onRule":"notOff"},"media_player":{"control":"toggle","tap":{"service":"media_player.media_play_pause"},"offStates":["off","idle","standby"]},"cover":{"control":"toggle","tap":"toggle","offStates":["closed","closing"]},"lock":{"control":"toggle","tap":{"service":"lock.unlock"},"alt":{"service":"lock.lock"},"altLabel":"Lock","offStates":["locked","locking"]},"vacuum":{"control":"toggle","tap":"toggle","offStates":["off","idle","docked"]},"camera":{"control":"button","onRule":"notOff","verb":"View"},"scene":{"control":"button","tap":{"service":"scene.turn_on"},"onRule":"momentary","verb":"Activate"},"script":{"control":"button","tap":{"service":"script.turn_on"},"alt":{"service":"script.turn_off"},"verb":"Run"},"automation":{"control":"toggle","tap":"toggle","alt":{"service":"automation.trigger"},"altLabel":"Run now"},"input_boolean":{"control":"toggle","tap":"toggle"},"input_button":{"control":"button","tap":{"service":"input_button.press"},"onRule":"momentary","verb":"Press"},"button":{"control":"button","tap":{"service":"button.press"},"onRule":"momentary","verb":"Press"},"input_number":{"control":"number","onRule":"numeric","set":{"service":"input_number.set_value","field":"value"},"range":{"min":"min","max":"max","step":"step"}},"number":{"control":"number","onRule":"numeric","set":{"service":"number.set_value","field":"value"},"range":{"min":"min","max":"max","step":"step"}},"input_select":{"control":"select","onRule":"never","set":{"service":"input_select.select_option","field":"option"},"optionsFrom":"options"},"select":{"control":"select","onRule":"never","set":{"service":"select.select_option","field":"option"},"optionsFrom":"options"},"input_text":{"control":"text","onRule":"never","set":{"service":"input_text.set_value","field":"value"}},"text":{"control":"text","onRule":"never","set":{"service":"text.set_value","field":"value"}},"counter":{"control":"button","tap":{"service":"counter.increment"},"alt":{"service":"counter.reset"},"altLabel":"Reset","onRule":"numeric","verb":"Count"},"timer":{"control":"button","tap":{"service":"timer.start"},"alt":{"service":"timer.cancel"},"altLabel":"Cancel","offStates":["idle"],"verb":"Start"},"input_datetime":{"control":"readout","onRule":"never"},"schedule":{"control":"readout"},"sensor":{"control":"readout","onRule":"numeric"},"binary_sensor":{"control":"readout"},"person":{"control":"readout","onRule":"never"},"device_tracker":{"control":"readout","onRule":"never"}}},"default":{"enabled":true,"design":"sheet","openOn":{"chipTap":true,"floorTap":true,"chipHold":"allOn","markerHold":"moreInfo","markerTap":"auto"},"dismiss":{"close":true,"backdrop":true,"escape":true,"grabBar":true,"retap":true},"header":{"show":true,"showCount":true,"countFormat":"{on} of {total} on","buttons":[{"id":"all_on","label":"All on","action":"allOn","enabled":true},{"id":"all_off","label":"All off","action":"allOff","enabled":true},{"id":"details","label":"Details","action":"moreInfo","target":"master","enabled":true},{"id":"close","label":"Close","action":"close","enabled":true}]},"sections":[{"id":"brightness","type":"brightness","label":"Brightness","enabled":true,"filter":{"domains":["light"]}},{"id":"groups","type":"groups","label":"Groups","enabled":true,"groupBy":"type"},{"id":"lights","type":"entities","label":"Lights","enabled":true,"source":"lights","swatch":true,"shortLabels":true,"filter":{"sort":"name"}},{"id":"devices","type":"entities","label":"Devices","enabled":true,"source":"devices","swatch":false,"shortLabels":true,"filter":{"onlyControllable":true,"sort":"name"}},{"id":"sensors","type":"entities","label":"Sensors","enabled":false,"source":"devices","readOnly":true,"filter":{"kinds":["device"],"domains":["sensor","binary_sensor"],"sort":"name"}},{"id":"scenes","type":"entities","label":"Scenes","enabled":true,"sources":[{"source":"shortcuts","filter":{"domains":["scene","script"]}},{"source":"catalogue","filter":{"domains":["scene","script"],"match":"@room","matchMode":"word"}}],"filter":{"sort":"name"}},{"id":"automations","type":"entities","label":"Automations","enabled":false,"sources":[{"source":"shortcuts","filter":{"domains":["automation"]}},{"source":"catalogue","filter":{"domains":["automation"],"match":"@room","matchMode":"word"}}],"filter":{"sort":"name"}},{"id":"shortcuts","type":"entities","label":"Shortcuts","enabled":true,"sources":[{"source":"shortcuts","filter":{"excludeDomains":["scene","script","automation"]}},{"source":"all","filter":{"kinds":["logic"]}}],"filter":{"sort":"none"}},{"id":"climate","type":"entities","label":"Climate","enabled":false,"source":"all","filter":{"domains":["climate","fan","humidifier"],"sort":"name"}},{"id":"covers","type":"entities","label":"Covers","enabled":false,"source":"all","filter":{"domains":["cover"],"sort":"name"}},{"id":"everything","type":"entities","label":"Everything here","enabled":false,"source":"all","filter":{"hideUnavailable":true,"sort":"type"}},{"id":"extras","type":"entities","label":"More","enabled":false,"source":"explicit","entities":[]}]},"presets":{"full":{},"lights_only":{"sections":[{"id":"brightness","enabled":true},{"id":"groups","enabled":true},{"id":"lights","enabled":true},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"compact":{"design":"bar","header":{"showCount":false,"buttons":[{"id":"all_on","enabled":true},{"id":"all_off","enabled":true},{"id":"details","enabled":false},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"everything_grid":{"design":"grid","sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":false},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":true},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":true},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":true},{"id":"extras","enabled":false}]},"logic":{"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":true},{"id":"automations","enabled":true},{"id":"shortcuts","enabled":true},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"docked":{"design":"dock"},"popover_quick":{"design":"popover","header":{"showCount":true,"buttons":[{"id":"all_on","enabled":true},{"id":"all_off","enabled":true},{"id":"details","enabled":false},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":true},{"id":"groups","enabled":true},{"id":"lights","enabled":false},{"id":"devices","enabled":false},{"id":"sensors","enabled":false},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"readonly":{"header":{"buttons":[{"id":"all_on","enabled":false},{"id":"all_off","enabled":false},{"id":"details","enabled":true},{"id":"close","enabled":true}]},"sections":[{"id":"brightness","enabled":false},{"id":"groups","enabled":false},{"id":"lights","enabled":true},{"id":"devices","enabled":true},{"id":"sensors","enabled":true},{"id":"scenes","enabled":false},{"id":"automations","enabled":false},{"id":"shortcuts","enabled":false},{"id":"climate","enabled":false},{"id":"covers","enabled":false},{"id":"everything","enabled":false},{"id":"extras","enabled":false}]},"disabled":{"enabled":false}}}};
+  const FPS_CARD_CSS = "\n:host { display: block; }\n.fps-card {\n  position: relative;\n  width: 100%; margin: 0 auto; box-sizing: border-box;\n  background: var(--ha-card-background, var(--card-background-color, #fff));\n  border-radius: var(--ha-card-border-radius, 12px);\n  box-shadow: var(--ha-card-box-shadow, none);\n  border: var(--ha-card-border-width, 1px) solid var(--ha-card-border-color, transparent);\n  overflow: hidden;\n}\n.fps-head {\n  display: flex; align-items: center; gap: 10px; flex-wrap: nowrap;\n  padding: 12px 16px 8px;\n  color: var(--primary-text-color, #222);\n}\n.fps-title {\n  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-size: 17px; font-weight: 600;\n}\n.fps-sub {\n  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;\n  font-size: 12.5px; color: var(--secondary-text-color, #666);\n}\n.fps-zoomctl { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: 0 0 auto; }\n.fps-zoomctl button {\n  display: flex; align-items: center; justify-content: center;\n  width: 30px; height: 30px; padding: 0; border-radius: 9px;\n  border: 1px solid var(--fps-line, var(--divider-color, #d6dae2));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f3f5f8));\n  color: var(--fps-ink, var(--primary-text-color, #222));\n  font: inherit; font-size: 16px; line-height: 1; cursor: pointer;\n}\n.fps-zoomctl button[disabled] { opacity: .38; cursor: default; }\n.fps-zoom-level {\n  min-width: 34px; text-align: center; color: var(--fps-ink-soft, var(--secondary-text-color, #666));\n  font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;\n}\n/* Nothing to put back while the plan is already fitted. */\n.fps-zoomctl.fps-fit .fps-zoom-fit { display: none; }\n/* Zoom is a transform written against a 0 0 origin (card-runtime.js, pan/zoom).\n   will-change only while the view moves: kept on, the plan would stay the soft\n   bitmap it was first painted as however far in it is zoomed. */\n.fps-plan { line-height: 0; overflow: hidden; touch-action: pan-y; }\n/* The plan is a stack of slices (card-runtime.js, paintPlan) inside one\n   frame with the plan's own proportions (fitFrame): the SVG below the light,\n   the light canvases, and the SVG above, all filling that frame exactly. The\n   stack is what pans and zooms. Only the top slice takes the pointer. */\n.fps-stack { position: relative; width: 100%; height: auto; display: block; transform-origin: 0 0; }\n.fps-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }\n.fps-frame > .fps-slice { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: block; pointer-events: none; }\n.fps-frame > .fps-slice:last-child { pointer-events: auto; }\n.fps-frame > .fps-light { position: absolute; pointer-events: none; }\n.fps-stack.fps-zooming { will-change: transform; }\n/* Off screen or in a hidden tab: every animation in the plan holds still\n   (card-runtime.js, watchVisibility). Important, because each animated class\n   sets the animation shorthand, which would put play-state back to running. */\n.fps-stack.fps-still, .fps-stack.fps-still * { animation-play-state: paused !important; }\n.fps-stack.fps-smooth { transition: transform 220ms ease; }\n@media (prefers-reduced-motion: reduce) { .fps-stack.fps-smooth { transition: none; } }\n.fps-plan.fps-pannable { cursor: grab; }\n.fps-plan.fps-pannable:active { cursor: grabbing; }\n\n/* Tap targets. Transparent, generous, and above everything — the visible disc\n * is about half the radius of the circle you can actually hit. */\n.fps-hits { pointer-events: all; }\n.fps-hit { cursor: pointer; }\n.fps-hit-room { fill: transparent; }\n.fps-hit:active { opacity: 1; }\n\n/* ---- control surface ---- */\n.fps-surface[hidden] { display: none; }\n/* The veil is the theme's scrim token at 30%, not a fixed black: a dark theme\n   wants a deeper veil than a light one. */\n.fps-backdrop { position: absolute; inset: 0; background: rgba(14,20,36,.30); background: color-mix(in srgb, var(--fps-scrim, #0e1424) 30%, transparent); }\n.fps-panel {\n  position: absolute; z-index: 2;\n  /* border-box, because the width is often 100% and the padding would\n     otherwise push the panel wider than the card that contains it — which on a\n     phone means the right-hand column of tiles is cut off the screen. */\n  box-sizing: border-box;\n  width: var(--fps-w); max-width: 100%; max-height: var(--fps-maxh); overflow: auto;\n  background: var(--fps-surface, var(--card-background-color, #fff));\n  color: var(--fps-ink, var(--primary-text-color, #222));\n  border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.28);\n  padding: 10px 14px 16px;\n}\n/* Centred by margins, not by a translate: the slide-up animation is itself a\n   transform, and it replaced the centring — a phone saw the sheet half off the\n   right-hand edge for as long as the animation held. */\n.fps-anchor-bottom .fps-panel { left: 0; right: 0; bottom: 0; margin: 0 auto; border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(16,22,38,.26); }\n\n/* The sheet is fixed to the bottom of the screen,\n   over a veil across the whole page, never inside the plan card — there it\n   covered the very room it was about, and a sheet taller than the card lost\n   its own header above the card's top edge. One sheet, centred, however wide\n   the screen; its header stays put while its tiles scroll. */\n.fps-surface-sheet .fps-backdrop { position: fixed; z-index: 9998; }\n.fps-surface-sheet .fps-panel {\n  position: fixed; z-index: 9999;\n  width: min(var(--fps-w), calc(100vw - 16px)); max-width: none;\n  max-height: min(var(--fps-maxh), 560px);\n  padding: 0 14px calc(14px + env(safe-area-inset-bottom, 0px));\n  border-radius: 22px 22px 0 0; overscroll-behavior: contain;\n}\n.fps-surface-sheet .fps-grab { margin: 0 auto; padding: 8px 0 6px; background-clip: content-box; height: 4px; box-sizing: content-box; }\n.fps-surface-sheet .fps-panel-head {\n  position: sticky; top: 0; z-index: 1; margin: 0 -14px 8px; padding: 4px 14px 8px;\n  background: var(--fps-surface, var(--card-background-color, #fff));\n  border-bottom: 1px solid var(--fps-line, var(--divider-color, #e6e9ef));\n}\n@keyframes fpsSheetUp { from { transform: translateY(100%); } to { transform: none; } }\n.fps-surface-sheet .fps-anim-slide-up { animation: fpsSheetUp .24s cubic-bezier(.32,.72,.28,1); }\n.fps-opening .fps-backdrop { animation: fpsSurfaceFade .2s ease-out; }\n.fps-anchor-right .fps-panel  { right: 0; top: 0; bottom: 0; max-height: 100%; border-radius: 16px 0 0 16px; }\n.fps-anchor-center .fps-panel { left: 50%; top: 50%; transform: translate(-50%, -50%); }\n.fps-surface-inline { position: static; }\n.fps-surface-inline .fps-panel { position: static; width: 100%; max-height: none; box-shadow: none; border-top: 1px solid var(--fps-line, var(--divider-color, #e0e0e0)); border-radius: 0; }\n.fps-surface-bar .fps-panel { left: 0; right: 0; bottom: 0; width: 100%; transform: none; border-radius: 0; padding: 8px 12px; }\n.fps-surface-bar .fps-section-label { display: none; }\n/* inlineSections: sections run ALONG the panel rather than stacking. It is\n * what makes a one-strip surface able to carry more than a single section —\n * stacked, the second one is already off the bottom of a 62px bar. Each\n * section keeps its own grid; only their arrangement changes. */\n.fps-panel.fps-inline { display: flex; align-items: center; gap: 12px; overflow-x: auto; }\n.fps-panel.fps-inline .fps-section { margin-top: 0; flex: 0 0 auto; }\n.fps-panel.fps-inline .fps-panel-head { margin-bottom: 0; flex: 0 0 auto; }\n.fps-panel.fps-inline .fps-btns { margin-left: 0; flex-wrap: nowrap; }\n\n/* density: how tight the surface sits. A popover anchored to one room has\n * room for a handful of controls and should not spend a third of it on\n * padding; a full-screen sheet can breathe. */\n.fps-density-compact .fps-section { margin-top: 8px; }\n.fps-density-compact .fps-panel-head { margin-bottom: 6px; }\n.fps-density-compact .fps-tile { padding: 5px 7px; font-size: 12px; }\n.fps-density-compact .fps-btn { padding: 3px 8px; font-size: 12px; }\n\n/* animation: how the surface arrives, named by the design. A sheet rises, a\n * rail slides in from its edge, a modal fades, a docked panel does neither\n * because it never went anywhere. Every one of them is dropped wholesale for a\n * viewer who has asked for reduced motion — the same rule the plan's own\n * animations follow. */\n@keyframes fpsSurfaceUp { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }\n@keyframes fpsSurfaceIn { from { transform: translateX(12px); opacity: 0; } to { transform: none; opacity: 1; } }\n@keyframes fpsSurfaceFade { from { opacity: 0; } to { opacity: 1; } }\n.fps-anim-slide-up { animation: fpsSurfaceUp .18s ease-out; }\n.fps-anim-slide-in { animation: fpsSurfaceIn .18s ease-out; }\n.fps-anim-fade { animation: fpsSurfaceFade .16s ease-out; }\n/* The centred designs are already translated to sit in the middle, so an\n * animation that also transforms them would fight the positioning. */\n.fps-anchor-center .fps-anim-slide-up, .fps-anchor-center .fps-anim-slide-in { animation: fpsSurfaceFade .16s ease-out; }\n@media (prefers-reduced-motion: reduce) {\n  .fps-anim-slide-up, .fps-anim-slide-in, .fps-anim-fade { animation: none; }\n}\n\n.fps-grab { width: 38px; height: 4px; border-radius: 2px; margin: 2px auto 10px; background: var(--fps-line, var(--divider-color, #ccc)); cursor: pointer; }\n.fps-panel-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }\n.fps-room { font-size: 16px; font-weight: 600; }\n.fps-count { font-size: 12.5px; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); }\n.fps-btns { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }\n/* The room sheet's controls, in the look the hand-built card this replaces\n * had settled on: soft pills and tiles, a warm tint for a light that is on\n * (and for All on, the button that makes them so), and a filled accent tile\n * for a running DEVICE — a fan or an AC is a different kind of \"on\" from a\n * lamp, and the two read apart at a glance.\n *\n * Every colour is the APP THEME's, set on the card as --fps-* properties by\n * the runtime (surface, ink, lines, accent, lamp), with Home Assistant's own\n * variables behind them — so a sheet opened over a Frosted plan is Frosted,\n * one over Blueprint is Blueprint, and a house's own CSS still wins. The\n * plain amber declarations stay first for a browser without color-mix(). */\n.fps-btn {\n  font: inherit; font-size: 12px; font-weight: 600; padding: 6px 12px; cursor: pointer;\n  border-radius: 999px; border: 1px solid var(--fps-line, var(--divider-color, #d6dae2));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f3f5f8)); color: var(--fps-ink, var(--primary-text-color, #222));\n  -webkit-tap-highlight-color: transparent;\n}\n.fps-btn:hover { border-color: var(--fps-accent, var(--primary-color, #3d7bd6)); }\n.fps-btn[data-action=\"allOn\"], .fps-btn.on {\n  background: #f6b73c22; border-color: #f6b73c88;\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 16%, transparent);\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 58%, transparent);\n}\n\n.fps-section { margin-top: 10px; }\n.fps-section-label { font-size: 10.5px; letter-spacing: .6px; text-transform: uppercase; color: var(--fps-ink-soft, var(--secondary-text-color, #777)); margin-bottom: 4px; }\n.fps-slider-row { display: flex; align-items: center; gap: 8px; }\n.fps-slider { width: 100%; flex: 1 1 120px; min-width: 0; accent-color: var(--fps-accent, var(--primary-color, #3d7bd6)); }\n.fps-pct { font-size: 11.5px; font-weight: 600; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }\n.fps-grid { display: grid; grid-template-columns: repeat(var(--fps-cols, 3), minmax(0, 1fr)); gap: 5px; }\n.fps-tile {\n  display: flex; align-items: center; gap: 6px; min-width: 0;\n  font: inherit; font-size: 12px; text-align: left; cursor: pointer;\n  padding: 7px 9px; border-radius: 10px;\n  border: 1px solid var(--fps-line, var(--divider-color, #e2e5eb));\n  background: var(--fps-surface-2, var(--secondary-background-color, #f6f7f9)); color: var(--fps-ink, var(--primary-text-color, #222));\n}\n.fps-tile.on {\n  border-color: #f6b73c88; background: #f6b73c22; font-weight: 600;\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 58%, transparent);\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 16%, transparent);\n}\n.fps-tile.on.fps-tile-device {\n  background: var(--fps-live, var(--primary-color, #5b67d8)); border-color: var(--fps-live, var(--primary-color, #5b67d8));\n  color: var(--fps-accent-ink, var(--text-primary-color, #fff));\n}\n/* A reading on a filled tile takes the tile's own ink. In the soft grey every\n   other tile uses, a presence sensor's \"on\" was grey on blue and unreadable. */\n.fps-tile.on.fps-tile-device .fps-tile-value { color: inherit; opacity: .82; }\n.fps-tile.dead { opacity: .45; border-style: dashed; }\n.fps-tile-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }\n.fps-inline .fps-tile-label { white-space: nowrap; }\n.fps-panel button { touch-action: manipulation; }\n.fps-btn[aria-busy=\"true\"] { border-style: dashed; }\n.fps-btn:disabled { opacity: .55; cursor: default; }\n.fps-tile-value { margin-left: auto; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); font-variant-numeric: tabular-nums; }\n/* The ring is the THEME's soft ink, not Home Assistant's divider: a glass HA\n   theme sets that divider to a faint near-white (Frosted Glass Light is\n   rgba(224,224,224,.3)), which drew every off lamp as an invisible circle and\n   every cool-white lamp as a white dot on a white sheet (user, 2026-09-15). */\n.fps-swatch {\n  width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; box-sizing: border-box;\n  border: 1.5px solid #6c769080;\n  border-color: color-mix(in srgb, var(--fps-ink-soft, var(--secondary-text-color, #6c7690)) 60%, transparent);\n  border-color: var(--fps-swatch-ring, color-mix(in srgb, var(--fps-ink-soft, var(--secondary-text-color, #6c7690)) 60%, transparent));\n}\n.fps-tiles .fps-tile { flex-direction: column; align-items: flex-start; min-height: 62px; }\n\n/* A tile that is one of the user's own shortcuts rather than an entity the room\n * happens to contain. Marked, not restyled: it behaves the same, and a row of\n * two visual languages reads as two rows. */\n.fps-tile.fps-shortcut { border-style: solid; }\n\n/* A scene and a script FIRE — they have no on-state to hold —\n * so they never take the lit background a switch does, and are marked as\n * momentary by their shape instead: fully rounded, like the header buttons. */\n.fps-tile-button { border-radius: 999px; justify-content: center; text-align: center; }\n.fps-tile-button .fps-tile-label { flex: 0 1 auto; }\n.fps-tile-readout { cursor: default; }\n\n/* A settable helper is a label with a control under it, so it needs the column\n * a switch does not — and it must not be a <button>, or every drag of the\n * slider would also count as a press. */\n.fps-tile-number, .fps-tile-select, .fps-tile-text {\n  flex-direction: column; align-items: stretch; gap: 4px; cursor: default;\n}\n.fps-tile-number .fps-tile-label, .fps-tile-select .fps-tile-label, .fps-tile-text .fps-tile-label { cursor: pointer; }\n.fps-tile-number .fps-tile-value { margin-left: 0; text-align: right; font-size: 11.5px; }\n.fps-select, .fps-input {\n  font: inherit; font-size: 12.5px; width: 100%; box-sizing: border-box;\n  padding: 4px 6px; border-radius: 7px; color: inherit;\n  border: 1px solid var(--fps-line, var(--divider-color, #ddd));\n  background: var(--fps-surface, var(--card-background-color, transparent));\n}\n\n/* What a marker is, without tapping it. Above the plan, never under the\n   pointer, and it does not take pointer events — a tooltip that swallows the\n   click it is describing is worse than none. */\n.fps-tip {\n  position: absolute; z-index: 3; pointer-events: none;\n  padding: 4px 8px; border-radius: 7px; max-width: 240px;\n  font-size: 12px; line-height: 1.35; white-space: nowrap;\n  overflow: hidden; text-overflow: ellipsis;\n  background: var(--fps-ink, var(--primary-text-color, #222));\n  color: var(--fps-surface, var(--card-background-color, #fff));\n  box-shadow: 0 4px 14px rgba(0,0,0,.22);\n}\n.fps-tip[hidden] { display: none; }\n\n/* ------------------------------------------------------- overview cards */\n\n/* The house card is the status bar the hand-built \"pulse\" hero was, and keeps\n * its proportions: a glass shell holding the name row, the counts line and the\n * reading pills, with the household as pills of their own beside it. Three\n * layouts by width — see the media queries at the end. The white-glass values\n * are fallbacks behind custom properties, so a dark theme can set its own. */\n.fps-house {\n  display: grid; grid-template-columns: minmax(0, 1fr) 132px; gap: 12px; align-items: stretch;\n  color: var(--primary-text-color, #222);\n}\n.fps-house.no-people { grid-template-columns: minmax(0, 1fr); }\n.fps-house-shell { min-width: 0; padding: 9px 14px 12px; border-radius: 26px; overflow: visible; }\n.fps-house-line { display: flex; align-items: center; min-width: 0; max-width: 100%; }\n.fps-house.collapsed { grid-template-columns: minmax(0, 1fr); }\n.fps-house.collapsed .fps-house-shell { padding-block: 4px; }\n.fps-house.collapsed .fps-house-line { width: 100%; }\n.fps-house.collapsed .fps-counts, .fps-house.collapsed .fps-chips, .fps-house.collapsed .fps-people { display: none; }\n.fps-house-head {\n  appearance: none; display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; min-height: 36px;\n  margin: 0 0 3px; padding: 5px 6px; border: 0; border-radius: 13px;\n  background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;\n  -webkit-tap-highlight-color: transparent; transition: background 140ms ease;\n}\n.fps-house-head:disabled { cursor: default; }\n.fps-house-head:enabled .fps-house-title { text-decoration: underline dotted; text-decoration-color: var(--secondary-text-color, #888); text-underline-offset: 4px; }\n.fps-house-head:enabled:hover, .fps-house-wx:hover { background: var(--fps-glass-hover, rgba(255,255,255,.42)); }\n.fps-house-head:active { background: var(--fps-glass-press, rgba(255,255,255,.62)); }\n.fps-house-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-bottom: 4px; margin-bottom: -4px; font-size: 15px; font-weight: 800; letter-spacing: .1px; white-space: nowrap; }\n.fps-house-date { font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); white-space: nowrap; }\n.fps-house-wx { appearance: none; border: 0; cursor: pointer; border-radius: 13px; min-height: 36px; margin: 0 0 3px; padding: 5px 6px;\n  font: inherit; background: transparent; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); text-transform: capitalize; }\n.fps-house-wx .fps-glyph { font-size: 17px; line-height: 1; }\n.fps-wx-temp { font-variant-numeric: tabular-nums; color: var(--primary-text-color, #222); }\n.fps-glyph { font-size: 12px; line-height: 1; flex: 0 0 auto; }\n\n/* Counts are text, not pills: an aggregate is a figure to read, and the pills\n * below are the things that open one entity. */\n.fps-counts {\n  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 0 4px;\n  font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666);\n}\n.fps-cnt {\n  appearance: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;\n  font: inherit; color: inherit; background: none; border: 0; padding: 1px 0; margin: 0; cursor: pointer;\n}\n.fps-cnt.on { color: var(--primary-text-color, #222); }\n.fps-sep { opacity: .55; }\n\n.fps-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 0 2px; margin-top: 6px; }\n.fps-chip {\n  appearance: none; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; cursor: pointer;\n  font: inherit; font-size: 11px; font-weight: 700; letter-spacing: .2px; padding: 3px 9px; margin: 0;\n  border-radius: 999px; background: var(--fps-pill-bg, rgba(255,255,255,.5));\n  border: .5px solid var(--fps-pill-border, rgba(255,255,255,.72));\n  color: var(--primary-text-color, rgba(19,21,54,.82));\n  -webkit-tap-highlight-color: transparent; transition: background 140ms ease, transform 120ms ease;\n}\n.fps-chip:hover { background: var(--fps-pill-hover, rgba(255,255,255,.78)); }\n.fps-chip:active { transform: scale(.96); }\n.fps-chip.on, .fps-chip.tone-warm {\n  background: #f6b73c2e; border-color: #f6b73c8c;\n  background: color-mix(in srgb, var(--fps-lamp, #f6b73c) 18%, transparent);\n  border-color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 55%, transparent);\n}\n.fps-chip.tone-warm { color: #7a4e0a; color: color-mix(in srgb, var(--fps-lamp, #f6b73c) 45%, var(--fps-ink, #222)); }\n.fps-chip-n { font-variant-numeric: tabular-nums; }\n.fps-chip .fps-chip-l { font-weight: 600; opacity: .72; }\n.fps-stat.neg .fps-chip-n { color: var(--label-badge-green, #2e8b4d); }\n.fps-ic { flex: 0 0 auto; }\n\n.fps-people { display: grid; grid-template-rows: repeat(3, minmax(0, 1fr)); gap: 8px; min-width: 0; }\n.fps-person {\n  appearance: none; position: relative; display: grid; grid-template-columns: 46px minmax(0, 1fr);\n  align-items: center; gap: 9px; min-width: 0; min-height: 64px; padding: 7px 9px; overflow: hidden;\n  color: var(--primary-text-color, #222); font: inherit; text-align: left; cursor: pointer;\n  border: 1px solid var(--fps-pill-border, rgba(255,255,255,.70)); border-radius: 22px;\n  background: radial-gradient(circle at 18% 10%, rgba(255,255,255,.76), transparent 54%),\n    linear-gradient(145deg, rgba(255,255,255,.46), rgba(226,235,255,.23));\n  box-shadow: inset 0 1px 0 rgba(255,255,255,.78), 0 8px 22px rgba(62,73,112,.14);\n  -webkit-backdrop-filter: blur(22px) saturate(160%); backdrop-filter: blur(22px) saturate(160%);\n  transition: transform 140ms ease, box-shadow 140ms ease;\n}\n.fps-person:hover { transform: translateY(-1px); box-shadow: inset 0 1px 0 rgba(255,255,255,.86), 0 11px 27px rgba(62,73,112,.18); }\n.fps-person:active { transform: scale(.975); }\n.fps-avatar { position: relative; width: 46px; height: 46px; }\n.fps-avatar img, .fps-initial {\n  display: flex; align-items: center; justify-content: center; box-sizing: border-box;\n  width: 100%; height: 100%; object-fit: cover; border-radius: 50%;\n  border: 1px solid rgba(255,255,255,.94); background: rgba(255,255,255,.42);\n  box-shadow: 0 3px 10px rgba(32,41,74,.20);\n}\n.fps-initial { font-size: 16px; font-weight: 700; color: var(--secondary-text-color, #666); }\n/* Green at home, red away: presence is the one thing this row is for, so it is\n * a colour, not a dimmed pill somebody has to compare with its neighbours. */\n.fps-presence {\n  position: absolute; right: -1px; bottom: 0; width: 13px; height: 13px; box-sizing: border-box;\n  border: 2px solid rgba(248,250,255,.98); border-radius: 50%; background: #E53935;\n  box-shadow: 0 1px 4px rgba(25,33,57,.28);\n}\n.fps-person.home .fps-presence { background: #8BC34A; }\n.fps-person-copy { min-width: 0; }\n.fps-person-name { display: block; overflow: hidden; font-size: 12px; font-weight: 700; line-height: 1.15; text-overflow: ellipsis; white-space: nowrap; }\n.fps-person-state { display: block; margin-top: 3px; color: var(--secondary-text-color, #666); font-size: 10px; font-weight: 600; line-height: 1; text-transform: capitalize; }\n\n.fps-floorcard { padding: 12px 14px; }\n.fps-floor-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; color: var(--primary-text-color, #222); }\n.fps-floor-title { font-size: 15px; font-weight: 600; }\n.fps-floor-count { margin-left: auto; font-size: 13px; color: var(--secondary-text-color, #666); }\n.fps-big { font-size: 22px; font-weight: 700; color: var(--primary-text-color, #222); font-variant-numeric: tabular-nums; }\n.fps-floor-dead { font-size: 12px; color: var(--error-color, #c05a5a); }\n.fps-floor-rows { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; margin-top: 10px; }\n.fps-floor-row {\n  display: grid; grid-template-columns: 1fr auto; grid-template-areas: \"label n\" \"bar bar\";\n  gap: 2px 8px; align-items: center; cursor: pointer; text-align: left;\n  font: inherit; font-size: 12.5px; padding: 4px 2px; border: 0; background: transparent;\n  color: var(--secondary-text-color, #666);\n}\n.fps-floor-row.on { color: var(--primary-text-color, #222); }\n.fps-floor-label { grid-area: label; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n.fps-floor-n { grid-area: n; font-variant-numeric: tabular-nums; font-weight: 600; }\n.fps-floor-bar { grid-area: bar; height: 3px; border-radius: 2px; background: var(--divider-color, #e2e2e2); overflow: hidden; }\n.fps-floor-fill { display: block; height: 100%; background: var(--state-icon-active-color, #f9c22e); transition: width 240ms ease; }\n\n/* The one-sentence floor summary. */\n.fps-floor-summary { padding: 14px 16px; }\n.fps-floor-summary .fps-floor-title { font-size: 15px; font-weight: 700; margin-bottom: 8px; color: var(--primary-text-color, #222); }\n.fps-floor-line { font-size: 14px; line-height: 1.55; color: var(--primary-text-color, #222); }\n.fps-floor-line .fps-sep { margin: 0 .3em; }\n.fps-phrase {\n  appearance: none; display: inline; font: inherit; color: inherit; background: none;\n  border: 0; padding: 0; margin: 0; text-align: left; cursor: pointer;\n}\n.fps-phrase b { font-weight: 700; }\n.fps-phrase:hover { text-decoration: underline; text-decoration-color: var(--divider-color, #ccc); }\n\n/* ------------------------------------------------------------ responsive\n\n   Three widths, because a floor plan is used at three distances: a phone in\n   one hand, a tablet on a counter, and a wall-mounted screen across a room.\n   The plan itself already scales — it is an SVG with a viewBox — so what these\n   change is the CHROME around it, which does not.                          */\n\n@media (max-width: 760px) {\n  .fps-floor-rows { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }\n}\n\n/* Wide: one bar. Name, counts and pills flow along the row and the people sit\n   at its end as three compact pills — beside the plan on a 4K panel the\n   stacked layout was a tall slab of glass holding one line of content. */\n@media (min-width: 1000px) {\n  .fps-house { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }\n  .fps-house-shell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px; }\n  .fps-house-head, .fps-house-wx { margin: 0; }\n  .fps-counts { padding: 0; }\n  .fps-chips { margin-top: 0; }\n  .fps-people { grid-template-rows: 1fr; grid-template-columns: repeat(3, auto); gap: 7px; }\n  .fps-person { grid-template-columns: 34px minmax(0, 1fr); gap: 7px; min-height: 46px; padding: 5px 10px 5px 6px; border-radius: 16px; }\n  .fps-avatar { width: 34px; height: 34px; }\n  .fps-presence { width: 11px; height: 11px; }\n}\n\n/* Narrow screens: the people become one row of three under the bar, because the height\n   of this card decides how much of the plan is visible without scrolling. */\n@media (max-width: 999px) {\n  .fps-house { grid-template-columns: minmax(0, 1fr); gap: 6px; }\n  .fps-house-shell { border-radius: 22px; padding: 7px 11px 10px; }\n  .fps-house-title { font-size: 14px; }\n  .fps-house-date, .fps-counts { font-size: 11px; }\n  .fps-chip { font-size: 10px; padding: 2.5px 8px; gap: 3px; }\n  .fps-chips { gap: 4px; margin-top: 5px; }\n  .fps-people { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 1fr; gap: 6px; }\n  .fps-person { grid-template-columns: 34px minmax(0, 1fr); gap: 6px; min-height: 48px; padding: 5px 6px; border-radius: 15px; }\n  .fps-avatar { width: 34px; height: 34px; }\n  .fps-presence { width: 11px; height: 11px; }\n  .fps-person-name { font-size: 11px; }\n  .fps-person-state { font-size: 9px; }\n  .fps-floor-line { font-size: 13px; }\n}\n\n@media (max-width: 600px) {\n  /* As many tile columns as fit, the old card's rule: three across a phone\n     rather than two, which is most of what made its sheet short. */\n  .fps-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }\n  .fps-head { padding: 7px 12px 6px; }\n  .fps-title { font-size: 15px; }\n  .fps-sub { display: none; }\n\n  /* Every design is the bottom sheet on a phone — fixed to the screen, over a\n     veil across the page, its header staying put while its tiles scroll. A\n     popover anchored to a room, a rail down one edge and a docked panel all\n     assume space beside the plan that a phone does not have. */\n  .fps-surface-drawer .fps-backdrop, .fps-surface-popover .fps-backdrop,\n  .fps-surface-inline .fps-backdrop, .fps-surface-modal .fps-backdrop {\n    position: fixed; z-index: 9998;\n  }\n  .fps-surface-drawer .fps-panel, .fps-surface-popover .fps-panel,\n  .fps-surface-inline .fps-panel, .fps-surface-modal .fps-panel, .fps-surface-sheet .fps-panel {\n    position: fixed; z-index: 9999; top: auto; left: 0; right: 0; bottom: 0; margin: 0 auto; transform: none;\n    width: calc(100vw - 16px); max-width: none; max-height: min(72dvh, 560px);\n    padding: 0 12px calc(12px + env(safe-area-inset-bottom, 0px));\n    border-radius: 20px 20px 0 0; box-shadow: 0 -10px 30px rgba(16,22,38,.26); overscroll-behavior: contain;\n  }\n  .fps-surface-drawer .fps-panel-head, .fps-surface-popover .fps-panel-head,\n  .fps-surface-inline .fps-panel-head, .fps-surface-modal .fps-panel-head, .fps-surface-sheet .fps-panel-head {\n    position: sticky; top: 0; z-index: 1; margin: 0 -12px 6px; padding: 2px 12px 7px;\n    background: var(--fps-surface, var(--card-background-color, #fff));\n    border-bottom: 1px solid var(--fps-line, var(--divider-color, #e6e9ef));\n  }\n  .fps-anim-slide-in, .fps-anim-fade { animation: fpsSheetUp .24s cubic-bezier(.32,.72,.28,1); }\n  .fps-room { font-size: 14.5px; }\n  .fps-count { font-size: 12px; }\n  .fps-section { margin-top: 8px; }\n  .fps-floor-summary { padding: 11px 13px; }\n  .fps-floor-summary .fps-floor-title { font-size: 14px; margin-bottom: 5px; }\n  .fps-floor-line { font-size: 12.5px; line-height: 1.5; }\n\n  /* The sheet's own sizes are set above in absolute terms, not through the\n     design's --fps-w, which the runtime writes inline (an inline property beats\n     any stylesheet rule): so a phone takes a 320px docked design to the sheet's\n     full width without overruling anything with !important.\n\n     (No backticks in this file: it is one long template literal, and a backtick\n     in a comment ends the string. That has cost time once already.)\n\n     Buttons and tiles at the old card's size. The previous 44px-style padding\n     made the sheet taller than the plan, and fattened the house card's reading\n     pills too — they share the pill class. */\n  .fps-btns { gap: 5px; }\n  .fps-btn { padding: 5px 10px; }\n  .fps-tile { padding: 6px 8px; font-size: 11.5px; border-radius: 9px; }\n}\n\n@media (max-width: 420px) {\n  .fps-grid { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }\n  .fps-tiles .fps-tile { min-height: 56px; }\n  .fps-panel-head { flex-wrap: wrap; }\n  .fps-btns { margin-left: 0; width: 100%; }\n  .fps-floor-rows { grid-template-columns: 1fr 1fr; }\n  .fps-person { grid-template-columns: 30px minmax(0, 1fr); gap: 5px; padding: 4px 5px; min-height: 44px; }\n  .fps-avatar { width: 30px; height: 30px; }\n  .fps-person-name { font-size: 10px; }\n}\n\n/* A wall tablet in landscape: the plan is square, so there is room either side\n   for the panel to sit BESIDE it rather than over it. */\n@media (min-width: 1100px) {\n  .fps-surface-inline { position: absolute; inset: 0 0 0 auto; }\n  .fps-grid { grid-template-columns: repeat(var(--fps-cols, 3), minmax(0, 1fr)); }\n}\n\n/* Room actions often differ only in their last few words. Let those\n   labels wrap, and use the available desktop width for the stock sheet.\n   The width of a custom design remains the designer's choice. */\n.fps-panel:not(.fps-inline) .fps-grid.fps-long-labels {\n  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));\n}\n@media (min-width: 900px) {\n  .fps-surface-sheet.fps-default-width .fps-panel { width: min(760px, 92vw); max-height: min(var(--fps-maxh), 78vh); }\n  .fps-panel:not(.fps-inline) .fps-grid.fps-long-labels {\n    grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));\n  }\n  .fps-surface-sheet .fps-tile { font-size: 13px; min-height: 36px; }\n  .fps-surface-sheet .fps-btn { min-height: 34px; }\n}\n\n@media (prefers-reduced-motion: reduce) {\n  .fps-surface-sheet .fps-anim-slide-up, .fps-opening .fps-backdrop { animation: none; }\n  .fps-floor-fill, .fps-chip, .fps-person, .fps-house-head { transition: none; }\n  .fps-chip:active, .fps-person:hover, .fps-person:active { transform: none; }\n}\n";
 /**
  * The live card: `custom:fps-floorplan-card`.
  *
@@ -9283,6 +11066,7 @@ class FpsFloorplanCard extends HTMLElement {
     /* A new config may name another quality level. */
     this._quality = null;
     this._floor = floor;
+    this._unconfirmed = new Map();
     this._bound = null;
     this._sig = null;
     this._built = false;
@@ -9325,8 +11109,7 @@ class FpsFloorplanCard extends HTMLElement {
     return { now: Date.now(), version: `${FPS_DATA.version || ''}|${FPS_DATA.generatedAt || ''}` };
   }
 
-  /* Auto quality watches what it controls: the light canvases' paint, not
-   * the scene build or the DOM patch, which no level makes cheaper. Counted
+  /* Auto quality watches the recurring cost of the light canvases. Counted
    * only for a render a person could see (not in a hidden tab, not scrolled
    * off) that drew light, and not the very first, which builds the plan from
    * nothing with code the browser has not yet optimised (90 ms on a fast
@@ -9388,6 +11171,7 @@ class FpsFloorplanCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._releasePanel?.();
     if (this._clock) { clearInterval(this._clock); this._clock = null; }
     if (this._onKey) { document.removeEventListener('keydown', this._onKey); this._onKey = null; }
     /* In-flight retries go with the card. A timer that outlived it would fire a
@@ -9399,7 +11183,11 @@ class FpsFloorplanCard extends HTMLElement {
     }
     if (this._movingTimer) { clearTimeout(this._movingTimer); this._movingTimer = null; }
     if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
-    if (this._onWindowResize) { window.removeEventListener('resize', this._onWindowResize); this._onWindowResize = null; }
+    if (this._onWindowResize) {
+      window.removeEventListener('resize', this._onWindowResize);
+      window.removeEventListener('fps-house-resize', this._onWindowResize);
+      this._onWindowResize = null;
+    }
     if (this._seenObserver) { this._seenObserver.disconnect(); this._seenObserver = null; }
     if (this._onVisibility) { document.removeEventListener('visibilitychange', this._onVisibility); this._onVisibility = null; }
   }
@@ -9495,6 +11283,9 @@ class FpsFloorplanCard extends HTMLElement {
      * marker's own properties rather than from Home Assistant, so it is worth
      * saying even when the entity is dead or there is no entity at all. */
     const spec = PlanScene.specLine(type, it);
+    if (PlanScene.plugBound(it)) {
+      return [it.name || type.label || name, 'Outlet ' + (st?.state || 'unavailable'), spec].filter(Boolean).join(' · ');
+    }
     if (!st) return [name + (it.entity ? ' · unavailable' : ''), spec].filter(Boolean).join(' · ');
     const a = st.attributes || {};
     const bits = [String(st.state).replace(/_/g, ' ')];
@@ -9610,7 +11401,7 @@ class FpsFloorplanCard extends HTMLElement {
 
   /* `origin` is the call that produced this guess, so a retry is a literal
    * re-send rather than a reconstruction that could drift from it. */
-  guess(entityId, state, origin) {
+  guess(entityId, state, origin, batch = false) {
     const cfg = this.optimisticCfg();
     if (!cfg.ms || !entityId) return;
     const real = ((this._hass && this._hass.states) || {})[entityId];
@@ -9618,6 +11409,7 @@ class FpsFloorplanCard extends HTMLElement {
      * known to be gone — there is nothing to be optimistic about, and retrying
      * would bury an honest marker under three more commands nobody can answer. */
     if (real && (real.state === 'unavailable' || real.state === 'unknown')) return;
+    this._unconfirmed?.delete(entityId);
     this._guesses = this._guesses || new Map();
     const prev = this._guesses.get(entityId);
     if (prev) clearTimeout(prev.timer);
@@ -9629,7 +11421,8 @@ class FpsFloorplanCard extends HTMLElement {
     g.timer = setTimeout(() => this.settleGuess(entityId), cfg.ms + 30);
     this._guesses.set(entityId, g);
     this._sig = null;
-    this.render();
+    if (!batch) this.render();
+    return g;
   }
 
   /* The window closed. Either it got there, or it gets another go. */
@@ -9641,12 +11434,22 @@ class FpsFloorplanCard extends HTMLElement {
     /* Dead, arrived, or out of tries — all three mean stop guessing and let the
      * real state speak, which is the whole point of a bounded retry. */
     if (dead || (real && real.state === g.state) || g.tries >= g.max || !g.origin) {
+      if (!dead && real.state !== g.state) this._unconfirmed?.set(entityId, g.state);
       this.dropGuess(entityId);
       return;
     }
     g.tries++;
-    this._hass.callService(g.origin.domain, g.origin.service,
-      Object.assign({}, g.origin.data, { entity_id: entityId }));
+    const rejected = () => {
+      if (this._guesses?.get(entityId) !== g) return;
+      this._unconfirmed?.set(entityId, g.state);
+      this.dropGuess(entityId);
+    };
+    try {
+      const sent = this._hass.callService(g.origin.domain, g.origin.service,
+        Object.assign({}, g.origin.data, { entity_id: entityId }));
+      if (sent?.catch) sent.catch(rejected);
+    } catch { rejected(); return; }
+    if (this._guesses?.get(entityId) !== g) return;
     g.until = Date.now() + g.retryMs;
     g.timer = setTimeout(() => this.settleGuess(entityId), g.retryMs + 30);
     this._sig = null;
@@ -9673,6 +11476,9 @@ class FpsFloorplanCard extends HTMLElement {
   }
 
   applyOptimistic(map, states) {
+    for (const [id, target] of this._unconfirmed || []) {
+      if (states[id]?.state === target) this._unconfirmed.delete(id);
+    }
     if (!this._guesses || !this._guesses.size) return map;
     const now = Date.now();
     for (const [id, g] of [...this._guesses]) {
@@ -9682,6 +11488,7 @@ class FpsFloorplanCard extends HTMLElement {
        * longer retire a guess on its own — settleGuess owns that. This stays as
        * the backstop for the retries-off case, where it is the only clock. */
       const expired = now > g.until && g.tries >= g.max;
+      if (expired && real && !moved && real.state !== g.state) this._unconfirmed?.set(id, g.state);
       if (expired || moved) { clearTimeout(g.timer); this._guesses.delete(id); continue; }
       /* Keep the real attributes — brightness, colour, percentage — and change
        * only the state we are guessing about. A light told to turn on should
@@ -9696,6 +11503,7 @@ class FpsFloorplanCard extends HTMLElement {
    * script or a scene gives whatever it gives. */
   guessFor(entityId, service) {
     const s = String(service || '');
+    if (/^(scene|script|button|input_button)\./.test(s)) return null;
     if (/\.turn_on$/.test(s)) return 'on';
     if (/\.turn_off$/.test(s)) return 'off';
     if (/\.toggle$/.test(s)) return this.isOn(entityId) ? 'off' : 'on';
@@ -9722,6 +11530,8 @@ class FpsFloorplanCard extends HTMLElement {
       const a = s.attributes || {};
       parts.push(`${id}=${s.state}:${a.brightness || ''}:${a.rgb_color || ''}:${a.color_temp_kelvin || ''}`
         + `:${a.percentage || ''}:${a.hvac_action || ''}:${a.current_temperature || ''}`
+        + `:${a.current_position ?? ''}:${a.hs_color || ''}:${a.unit_of_measurement || ''}`
+        + (id === 'sun.sun' ? `:${a.elevation ?? ''}:${a.azimuth ?? ''}` : '')
         + (labelEntities.has(id) ? `:${JSON.stringify(a)}` : ''));
     }
     /* Ten-minute buckets: the daylight layer is the only thing that moves on
@@ -9818,6 +11628,7 @@ class FpsFloorplanCard extends HTMLElement {
     const theme = this.theme();
     fpsApplyTheme(this, this._config);
     const q = this.quality();
+    if (!this._cardWidth) this._cardWidth = this.clientWidth;
     const scene = PlanScene.build(FPS_DATA.project, this._floor, FPS_DATA.library, theme, {
       states,
       boundaries: FPS_DATA.boundaries,
@@ -9825,7 +11636,8 @@ class FpsFloorplanCard extends HTMLElement {
       lighting: this._config.lighting,
       /* A low quality level holds the plan still. */
       motion: this._config.motion !== false && q.motion,
-      lampStops: q.stops,
+      lampStops: q.stops, lowDetail: q.tier === 'low',
+      labelViewport: this._cardWidth,
       pending: this.pendingSet(),
       /* The sun at the start of the signature's ten-minute bucket (sunBucket):
        * a redraw inside it is the same daylight, so the day canvas is not
@@ -9853,7 +11665,10 @@ class FpsFloorplanCard extends HTMLElement {
     this.paintPlan(scene, theme, states);
     this.watchQuality(q);
     if (this._config.header !== false) this.paintHeader(scene, states);
-    if (this._open) this.paintControls(this._open, states);
+    if (this._open) {
+      if (this._releasePanel) this._panelDirty = true;
+      else this.paintControls(this._open);
+    }
     this.fitWide();
   }
 
@@ -9868,20 +11683,33 @@ class FpsFloorplanCard extends HTMLElement {
     this.shadowRoot.replaceChildren(style, root);
     /* Capture, so it runs before the backdrop's own listener: see swallowTapClick. */
     root.addEventListener('click', (ev) => this.swallowTapClick(ev), true);
+    // A compatibility click has no second pointerdown. Some webviews
+    // never emit it, so a fresh press must disarm the old 700ms guard.
+    const newPress = () => { this._tapEndedAt = null; };
+    root.addEventListener('pointerdown', newPress, true);
+    root.addEventListener('keydown', newPress, true);
     this._root = root;
     this._built = true;
     this.attachResponsiveFit();
   }
 
   /* On a wide display, width:100% makes a roughly square plan almost as tall
-   * as the screen is wide. The old AK card solved that by narrowing the WHOLE
+   * as the screen is wide. Fit the entire
    * card until the plan, its header and the summary below fit the viewport
    * height. Keep that invariant here: letterboxing only the SVG would break
    * the pan/zoom coordinate frame and leave a large empty card around it. */
   attachResponsiveFit() {
     if (!this.isConnected || !this._root) return;
     if (!this._resizeObserver && window.ResizeObserver) {
-      this._resizeObserver = new ResizeObserver(() => {
+      this._resizeObserver = new ResizeObserver(entries => {
+        // Only width changes affect label layout. Panning and zooming keep
+        // the same labels and tap targets attached to the same objects.
+        const width = Math.round(entries?.[0]?.contentRect?.width || 0);
+        if (width && width !== this._cardWidth) {
+          const previous = this._cardWidth;
+          this._cardWidth = width;
+          if (this._built && (width < 900 || !previous || previous < 900)) { this._sig = null; this.render(); }
+        }
         this.fitWide();
         /* A card first painted while hidden has had no light yet: drawn the
          * moment it has a width, not after the debounce. */
@@ -9891,7 +11719,12 @@ class FpsFloorplanCard extends HTMLElement {
       this._resizeObserver.observe(this);
     }
     if (!this._onWindowResize) {
-      this._onWindowResize = () => { this.fitWide(); this.scheduleLight(); };
+      this._onWindowResize = (ev) => {
+        if (ev?.type === 'fps-house-resize') this._layoutTop = null;
+        this.fitWide();
+        this.scheduleLight();
+      };
+      window.addEventListener('fps-house-resize', this._onWindowResize);
       window.addEventListener('resize', this._onWindowResize);
     }
   }
@@ -9989,7 +11822,7 @@ class FpsFloorplanCard extends HTMLElement {
     /* Taps come off the SAME geometry the editor drags, via
      * PlanScene.hitTargets — so a marker that was easy to grab while placing it
      * is easy to hit here. */
-    const hitNodes = PlanScene.hitTargets(this._floor, FPS_DATA.library, scene.projector, states, scene.chips)
+    const hitNodes = PlanScene.hitTargets(this._floor, FPS_DATA.library, scene.projector, states, scene.chips, { furnitureBelowChips: true })
       .map((t) => ({ tag: t.tag, attrs: Object.assign({ fill: t.tag === 'line' ? 'none' : 'transparent' }, t.attrs,
         { class: 'fps-hit fps-hit-' + t.target, 'data-target': t.target, 'data-id': t.id }) }));
     const slices = PlanScene.slicePlan(scene.order, !!scene.light);
@@ -10168,8 +12001,7 @@ class FpsFloorplanCard extends HTMLElement {
      A whole floor at once is the right default and the wrong thing to work
      with: on a phone a marker is four millimetres across.
 
-     Zoom is a CSS transform on the SVG inside a clipping viewport — how the
-     old AK card did it — and never a viewBox change. Rewriting the viewBox on
+     Zoom uses a CSS transform on the SVG inside a clipping viewport. Rewriting the viewBox on
      every wheel or pinch frame asked the browser to repaint the whole scene
      each frame, light masks, blend groups and the daylight blur included, and
      on a real house it could not keep up: the plan tore and left holes until
@@ -10498,7 +12330,7 @@ class FpsFloorplanCard extends HTMLElement {
     const it = this.item(id);
     if (!it) return;
     if (!it.entity) {
-      if ((it.kind || '') === 'furniture') return this.toggleControls(this.roomIdOf(it), false);
+      if ((it.kind || '') === 'furniture') return this.toggleControls(this.roomIdOf(it), false, 'floor');
       return;
     }
     const type = PlanScene.resolveType(FPS_DATA.library, it) || {};
@@ -10534,11 +12366,7 @@ class FpsFloorplanCard extends HTMLElement {
       const on = [...new Set(this.roomItems(room)
         .filter((i) => (i.kind || 'fixture') === 'fixture' && i.entity)
         .map((i) => i.entity))].some((id) => this.isOn(id));
-      const byDomain = {};
-      for (const id of ids) (byDomain[id.split('.')[0]] = byDomain[id.split('.')[0]] || []).push(id);
-      for (const [domain, entity_id] of Object.entries(byDomain)) {
-        this.call(domain, on ? 'turn_off' : 'turn_on', { entity_id });
-      }
+      this.switchMembers(ids, !on);
       return undefined;
     }
 
@@ -10548,7 +12376,7 @@ class FpsFloorplanCard extends HTMLElement {
      * its own `data` is how "set the fan to 3" gets drawn — one marker per
      * value, each running the same script with different variables. */
     const spec = Controls.actionFor(it.entity, FPS_DATA.controls);
-    return this.runAction(spec.tap, it.entity, (it.props || {}).data)
+    return this.runAction(spec.tap, it.entity, PlanScene.plugBound(it) ? undefined : (it.props || {}).data)
       || this.moreInfo(it.entity, this.infoView(it.entity, this.oneGesture(it)));
   }
 
@@ -10616,7 +12444,7 @@ class FpsFloorplanCard extends HTMLElement {
    * definition; a cover has services and opens on its controls. */
   moreInfoForOpening(id) {
     const op = (this._floor.openings || []).find((o) => o.id === id);
-    const target = op && (op.sensor || op.cover);
+    const target = op && (op.sensor || op.cover || op.covering?.entity);
     if (!target) return;
     const spec = Controls.actionFor(target, FPS_DATA.controls);
     this.moreInfo(target, this.infoView(target, (spec.control || 'toggle') === 'readout' && !spec.tap));
@@ -10672,6 +12500,7 @@ class FpsFloorplanCard extends HTMLElement {
   closeControls() {
     this._open = null;
     this._surfaceFor = null;
+    this._releasePanel?.();
     const s = this._root.querySelector('.fps-surface');
     s.hidden = true;
     s.replaceChildren();
@@ -10712,7 +12541,9 @@ class FpsFloorplanCard extends HTMLElement {
     box.hidden = false;
     box.className = 'fps-surface fps-surface-' + (spec.surface || 'sheet') + ' fps-anchor-' + (spec.anchor || 'bottom')
       + (opening ? ' fps-opening' : '');
-    box.style.setProperty('--fps-w', (spec.size && spec.size.width) || 'min(560px, 94vw)');
+    const panelWidth = spec.size?.width || 'min(560px, 94vw)';
+    box.style.setProperty('--fps-w', panelWidth);
+    box.classList.toggle('fps-default-width', panelWidth === 'min(560px, 94vw)');
     box.style.setProperty('--fps-maxh', (spec.size && spec.size.maxHeight) || '70vh');
     box.style.setProperty('--fps-cols', String(spec.columns || 3));
     box.replaceChildren();
@@ -10725,6 +12556,29 @@ class FpsFloorplanCard extends HTMLElement {
     }
 
     const panel = document.createElement('div');
+    // Replacing a button between pointerdown and click cancels the click.
+    // Keep the sheet still through a press, even when another lamp reports.
+    panel.addEventListener('pointerdown', ev => {
+      if (!ev.isPrimary || this._releasePanel) return;
+      const release = () => {
+        document.removeEventListener('pointerup', end, true);
+        document.removeEventListener('pointercancel', end, true);
+        window.removeEventListener('blur', release);
+        this._releasePanel = null;
+        if (this._panelDirty) {
+          this._panelDirty = false;
+          if (this.isConnected && this._open === roomId) this.paintControls(roomId);
+        }
+      };
+      const end = e => {
+        if (e.pointerId !== ev.pointerId) return;
+        setTimeout(() => { if (this._releasePanel === release) release(); }, 0);
+      };
+      this._releasePanel = release;
+      document.addEventListener('pointerup', end, true);
+      document.addEventListener('pointercancel', end, true);
+      window.addEventListener('blur', release);
+    }, true);
     /* `inlineSections` is the compact bar's shape: sections run along one row
      * instead of stacking, which is the only way a 62 px strip can carry more
      * than one of them. It implies flattening — a heading above a row that is
@@ -10848,11 +12702,32 @@ class FpsFloorplanCard extends HTMLElement {
   roomAction(room, action, items, cfg) {
     const ids = this.roomTarget(room, items);
     if (!ids.length) return;
-    const byDomain = {};
-    for (const id of ids) (byDomain[id.split('.')[0]] = byDomain[id.split('.')[0]] || []).push(id);
-    for (const [domain, entity_id] of Object.entries(byDomain)) {
-      this.call(domain, action === 'allOn' ? 'turn_on' : 'turn_off', { entity_id });
+    this.switchMembers(ids, action === 'allOn');
+  }
+
+  // A downlight and a switched relay can share a fixture type. Each must
+  // receive its own domain's service, once per distinct entity.
+  switchMembers(ids, on) {
+    const byDomain = new Map();
+    for (const id of new Set(ids)) {
+      const domain = id.split('.')[0];
+      if (!byDomain.has(domain)) byDomain.set(domain, []);
+      byDomain.get(domain).push(id);
     }
+    for (const [domain, entity_id] of byDomain) {
+      this.call(domain, on ? 'turn_on' : 'turn_off', { entity_id });
+    }
+  }
+
+  fixtureGroup(entities) {
+    const available = entities.filter(id => {
+      const state = this._hass.states[id]?.state;
+      return state && state !== 'unknown' && state !== 'unavailable';
+    });
+    const off = available.filter(id => !this.isOn(id));
+    // A partial response leaves the next tap able to complete the group.
+    // Do not turn the bulbs that already answered back off.
+    return { on: available.length - off.length, available, off };
   }
 
   /* Every entity a room-wide command actually has to reach.
@@ -10932,18 +12807,29 @@ class FpsFloorplanCard extends HTMLElement {
     }
 
     if (section.type === 'groups') {
-      const groups = Controls.groupsFor(items, section.groupBy, ctx);
+      const groups = Controls.groupsFor(items, section.groupBy, { ...ctx, filter: section.filter });
       if (!groups.length) return null;
       const row = document.createElement('div');
       row.className = 'fps-btns';
+      const pending = this.pendingSet();
       for (const g of groups) {
-        const on = g.entities.filter((e) => this.isOn(e)).length;
+        const { on, off, available } = this.fixtureGroup(g.entities);
         const btn = document.createElement('button');
         btn.className = 'fps-btn' + (on ? ' on' : '');
-        btn.textContent = `${this.typeLabel(g.type)} ${on}/${g.entities.length}`;
+        btn.type = 'button';
+        btn.disabled = !available.length;
+        const waiting = g.entities.filter(id => pending.has(id)).length;
+        const missing = g.entities.length - available.length;
+        const delayed = available.filter(id => this._unconfirmed?.has(id)).length;
+        btn.textContent = `${this.typeLabel(g.type)} ${on}/${g.entities.length}`
+          + (waiting ? ` · ${waiting} pending` : delayed ? ` · ${delayed} unconfirmed` : '')
+          + (missing ? ` · ${missing} unavailable` : '');
+        btn.setAttribute('aria-busy', String(!!waiting));
+        btn.title = !available.length ? 'Unavailable' : off.length ? 'Turn on remaining lights' : 'Turn off lights';
         btn.addEventListener('click', () => {
-          const domain = g.entities[0].split('.')[0];
-          this.call(domain, on ? 'turn_off' : 'turn_on', { entity_id: g.entities });
+          const current = this.fixtureGroup(g.entities);
+          const turnOn = current.off.length > 0;
+          this.switchMembers(turnOn ? current.off : current.available, turnOn);
         });
         row.appendChild(btn);
       }
@@ -10955,10 +12841,9 @@ class FpsFloorplanCard extends HTMLElement {
     const cands = Controls.sectionEntities(section, ctx);
     if (!cands.length) return null;
     const grid = document.createElement('div');
-    grid.className = 'fps-grid';
-    for (const c of cands) {
-      grid.appendChild(this.entityTile(c, section));
-    }
+    const labels = this.sectionLabels(cands, section, room, cfg.header?.show !== false);
+    grid.className = 'fps-grid' + (labels.some(l => l.text.length > 20) ? ' fps-long-labels' : '');
+    cands.forEach((c, i) => grid.appendChild(this.entityTile(c, section, labels[i])));
     wrap.appendChild(grid);
     return wrap;
   }
@@ -10971,7 +12856,7 @@ class FpsFloorplanCard extends HTMLElement {
    * somebody adds input_number and edits four files". A domain the registry has
    * never heard of falls through to the default — a toggle — which is right far
    * more often than it is wrong, and is fixed by a JSON entry when it is not. */
-  entityTile(cand, section) {
+  entityTile(cand, section, { text, friendly }) {
     const st = this._hass.states[cand.entity];
     const attrs = (st && st.attributes) || {};
     /* A bare service-call shortcut has a synthetic key rather than an entity,
@@ -10987,14 +12872,13 @@ class FpsFloorplanCard extends HTMLElement {
     const shortcut = cand.action || null;
     const stateOf = (shortcut && shortcut.state) || cand.entity;
     const control = section.readOnly ? 'readout' : (spec.control || 'toggle');
-    const friendly = (shortcut && shortcut.label) || cand.label || attrs.friendly_name || cand.entity;
-    const text = section.shortLabels ? this.shorten(friendly) : friendly;
 
     if (control === 'number' || control === 'select' || control === 'text') {
       return this.valueTile(cand, spec, st, text, control);
     }
 
     const tile = document.createElement('button');
+    tile.title = friendly;
     tile.className = 'fps-tile fps-tile-' + control
       + (this.isOn(stateOf) ? ' on' : '') + (st || synthetic ? '' : ' dead')
       + (cand.shortcut ? ' fps-shortcut' : '')
@@ -11024,22 +12908,31 @@ class FpsFloorplanCard extends HTMLElement {
     /* A hold runs the declared alternative where there is one — Run now for an
      * automation, Cancel for a timer — and opens the entity where there is not.
      * Both are one line of JSON away from each other, which is the point. */
-    tile.title = spec.alt ? (spec.altLabel || 'hold for the alternative') : 'hold for details';
+    tile.title = friendly + ' · ' + (spec.alt ? (spec.altLabel || 'hold for the alternative') : 'hold for details');
     let held = false, timer = null;
-    tile.addEventListener('pointerdown', () => {
+    tile.addEventListener('pointerdown', ev => {
+      if (!ev.isPrimary || ev.button !== 0) return;
       held = false;
       timer = setTimeout(() => {
+        if (!tile.isConnected) return;
         held = true;
         if (!this.runAction(spec.alt, cand.entity, cand.data)) this.moreInfo(cand.entity);
       }, FPS_TAP_MS);
     });
-    tile.addEventListener('pointerup', () => {
-      clearTimeout(timer);
-      if (held) return;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    const activate = () => {
       if (shortcut) return this.runShortcut(shortcut);
       if (!this.runAction(spec.tap, cand.entity, cand.data)) this.moreInfo(cand.entity);
+    };
+    tile.addEventListener('pointerup', cancel);
+    tile.addEventListener('pointercancel', cancel);
+    tile.addEventListener('pointerleave', cancel);
+    // Native click covers keyboard and touch without a second invocation
+    // from the compatibility click following pointerup.
+    tile.addEventListener('click', ev => {
+      if (!held || ev.detail === 0) activate();
+      held = false;
     });
-    tile.addEventListener('pointercancel', () => clearTimeout(timer));
     return tile;
   }
 
@@ -11113,13 +13006,37 @@ class FpsFloorplanCard extends HTMLElement {
     return wrap;
   }
 
-  /* A room's own name is already the heading, so "Master Bedroom Spot 3" can
-   * lose the part the user is already looking at. */
-  shorten(name) {
-    const room = this._open ? ((this._floor.rooms || []).find((r) => r.id === this._open) || {}).name : null;
-    let out = String(name);
-    if (room) out = out.replace(new RegExp('^' + room.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+', 'i'), '');
-    return out.length > 22 ? out.slice(0, 21) + '…' : out;
+  /* Keep the distinguishing end of a name, even in narrow grids. Remove
+   * the room only as whole words, including inside a scene name. If that
+   * makes two actions identical, restore their names and disambiguate
+   * identical friendly names with the entity id. */
+  sectionLabels(cands, section, room, heading) {
+    const name = String(room.name || room.id || '').trim();
+    const compact = heading && name && (section.shortLabels === true
+      || (section.shortLabels !== false && section.id === 'scenes'));
+    const pattern = compact && new RegExp('(^|[\\s:–—/,_-]+)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '[\\s_-]+') + '(?=$|[\\s:–—/,_-])', 'ig');
+    const labels = cands.map(c => {
+      const friendly = String(c.action?.label || c.label || this._hass.states[c.entity]?.attributes?.friendly_name || c.entity);
+      const text = pattern && friendly !== c.entity
+        ? friendly.replace(pattern, '').replace(/^[\s:–—/,_-]+|[\s:–—/,_-]+$/g, '').trim() || friendly
+        : friendly;
+      return { text, friendly };
+    });
+    for (const restore of [true, false]) {
+      const seen = new Set(), repeated = new Set();
+      for (const label of labels) {
+        const key = label.text.toLowerCase();
+        if (seen.has(key)) repeated.add(key);
+        seen.add(key);
+      }
+      labels.forEach((label, i) => {
+        if (repeated.has(label.text.toLowerCase())) {
+          label.text = restore ? label.friendly : label.friendly + ' · ' + cands[i].entity;
+        }
+      });
+    }
+    return labels;
   }
 
   /* Library labels name the type twice on purpose — "Spot / downlight" so the
@@ -11146,13 +13063,34 @@ class FpsFloorplanCard extends HTMLElement {
    * optimistic guess a single place rather than a flag on twenty call sites. */
   call(domain, service, data) {
     const ids = [].concat((data && data.entity_id) || []);
-    const guess = this.guessFor(ids[0], `${domain}.${service}`);
-    /* The originating call rides along so a retry can re-send exactly it — the
-     * same service, the same data, narrowed to the one entity that has not
-     * answered. Re-sending the whole batch would command everything that
-     * already arrived a second time. */
-    if (guess) for (const id of ids) this.guess(id, guess, { domain, service, data });
-    this._hass.callService(domain, service, data);
+    /* One group tap used to redraw the whole plan once per light BEFORE
+     * dispatching anything. Queue the guesses, send, then paint once. */
+    const guesses = new Map();
+    for (const id of new Set(ids)) {
+      const target = this.guessFor(id, `${domain}.${service}`);
+      if (!target) continue;
+      // A delayed toggle could undo a successful command. A retry must
+      // request the desired state explicitly, never toggle a second time.
+      const retry = service !== 'toggle' ? service : ['light', 'switch', 'fan', 'input_boolean'].includes(domain)
+        ? 'turn_' + target : null;
+      const g = this.guess(id, target, retry ? { domain, service: retry, data } : null, true);
+      if (g) guesses.set(id, g);
+    }
+    const failed = () => {
+      for (const [id, guess] of guesses) {
+        if (this._guesses?.get(id) !== guess) continue;
+        this._unconfirmed?.set(id, guess.state);
+        clearTimeout(guess.timer);
+        this._guesses.delete(id);
+      }
+      this._sig = null;
+      this.render();
+    };
+    try {
+      const sent = this._hass.callService(domain, service, data);
+      if (sent?.catch) sent.catch(failed);
+    } catch { failed(); return; }
+    if (guesses.size) this.render();
   }
 
   /* `view` is Home Assistant's own MoreInfoDialogParams key ('history',
@@ -11364,6 +13302,7 @@ class FpsHouseCard extends HTMLElement {
     super();
     this.attachShadow({ mode: 'open' });
     this._sig = null;
+    this._collapsed = false;
   }
 
   static getStubConfig() { return { type: 'custom:fps-house-card' }; }
@@ -11376,7 +13315,7 @@ class FpsHouseCard extends HTMLElement {
 
   /* Two rows of chips at most. Claiming more pushes the plan below the fold on
    * a phone, which is the one thing this card must not do. */
-  getCardSize() { return 2; }
+  getCardSize() { return this._collapsed ? 1 : 2; }
 
   set hass(hass) { this._hass = hass; this.render(); }
 
@@ -11412,12 +13351,13 @@ class FpsHouseCard extends HTMLElement {
     const states = this._hass.states || {};
     const cfg = this.cfg();
     const ids = this.watched(cfg, states);
+    const wx = cfg.weather && states[cfg.weather];
     /* The date is part of what is drawn, so it is part of the signature: a
      * card left open overnight would otherwise keep yesterday's until
      * something in the house changed. A person's picture too, which Home
      * Assistant can swap without the state moving. */
     const zone = fpsHouseZone(this._hass);
-    const sig = fpsShortDate(new Date(), zone) + '|' + ids.map((id) => {
+    const sig = fpsShortDate(new Date(), zone) + '|' + (wx?.attributes?.temperature ?? '') + '|' + ids.map((id) => {
       const st = states[id] || {};
       return id + '=' + (st.state || '?') + (id.startsWith('person.') ? '@' + ((st.attributes || {}).entity_picture || '') : '');
     }).join('|');
@@ -11432,6 +13372,7 @@ class FpsHouseCard extends HTMLElement {
       this._built = true;
     }
     fpsApplyTheme(this, this._config);
+    const restoreToggle = this.shadowRoot.activeElement?.classList.contains('fps-house-head');
     this._root.replaceChildren();
 
     /* The glass is on the SHELL, not on the whole card: the people sit beside
@@ -11441,13 +13382,15 @@ class FpsHouseCard extends HTMLElement {
     const shell = fpsEl('div', 'fps-card fps-house-shell');
 
     /* --- the fixed half: which house, which day, what it is like outside --- */
+    const line = fpsEl('div', 'fps-house-line');
     const head = fpsEl('button', 'fps-house-head');
     head.type = 'button';
     head.appendChild(fpsEl('span', 'fps-house-title', cfg.title || FPS_DATA.project.name || 'Home'));
     if (cfg.showDate !== false) head.appendChild(fpsEl('span', 'fps-house-date', '· ' + fpsShortDate(new Date(), zone)));
-    const wx = cfg.weather && states[cfg.weather];
+    line.appendChild(head);
     if (wx) {
-      const w = fpsEl('span', 'fps-house-wx');
+      const w = fpsEl('button', 'fps-house-wx');
+      w.type = 'button';
       const glyph = (cfg.weatherIcons || {})[wx.state];
       w.appendChild(glyph ? fpsEl('span', 'fps-glyph', glyph) : fpsIcon(this.skyIcon(wx.state), 'currentColor', 17));
       if (cfg.weatherText) w.appendChild(fpsEl('span', 'fps-wx-state', String(wx.state).replace(/[-_]/g, ' ')));
@@ -11455,11 +13398,11 @@ class FpsHouseCard extends HTMLElement {
       if (cfg.showTemperature !== false && t !== undefined && t !== null) {
         w.appendChild(fpsEl('span', 'fps-wx-temp', Math.round(t) + (wx.attributes.temperature_unit || '°')));
       }
-      head.appendChild(w);
-      head.title = `Weather: ${String(wx.state).replace(/[-_]/g, ' ')} — tap for details`;
+      line.appendChild(w);
+      w.addEventListener('click', () => this.moreInfo(cfg.weather));
+      w.title = `Weather: ${String(wx.state).replace(/[-_]/g, ' ')} — tap for details`;
     }
-    head.addEventListener('click', () => this.moreInfo(cfg.weather));
-    shell.appendChild(head);
+    shell.appendChild(line);
 
     /* --- what is on: counts, as a line of text ---
      *
@@ -11577,6 +13520,29 @@ class FpsHouseCard extends HTMLElement {
       }
       this._root.appendChild(row);
     }
+
+    /* Keep this choice on the card, never in the project. A state update
+     * rebuilds the contents but must not open a bubble the viewer closed. */
+    const canFold = !!(countRow.children.length || chips.children.length || people.length);
+    head.disabled = !canFold;
+    const syncFold = () => {
+      this._root.classList.toggle('collapsed', canFold && this._collapsed);
+      if (!canFold) return;
+      head.setAttribute('aria-expanded', String(!this._collapsed));
+      head.title = this._collapsed ? 'Tap to expand house overview' : 'Tap to collapse house overview';
+      head.setAttribute('aria-label', head.textContent + ' — ' + head.title);
+    };
+    syncFold();
+    if (restoreToggle && canFold) head.focus({ preventScroll: true });
+    if (canFold) shell.addEventListener('click', ev => {
+      /* The padding is forgiving on touch. Weather, count, reading and
+       * shortcut buttons retain their own one-tap actions. */
+      const button = ev.target.closest('button');
+      if (button && button !== head) return;
+      this._collapsed = !this._collapsed;
+      syncFold();
+      window.dispatchEvent(new Event('fps-house-resize'));
+    });
   }
 
   /* Weather states are Home Assistant's own vocabulary, so the mapping is fixed
@@ -11588,10 +13554,9 @@ class FpsHouseCard extends HTMLElement {
     if (/snow/.test(s)) return 'snowflake';
     if (/lightning/.test(s)) return 'energy';
     if (/wind/.test(s)) return 'fanBlades';
-    if (/fog/.test(s)) return 'dot';
-    if (/clear-night/.test(s)) return 'dot';
-    if (/sunny|clear/.test(s)) return 'bulb';
-    return 'dot';
+    if (/clear-night/.test(s)) return 'moon';
+    if (/sunny|clear/.test(s)) return 'sun';
+    return 'cloud';
   }
 
   run(shortcut) {
@@ -11756,9 +13721,8 @@ class FpsFloorCard extends HTMLElement {
    * layout and reserves the snapshot's height while its lower edge follows the
    * viewport. The stack is still its containing block, so the card cannot
    * escape past the end of the dashboard. */
-  /* Opt-in (`sticky: true`) since 2026-09-13. Docked by default, it covered the
-   * bottom of the plan on a phone; the old AK card let the snapshot scroll and
-   * kept the whole floor in view instead, which is what was asked for. */
+  /* Keep the summary in normal flow on phones so it cannot cover the
+   * bottom of the plan. Cards can opt in to docking with `sticky: true`. */
   dockSummary(summary = this._config && this.style() !== 'breakdown') {
     if (!summary || !this._config || this._config.sticky !== true) {
       this.releaseSummary();

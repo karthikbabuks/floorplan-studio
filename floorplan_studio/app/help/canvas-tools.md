@@ -17,9 +17,12 @@ Five tools, and each one only does its own job:
 - **Room** drags out a rectangle and turns it into a room.
 - **Shape** takes a room corner by corner, for an L, a bay or anything else a
   rectangle cannot say. Finish it to close the outline.
-- **Opening** puts a door, window, gate or shutter *on a wall* — it has to sit
-  on one, so click near the wall you mean rather than in the middle of the room.
+- **Opening** shows a picker above the plan. Choose a door, window, gate or
+  shutter, then tap a wall. Choose **Done** to return to Select.
 - **Pan** drags the plan around without touching anything on it.
+
+**Multi** lets you add to the selection by tapping. Tap **Multi** again to
+return to single selection.
 
 **Esc** always backs out: it stops placing, drops the selection, and closes a
 dialog.

@@ -1,5 +1,73 @@
 # Changelog
 
+## 0.1.0
+
+**After updating**, open your saved project, preview the dashboard and
+regenerate it to pick up the new renderer. Refresh the dashboard page.
+Previously generated dashboards keep working with their embedded renderer.
+
+### Fixture overhaul
+
+- All 20 lighting types distinguish on, off and unavailable in both full and
+  low detail. Fan lights, string lights, step lights, floodlights, pool lights
+  and emergency lights now use six distinct symbols. The library replaces the
+  old shared bulb once and keeps custom icons.
+- Tubes show sockets, LED strips show individual chips, wall washers show a
+  row of lenses and mirror lights show a mounting plate. Light symbols adapt
+  their contrast to the lamp colour.
+- Appliances, stairs, bathroom fittings and furniture gain details such as
+  drum reflections, recessed basins, fabric shading and contact shadows.
+  Extractor hood depth adjusts independently of width.
+- Curtains, blinds, shutters, garages, gates and skylight covers show partial
+  positions when available. Locks distinguish locked, unlocked, moving,
+  jammed and unknown states.
+- [Compare fixture states](https://karthikbabuks.github.io/floorplan-studio/light.html#fig-fixture-states)
+  or [browse the illustrated library](https://karthikbabuks.github.io/floorplan-studio/library.html).
+
+### Editor and device library
+
+- Use **On plan** to find a room, opening, item or linked entity. **Unbound**
+  shows items that still need an entity. A search result opens its inspector.
+- Search the library with words in any order and press Enter to select the
+  first match. **Done** ends placement. **Jump to…** navigates long inspectors.
+  On narrow screens, swipe the shortcut bar to reach more commands.
+- 56 appliance types can display a smart plug badge while keeping their own shape.
+  **Show as appliance** reuses an existing plug’s switch. The badge indicates
+  outlet power, even when the appliance is idle.
+
+### Dashboards and lighting
+
+- Fold the house overview by tapping its name or date. Weather stays accessible.
+  Automatic room labels adjust to narrow layouts and respect manual placement.
+- Fixture groups turn on remaining available lights before switching the whole
+  group off. The popup shows pending and unconfirmed requests and distinguishes
+  similarly named actions.
+- A live update during a press keeps the button under your finger. A group
+  sends one command per domain and skips duplicate entity IDs. Retries request
+  the desired state so a delayed response cannot reverse a successful tap.
+- Lamp updates reuse unchanged daylight, wall and opening calculations.
+  Matching lamps share falloff curves. The editor still recalculates as you
+  move objects.
+- The room mixes lamp colours in linear light, weighted by lumens. Light from
+  angled windows follows the wall. Opaque walls across a courtyard can shade
+  the window, and clouds soften direct sun faster than diffuse daylight.
+- The editor reads elevation and azimuth from `sun.sun`. Solar production in
+  W, kW or MW feeds the daylight estimate. Energy totals such as kWh are ignored.
+- Low detail reduces decorative shadows, foliage and surface textures while
+  retaining room counts and tap targets. Hidden lighting layers release their
+  canvas memory when the view changes.
+- The [visual guide](https://karthikbabuks.github.io/floorplan-studio/#study-title)
+  includes a time-of-day comparison, fixture groups, appliance badges and basin
+  footprints. The demo uses a fictional house.
+
+### Editing through MCP
+
+- Preview project edits with `dryRun` and guard saves with `ifRevision`.
+  Object searches return a revision for checking changes across pages.
+- Check a dashboard target before installation and use its `previewId` to
+  detect changes. Reports distinguish missing entities from unavailable
+  states. The installer checks the saved views and ownership information.
+
 ## 0.0.2
 
 Regenerate a dashboard to see these on it: an installed dashboard keeps the
@@ -2325,7 +2393,7 @@ exported a picture of it; installing anything was still a hand job.
 - The server honours `PORT` as well as `FPS_PORT`.
 - `test/verify.js`: 90 checks → **154**.
 
-## 0.1.0 — 2026-08-21
+## Prototype 0.1.0 — 2026-08-21
 
 First build. Not deployed to Home Assistant.
 

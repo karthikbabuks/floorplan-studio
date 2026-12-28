@@ -98,6 +98,7 @@ class FpsFloorplanCard extends HTMLElement {
     /* A new config may name another quality level. */
     this._quality = null;
     this._floor = floor;
+    this._unconfirmed = new Map();
     this._bound = null;
     this._sig = null;
     this._built = false;
@@ -140,8 +141,7 @@ class FpsFloorplanCard extends HTMLElement {
     return { now: Date.now(), version: `${FPS_DATA.version || ''}|${FPS_DATA.generatedAt || ''}` };
   }
 
-  /* Auto quality watches what it controls: the light canvases' paint, not
-   * the scene build or the DOM patch, which no level makes cheaper. Counted
+  /* Auto quality watches the recurring cost of the light canvases. Counted
    * only for a render a person could see (not in a hidden tab, not scrolled
    * off) that drew light, and not the very first, which builds the plan from
    * nothing with code the browser has not yet optimised (90 ms on a fast
@@ -203,6 +203,7 @@ class FpsFloorplanCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._releasePanel?.();
     if (this._clock) { clearInterval(this._clock); this._clock = null; }
     if (this._onKey) { document.removeEventListener('keydown', this._onKey); this._onKey = null; }
     /* In-flight retries go with the card. A timer that outlived it would fire a
@@ -214,7 +215,11 @@ class FpsFloorplanCard extends HTMLElement {
     }
     if (this._movingTimer) { clearTimeout(this._movingTimer); this._movingTimer = null; }
     if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
-    if (this._onWindowResize) { window.removeEventListener('resize', this._onWindowResize); this._onWindowResize = null; }
+    if (this._onWindowResize) {
+      window.removeEventListener('resize', this._onWindowResize);
+      window.removeEventListener('fps-house-resize', this._onWindowResize);
+      this._onWindowResize = null;
+    }
     if (this._seenObserver) { this._seenObserver.disconnect(); this._seenObserver = null; }
     if (this._onVisibility) { document.removeEventListener('visibilitychange', this._onVisibility); this._onVisibility = null; }
   }
@@ -310,6 +315,9 @@ class FpsFloorplanCard extends HTMLElement {
      * marker's own properties rather than from Home Assistant, so it is worth
      * saying even when the entity is dead or there is no entity at all. */
     const spec = PlanScene.specLine(type, it);
+    if (PlanScene.plugBound(it)) {
+      return [it.name || type.label || name, 'Outlet ' + (st?.state || 'unavailable'), spec].filter(Boolean).join(' · ');
+    }
     if (!st) return [name + (it.entity ? ' · unavailable' : ''), spec].filter(Boolean).join(' · ');
     const a = st.attributes || {};
     const bits = [String(st.state).replace(/_/g, ' ')];
@@ -425,7 +433,7 @@ class FpsFloorplanCard extends HTMLElement {
 
   /* `origin` is the call that produced this guess, so a retry is a literal
    * re-send rather than a reconstruction that could drift from it. */
-  guess(entityId, state, origin) {
+  guess(entityId, state, origin, batch = false) {
     const cfg = this.optimisticCfg();
     if (!cfg.ms || !entityId) return;
     const real = ((this._hass && this._hass.states) || {})[entityId];
@@ -433,6 +441,7 @@ class FpsFloorplanCard extends HTMLElement {
      * known to be gone — there is nothing to be optimistic about, and retrying
      * would bury an honest marker under three more commands nobody can answer. */
     if (real && (real.state === 'unavailable' || real.state === 'unknown')) return;
+    this._unconfirmed?.delete(entityId);
     this._guesses = this._guesses || new Map();
     const prev = this._guesses.get(entityId);
     if (prev) clearTimeout(prev.timer);
@@ -444,7 +453,8 @@ class FpsFloorplanCard extends HTMLElement {
     g.timer = setTimeout(() => this.settleGuess(entityId), cfg.ms + 30);
     this._guesses.set(entityId, g);
     this._sig = null;
-    this.render();
+    if (!batch) this.render();
+    return g;
   }
 
   /* The window closed. Either it got there, or it gets another go. */
@@ -456,12 +466,22 @@ class FpsFloorplanCard extends HTMLElement {
     /* Dead, arrived, or out of tries — all three mean stop guessing and let the
      * real state speak, which is the whole point of a bounded retry. */
     if (dead || (real && real.state === g.state) || g.tries >= g.max || !g.origin) {
+      if (!dead && real.state !== g.state) this._unconfirmed?.set(entityId, g.state);
       this.dropGuess(entityId);
       return;
     }
     g.tries++;
-    this._hass.callService(g.origin.domain, g.origin.service,
-      Object.assign({}, g.origin.data, { entity_id: entityId }));
+    const rejected = () => {
+      if (this._guesses?.get(entityId) !== g) return;
+      this._unconfirmed?.set(entityId, g.state);
+      this.dropGuess(entityId);
+    };
+    try {
+      const sent = this._hass.callService(g.origin.domain, g.origin.service,
+        Object.assign({}, g.origin.data, { entity_id: entityId }));
+      if (sent?.catch) sent.catch(rejected);
+    } catch { rejected(); return; }
+    if (this._guesses?.get(entityId) !== g) return;
     g.until = Date.now() + g.retryMs;
     g.timer = setTimeout(() => this.settleGuess(entityId), g.retryMs + 30);
     this._sig = null;
@@ -488,6 +508,9 @@ class FpsFloorplanCard extends HTMLElement {
   }
 
   applyOptimistic(map, states) {
+    for (const [id, target] of this._unconfirmed || []) {
+      if (states[id]?.state === target) this._unconfirmed.delete(id);
+    }
     if (!this._guesses || !this._guesses.size) return map;
     const now = Date.now();
     for (const [id, g] of [...this._guesses]) {
@@ -497,6 +520,7 @@ class FpsFloorplanCard extends HTMLElement {
        * longer retire a guess on its own — settleGuess owns that. This stays as
        * the backstop for the retries-off case, where it is the only clock. */
       const expired = now > g.until && g.tries >= g.max;
+      if (expired && real && !moved && real.state !== g.state) this._unconfirmed?.set(id, g.state);
       if (expired || moved) { clearTimeout(g.timer); this._guesses.delete(id); continue; }
       /* Keep the real attributes — brightness, colour, percentage — and change
        * only the state we are guessing about. A light told to turn on should
@@ -511,6 +535,7 @@ class FpsFloorplanCard extends HTMLElement {
    * script or a scene gives whatever it gives. */
   guessFor(entityId, service) {
     const s = String(service || '');
+    if (/^(scene|script|button|input_button)\./.test(s)) return null;
     if (/\.turn_on$/.test(s)) return 'on';
     if (/\.turn_off$/.test(s)) return 'off';
     if (/\.toggle$/.test(s)) return this.isOn(entityId) ? 'off' : 'on';
@@ -537,6 +562,8 @@ class FpsFloorplanCard extends HTMLElement {
       const a = s.attributes || {};
       parts.push(`${id}=${s.state}:${a.brightness || ''}:${a.rgb_color || ''}:${a.color_temp_kelvin || ''}`
         + `:${a.percentage || ''}:${a.hvac_action || ''}:${a.current_temperature || ''}`
+        + `:${a.current_position ?? ''}:${a.hs_color || ''}:${a.unit_of_measurement || ''}`
+        + (id === 'sun.sun' ? `:${a.elevation ?? ''}:${a.azimuth ?? ''}` : '')
         + (labelEntities.has(id) ? `:${JSON.stringify(a)}` : ''));
     }
     /* Ten-minute buckets: the daylight layer is the only thing that moves on
@@ -633,6 +660,7 @@ class FpsFloorplanCard extends HTMLElement {
     const theme = this.theme();
     fpsApplyTheme(this, this._config);
     const q = this.quality();
+    if (!this._cardWidth) this._cardWidth = this.clientWidth;
     const scene = PlanScene.build(FPS_DATA.project, this._floor, FPS_DATA.library, theme, {
       states,
       boundaries: FPS_DATA.boundaries,
@@ -640,7 +668,8 @@ class FpsFloorplanCard extends HTMLElement {
       lighting: this._config.lighting,
       /* A low quality level holds the plan still. */
       motion: this._config.motion !== false && q.motion,
-      lampStops: q.stops,
+      lampStops: q.stops, lowDetail: q.tier === 'low',
+      labelViewport: this._cardWidth,
       pending: this.pendingSet(),
       /* The sun at the start of the signature's ten-minute bucket (sunBucket):
        * a redraw inside it is the same daylight, so the day canvas is not
@@ -668,7 +697,10 @@ class FpsFloorplanCard extends HTMLElement {
     this.paintPlan(scene, theme, states);
     this.watchQuality(q);
     if (this._config.header !== false) this.paintHeader(scene, states);
-    if (this._open) this.paintControls(this._open, states);
+    if (this._open) {
+      if (this._releasePanel) this._panelDirty = true;
+      else this.paintControls(this._open);
+    }
     this.fitWide();
   }
 
@@ -683,20 +715,33 @@ class FpsFloorplanCard extends HTMLElement {
     this.shadowRoot.replaceChildren(style, root);
     /* Capture, so it runs before the backdrop's own listener: see swallowTapClick. */
     root.addEventListener('click', (ev) => this.swallowTapClick(ev), true);
+    // A compatibility click has no second pointerdown. Some webviews
+    // never emit it, so a fresh press must disarm the old 700ms guard.
+    const newPress = () => { this._tapEndedAt = null; };
+    root.addEventListener('pointerdown', newPress, true);
+    root.addEventListener('keydown', newPress, true);
     this._root = root;
     this._built = true;
     this.attachResponsiveFit();
   }
 
   /* On a wide display, width:100% makes a roughly square plan almost as tall
-   * as the screen is wide. The old AK card solved that by narrowing the WHOLE
+   * as the screen is wide. Fit the entire
    * card until the plan, its header and the summary below fit the viewport
    * height. Keep that invariant here: letterboxing only the SVG would break
    * the pan/zoom coordinate frame and leave a large empty card around it. */
   attachResponsiveFit() {
     if (!this.isConnected || !this._root) return;
     if (!this._resizeObserver && window.ResizeObserver) {
-      this._resizeObserver = new ResizeObserver(() => {
+      this._resizeObserver = new ResizeObserver(entries => {
+        // Only width changes affect label layout. Panning and zooming keep
+        // the same labels and tap targets attached to the same objects.
+        const width = Math.round(entries?.[0]?.contentRect?.width || 0);
+        if (width && width !== this._cardWidth) {
+          const previous = this._cardWidth;
+          this._cardWidth = width;
+          if (this._built && (width < 900 || !previous || previous < 900)) { this._sig = null; this.render(); }
+        }
         this.fitWide();
         /* A card first painted while hidden has had no light yet: drawn the
          * moment it has a width, not after the debounce. */
@@ -706,7 +751,12 @@ class FpsFloorplanCard extends HTMLElement {
       this._resizeObserver.observe(this);
     }
     if (!this._onWindowResize) {
-      this._onWindowResize = () => { this.fitWide(); this.scheduleLight(); };
+      this._onWindowResize = (ev) => {
+        if (ev?.type === 'fps-house-resize') this._layoutTop = null;
+        this.fitWide();
+        this.scheduleLight();
+      };
+      window.addEventListener('fps-house-resize', this._onWindowResize);
       window.addEventListener('resize', this._onWindowResize);
     }
   }
@@ -804,7 +854,7 @@ class FpsFloorplanCard extends HTMLElement {
     /* Taps come off the SAME geometry the editor drags, via
      * PlanScene.hitTargets — so a marker that was easy to grab while placing it
      * is easy to hit here. */
-    const hitNodes = PlanScene.hitTargets(this._floor, FPS_DATA.library, scene.projector, states, scene.chips)
+    const hitNodes = PlanScene.hitTargets(this._floor, FPS_DATA.library, scene.projector, states, scene.chips, { furnitureBelowChips: true })
       .map((t) => ({ tag: t.tag, attrs: Object.assign({ fill: t.tag === 'line' ? 'none' : 'transparent' }, t.attrs,
         { class: 'fps-hit fps-hit-' + t.target, 'data-target': t.target, 'data-id': t.id }) }));
     const slices = PlanScene.slicePlan(scene.order, !!scene.light);
@@ -983,8 +1033,7 @@ class FpsFloorplanCard extends HTMLElement {
      A whole floor at once is the right default and the wrong thing to work
      with: on a phone a marker is four millimetres across.
 
-     Zoom is a CSS transform on the SVG inside a clipping viewport — how the
-     old AK card did it — and never a viewBox change. Rewriting the viewBox on
+     Zoom uses a CSS transform on the SVG inside a clipping viewport. Rewriting the viewBox on
      every wheel or pinch frame asked the browser to repaint the whole scene
      each frame, light masks, blend groups and the daylight blur included, and
      on a real house it could not keep up: the plan tore and left holes until
@@ -1313,7 +1362,7 @@ class FpsFloorplanCard extends HTMLElement {
     const it = this.item(id);
     if (!it) return;
     if (!it.entity) {
-      if ((it.kind || '') === 'furniture') return this.toggleControls(this.roomIdOf(it), false);
+      if ((it.kind || '') === 'furniture') return this.toggleControls(this.roomIdOf(it), false, 'floor');
       return;
     }
     const type = PlanScene.resolveType(FPS_DATA.library, it) || {};
@@ -1349,11 +1398,7 @@ class FpsFloorplanCard extends HTMLElement {
       const on = [...new Set(this.roomItems(room)
         .filter((i) => (i.kind || 'fixture') === 'fixture' && i.entity)
         .map((i) => i.entity))].some((id) => this.isOn(id));
-      const byDomain = {};
-      for (const id of ids) (byDomain[id.split('.')[0]] = byDomain[id.split('.')[0]] || []).push(id);
-      for (const [domain, entity_id] of Object.entries(byDomain)) {
-        this.call(domain, on ? 'turn_off' : 'turn_on', { entity_id });
-      }
+      this.switchMembers(ids, !on);
       return undefined;
     }
 
@@ -1363,7 +1408,7 @@ class FpsFloorplanCard extends HTMLElement {
      * its own `data` is how "set the fan to 3" gets drawn — one marker per
      * value, each running the same script with different variables. */
     const spec = Controls.actionFor(it.entity, FPS_DATA.controls);
-    return this.runAction(spec.tap, it.entity, (it.props || {}).data)
+    return this.runAction(spec.tap, it.entity, PlanScene.plugBound(it) ? undefined : (it.props || {}).data)
       || this.moreInfo(it.entity, this.infoView(it.entity, this.oneGesture(it)));
   }
 
@@ -1431,7 +1476,7 @@ class FpsFloorplanCard extends HTMLElement {
    * definition; a cover has services and opens on its controls. */
   moreInfoForOpening(id) {
     const op = (this._floor.openings || []).find((o) => o.id === id);
-    const target = op && (op.sensor || op.cover);
+    const target = op && (op.sensor || op.cover || op.covering?.entity);
     if (!target) return;
     const spec = Controls.actionFor(target, FPS_DATA.controls);
     this.moreInfo(target, this.infoView(target, (spec.control || 'toggle') === 'readout' && !spec.tap));
@@ -1487,6 +1532,7 @@ class FpsFloorplanCard extends HTMLElement {
   closeControls() {
     this._open = null;
     this._surfaceFor = null;
+    this._releasePanel?.();
     const s = this._root.querySelector('.fps-surface');
     s.hidden = true;
     s.replaceChildren();
@@ -1527,7 +1573,9 @@ class FpsFloorplanCard extends HTMLElement {
     box.hidden = false;
     box.className = 'fps-surface fps-surface-' + (spec.surface || 'sheet') + ' fps-anchor-' + (spec.anchor || 'bottom')
       + (opening ? ' fps-opening' : '');
-    box.style.setProperty('--fps-w', (spec.size && spec.size.width) || 'min(560px, 94vw)');
+    const panelWidth = spec.size?.width || 'min(560px, 94vw)';
+    box.style.setProperty('--fps-w', panelWidth);
+    box.classList.toggle('fps-default-width', panelWidth === 'min(560px, 94vw)');
     box.style.setProperty('--fps-maxh', (spec.size && spec.size.maxHeight) || '70vh');
     box.style.setProperty('--fps-cols', String(spec.columns || 3));
     box.replaceChildren();
@@ -1540,6 +1588,29 @@ class FpsFloorplanCard extends HTMLElement {
     }
 
     const panel = document.createElement('div');
+    // Replacing a button between pointerdown and click cancels the click.
+    // Keep the sheet still through a press, even when another lamp reports.
+    panel.addEventListener('pointerdown', ev => {
+      if (!ev.isPrimary || this._releasePanel) return;
+      const release = () => {
+        document.removeEventListener('pointerup', end, true);
+        document.removeEventListener('pointercancel', end, true);
+        window.removeEventListener('blur', release);
+        this._releasePanel = null;
+        if (this._panelDirty) {
+          this._panelDirty = false;
+          if (this.isConnected && this._open === roomId) this.paintControls(roomId);
+        }
+      };
+      const end = e => {
+        if (e.pointerId !== ev.pointerId) return;
+        setTimeout(() => { if (this._releasePanel === release) release(); }, 0);
+      };
+      this._releasePanel = release;
+      document.addEventListener('pointerup', end, true);
+      document.addEventListener('pointercancel', end, true);
+      window.addEventListener('blur', release);
+    }, true);
     /* `inlineSections` is the compact bar's shape: sections run along one row
      * instead of stacking, which is the only way a 62 px strip can carry more
      * than one of them. It implies flattening — a heading above a row that is
@@ -1663,11 +1734,32 @@ class FpsFloorplanCard extends HTMLElement {
   roomAction(room, action, items, cfg) {
     const ids = this.roomTarget(room, items);
     if (!ids.length) return;
-    const byDomain = {};
-    for (const id of ids) (byDomain[id.split('.')[0]] = byDomain[id.split('.')[0]] || []).push(id);
-    for (const [domain, entity_id] of Object.entries(byDomain)) {
-      this.call(domain, action === 'allOn' ? 'turn_on' : 'turn_off', { entity_id });
+    this.switchMembers(ids, action === 'allOn');
+  }
+
+  // A downlight and a switched relay can share a fixture type. Each must
+  // receive its own domain's service, once per distinct entity.
+  switchMembers(ids, on) {
+    const byDomain = new Map();
+    for (const id of new Set(ids)) {
+      const domain = id.split('.')[0];
+      if (!byDomain.has(domain)) byDomain.set(domain, []);
+      byDomain.get(domain).push(id);
     }
+    for (const [domain, entity_id] of byDomain) {
+      this.call(domain, on ? 'turn_on' : 'turn_off', { entity_id });
+    }
+  }
+
+  fixtureGroup(entities) {
+    const available = entities.filter(id => {
+      const state = this._hass.states[id]?.state;
+      return state && state !== 'unknown' && state !== 'unavailable';
+    });
+    const off = available.filter(id => !this.isOn(id));
+    // A partial response leaves the next tap able to complete the group.
+    // Do not turn the bulbs that already answered back off.
+    return { on: available.length - off.length, available, off };
   }
 
   /* Every entity a room-wide command actually has to reach.
@@ -1747,18 +1839,29 @@ class FpsFloorplanCard extends HTMLElement {
     }
 
     if (section.type === 'groups') {
-      const groups = Controls.groupsFor(items, section.groupBy, ctx);
+      const groups = Controls.groupsFor(items, section.groupBy, { ...ctx, filter: section.filter });
       if (!groups.length) return null;
       const row = document.createElement('div');
       row.className = 'fps-btns';
+      const pending = this.pendingSet();
       for (const g of groups) {
-        const on = g.entities.filter((e) => this.isOn(e)).length;
+        const { on, off, available } = this.fixtureGroup(g.entities);
         const btn = document.createElement('button');
         btn.className = 'fps-btn' + (on ? ' on' : '');
-        btn.textContent = `${this.typeLabel(g.type)} ${on}/${g.entities.length}`;
+        btn.type = 'button';
+        btn.disabled = !available.length;
+        const waiting = g.entities.filter(id => pending.has(id)).length;
+        const missing = g.entities.length - available.length;
+        const delayed = available.filter(id => this._unconfirmed?.has(id)).length;
+        btn.textContent = `${this.typeLabel(g.type)} ${on}/${g.entities.length}`
+          + (waiting ? ` · ${waiting} pending` : delayed ? ` · ${delayed} unconfirmed` : '')
+          + (missing ? ` · ${missing} unavailable` : '');
+        btn.setAttribute('aria-busy', String(!!waiting));
+        btn.title = !available.length ? 'Unavailable' : off.length ? 'Turn on remaining lights' : 'Turn off lights';
         btn.addEventListener('click', () => {
-          const domain = g.entities[0].split('.')[0];
-          this.call(domain, on ? 'turn_off' : 'turn_on', { entity_id: g.entities });
+          const current = this.fixtureGroup(g.entities);
+          const turnOn = current.off.length > 0;
+          this.switchMembers(turnOn ? current.off : current.available, turnOn);
         });
         row.appendChild(btn);
       }
@@ -1770,10 +1873,9 @@ class FpsFloorplanCard extends HTMLElement {
     const cands = Controls.sectionEntities(section, ctx);
     if (!cands.length) return null;
     const grid = document.createElement('div');
-    grid.className = 'fps-grid';
-    for (const c of cands) {
-      grid.appendChild(this.entityTile(c, section));
-    }
+    const labels = this.sectionLabels(cands, section, room, cfg.header?.show !== false);
+    grid.className = 'fps-grid' + (labels.some(l => l.text.length > 20) ? ' fps-long-labels' : '');
+    cands.forEach((c, i) => grid.appendChild(this.entityTile(c, section, labels[i])));
     wrap.appendChild(grid);
     return wrap;
   }
@@ -1786,7 +1888,7 @@ class FpsFloorplanCard extends HTMLElement {
    * somebody adds input_number and edits four files". A domain the registry has
    * never heard of falls through to the default — a toggle — which is right far
    * more often than it is wrong, and is fixed by a JSON entry when it is not. */
-  entityTile(cand, section) {
+  entityTile(cand, section, { text, friendly }) {
     const st = this._hass.states[cand.entity];
     const attrs = (st && st.attributes) || {};
     /* A bare service-call shortcut has a synthetic key rather than an entity,
@@ -1802,14 +1904,13 @@ class FpsFloorplanCard extends HTMLElement {
     const shortcut = cand.action || null;
     const stateOf = (shortcut && shortcut.state) || cand.entity;
     const control = section.readOnly ? 'readout' : (spec.control || 'toggle');
-    const friendly = (shortcut && shortcut.label) || cand.label || attrs.friendly_name || cand.entity;
-    const text = section.shortLabels ? this.shorten(friendly) : friendly;
 
     if (control === 'number' || control === 'select' || control === 'text') {
       return this.valueTile(cand, spec, st, text, control);
     }
 
     const tile = document.createElement('button');
+    tile.title = friendly;
     tile.className = 'fps-tile fps-tile-' + control
       + (this.isOn(stateOf) ? ' on' : '') + (st || synthetic ? '' : ' dead')
       + (cand.shortcut ? ' fps-shortcut' : '')
@@ -1839,22 +1940,31 @@ class FpsFloorplanCard extends HTMLElement {
     /* A hold runs the declared alternative where there is one — Run now for an
      * automation, Cancel for a timer — and opens the entity where there is not.
      * Both are one line of JSON away from each other, which is the point. */
-    tile.title = spec.alt ? (spec.altLabel || 'hold for the alternative') : 'hold for details';
+    tile.title = friendly + ' · ' + (spec.alt ? (spec.altLabel || 'hold for the alternative') : 'hold for details');
     let held = false, timer = null;
-    tile.addEventListener('pointerdown', () => {
+    tile.addEventListener('pointerdown', ev => {
+      if (!ev.isPrimary || ev.button !== 0) return;
       held = false;
       timer = setTimeout(() => {
+        if (!tile.isConnected) return;
         held = true;
         if (!this.runAction(spec.alt, cand.entity, cand.data)) this.moreInfo(cand.entity);
       }, FPS_TAP_MS);
     });
-    tile.addEventListener('pointerup', () => {
-      clearTimeout(timer);
-      if (held) return;
+    const cancel = () => { clearTimeout(timer); timer = null; };
+    const activate = () => {
       if (shortcut) return this.runShortcut(shortcut);
       if (!this.runAction(spec.tap, cand.entity, cand.data)) this.moreInfo(cand.entity);
+    };
+    tile.addEventListener('pointerup', cancel);
+    tile.addEventListener('pointercancel', cancel);
+    tile.addEventListener('pointerleave', cancel);
+    // Native click covers keyboard and touch without a second invocation
+    // from the compatibility click following pointerup.
+    tile.addEventListener('click', ev => {
+      if (!held || ev.detail === 0) activate();
+      held = false;
     });
-    tile.addEventListener('pointercancel', () => clearTimeout(timer));
     return tile;
   }
 
@@ -1928,13 +2038,37 @@ class FpsFloorplanCard extends HTMLElement {
     return wrap;
   }
 
-  /* A room's own name is already the heading, so "Master Bedroom Spot 3" can
-   * lose the part the user is already looking at. */
-  shorten(name) {
-    const room = this._open ? ((this._floor.rooms || []).find((r) => r.id === this._open) || {}).name : null;
-    let out = String(name);
-    if (room) out = out.replace(new RegExp('^' + room.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s+', 'i'), '');
-    return out.length > 22 ? out.slice(0, 21) + '…' : out;
+  /* Keep the distinguishing end of a name, even in narrow grids. Remove
+   * the room only as whole words, including inside a scene name. If that
+   * makes two actions identical, restore their names and disambiguate
+   * identical friendly names with the entity id. */
+  sectionLabels(cands, section, room, heading) {
+    const name = String(room.name || room.id || '').trim();
+    const compact = heading && name && (section.shortLabels === true
+      || (section.shortLabels !== false && section.id === 'scenes'));
+    const pattern = compact && new RegExp('(^|[\\s:–—/,_-]+)' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+      .replace(/\s+/g, '[\\s_-]+') + '(?=$|[\\s:–—/,_-])', 'ig');
+    const labels = cands.map(c => {
+      const friendly = String(c.action?.label || c.label || this._hass.states[c.entity]?.attributes?.friendly_name || c.entity);
+      const text = pattern && friendly !== c.entity
+        ? friendly.replace(pattern, '').replace(/^[\s:–—/,_-]+|[\s:–—/,_-]+$/g, '').trim() || friendly
+        : friendly;
+      return { text, friendly };
+    });
+    for (const restore of [true, false]) {
+      const seen = new Set(), repeated = new Set();
+      for (const label of labels) {
+        const key = label.text.toLowerCase();
+        if (seen.has(key)) repeated.add(key);
+        seen.add(key);
+      }
+      labels.forEach((label, i) => {
+        if (repeated.has(label.text.toLowerCase())) {
+          label.text = restore ? label.friendly : label.friendly + ' · ' + cands[i].entity;
+        }
+      });
+    }
+    return labels;
   }
 
   /* Library labels name the type twice on purpose — "Spot / downlight" so the
@@ -1961,13 +2095,34 @@ class FpsFloorplanCard extends HTMLElement {
    * optimistic guess a single place rather than a flag on twenty call sites. */
   call(domain, service, data) {
     const ids = [].concat((data && data.entity_id) || []);
-    const guess = this.guessFor(ids[0], `${domain}.${service}`);
-    /* The originating call rides along so a retry can re-send exactly it — the
-     * same service, the same data, narrowed to the one entity that has not
-     * answered. Re-sending the whole batch would command everything that
-     * already arrived a second time. */
-    if (guess) for (const id of ids) this.guess(id, guess, { domain, service, data });
-    this._hass.callService(domain, service, data);
+    /* One group tap used to redraw the whole plan once per light BEFORE
+     * dispatching anything. Queue the guesses, send, then paint once. */
+    const guesses = new Map();
+    for (const id of new Set(ids)) {
+      const target = this.guessFor(id, `${domain}.${service}`);
+      if (!target) continue;
+      // A delayed toggle could undo a successful command. A retry must
+      // request the desired state explicitly, never toggle a second time.
+      const retry = service !== 'toggle' ? service : ['light', 'switch', 'fan', 'input_boolean'].includes(domain)
+        ? 'turn_' + target : null;
+      const g = this.guess(id, target, retry ? { domain, service: retry, data } : null, true);
+      if (g) guesses.set(id, g);
+    }
+    const failed = () => {
+      for (const [id, guess] of guesses) {
+        if (this._guesses?.get(id) !== guess) continue;
+        this._unconfirmed?.set(id, guess.state);
+        clearTimeout(guess.timer);
+        this._guesses.delete(id);
+      }
+      this._sig = null;
+      this.render();
+    };
+    try {
+      const sent = this._hass.callService(domain, service, data);
+      if (sent?.catch) sent.catch(failed);
+    } catch { failed(); return; }
+    if (guesses.size) this.render();
   }
 
   /* `view` is Home Assistant's own MoreInfoDialogParams key ('history',

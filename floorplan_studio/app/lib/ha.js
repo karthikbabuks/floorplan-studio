@@ -52,7 +52,8 @@ const TOKEN = SUPERVISOR_TOKEN || DEV_TOKEN;
  * worth that permission. In development HA_URL already IS Core. */
 const CORE = SUPERVISOR_TOKEN ? 'http://homeassistant:8123' : DEV_URL;
 
-/* The ONLY attributes that ever leave this module.
+/* Attributes shared by every permitted domain. Solar angles have a separate
+ * allowlist below, scoped to sun.sun.
  *
  * An allowlist, not a denylist, and that is the whole point: /api/states
  * includes person.* and device_tracker.* entries carrying latitude, longitude
@@ -72,6 +73,13 @@ function redact(entry) {
   const attrs = {};
   for (const key of SAFE_ATTRS) {
     if (entry.attributes && entry.attributes[key] !== undefined) attrs[key] = entry.attributes[key];
+  }
+  /* Elevation on other entities can describe a person's location. Only
+   * sun.sun needs these two angles to draw the editor's live daylight. */
+  if (entry.entity_id === 'sun.sun' && entry.attributes) {
+    const { elevation, azimuth } = entry.attributes;
+    if (Number.isFinite(elevation) && elevation >= -90 && elevation <= 90) attrs.elevation = elevation;
+    if (Number.isFinite(azimuth) && azimuth >= 0 && azimuth <= 360) attrs.azimuth = azimuth;
   }
   return {
     entity_id: entry.entity_id,

@@ -68,6 +68,13 @@ so an assistant can change one lamp's colour temperature without touching, or
 even reading, the rest of the house. On a large plan that is the difference
 between a quick answer and a slow one.
 
+Ask the assistant to **preview a change before saving**. A dry run checks a
+single edit or a batch, including room and item changes, without refreshing
+your canvas or creating a backup. The assistant can ask the server to save
+only if the project still has the same revision. If you changed something
+meanwhile, it can review the new plan first. Shared library and material
+edits still save immediately.
+
 ## How it binds things to your devices
 
 A marker with no entity still draws — it just cannot report anything — so an
@@ -110,6 +117,14 @@ The one tool that writes to Home Assistant is dashboard installation, and it is
 **not even offered** to an assistant unless you turn on the app option
 `mcp_allow_dashboard_install`. Off by default: an AI can draw freely from the
 moment it connects and still cannot touch a live dashboard until you say so.
+
+Before installing, ask for a dashboard preview with a target check. It tells
+you whether the assistant would create a new dashboard or update one you
+already have. It reports missing and unavailable devices separately and says
+when it could not check them. The assistant can pass the preview id when
+installing to catch changes to the plan, shared registries, options or
+dashboard configuration since the preview. After saving, the app checks
+that Home Assistant returned the expected views and ownership stamp.
 
 ## Turning it off, and reaching it from outside
 

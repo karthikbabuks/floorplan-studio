@@ -74,6 +74,7 @@ const Shapes = require('./shapes');
 
 const fs = require('fs');
 const path = require('path');
+const { createHash } = require('crypto');
 
 const PROTOCOL_VERSION = '2025-06-18';
 
@@ -121,6 +122,8 @@ function skillBody() {
 const INSTRUCTIONS = `Floorplan Studio holds ONE project — the same one a human has open in the editor. Every write saves immediately; there is no draft copy and no apply step. An idle editor updates live; unsaved edits or open registry dialogs require finishing the local edit and reloading.
 
 Before editing anything, call get_guide once. It is the working guide: the order to read things in, what each registry answers, and the mistakes that cost the most. get_contract is the project's schema and id conventions.
+
+Use dryRun:true on edit_batch, edit_collection or edit_settings to rehearse without saving. Pass the returned revision as ifRevision when saving. Before an authorized deployment call preview_dashboard with checkTarget:true, check the target and entity report, then pass previewId to install_dashboard with identical options.
 
 Four things are worth knowing before the first call, because getting them wrong produces a plan that looks right and is not:
 - Everything is in FEET, from each floor's own origin.
@@ -282,22 +285,64 @@ function validateOrThrow(project, library) {
  * The registries are read outside the slot deliberately. They are separate
  * documents with their own queues, and holding the project's slot while
  * reading them would serialise project writes behind unrelated registry IO. */
-async function transact(apply) {
+const editOptions = {
+  dryRun: { type: 'boolean', description: 'Validate and return the proposed edits without saving or refreshing the editor.' },
+  ifRevision: { type: 'string', description: 'Refuse a stale edit. Use revision from get_project({outline:true}), find_objects or a dry run.' },
+};
+
+// The initial project has no save time. A content revision also catches
+// imports and changes in deployment state which can affect room renaming.
+function revisionOf(value) {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+async function transact(args, apply) {
+  const { dryRun = false, ifRevision } = args;
+  if (typeof dryRun !== 'boolean') throw new ToolError('dryRun must be a boolean');
   const [library, boundaries] = await Promise.all([store.readLibrary(), store.readBoundaries()]);
   let summary = null;
   let warnings = [];
-  await store.editProject(
-    (project) => { summary = apply(project, library, boundaries); },
-    { validate: (project) => { warnings = validateOrThrow(project, library).warnings; } },
+  let revision;
+  const saved = await store.editProject(
+    (project) => {
+      if (dryRun || ifRevision !== undefined) revision = revisionOf(project);
+      if (ifRevision !== undefined && ifRevision !== revision) {
+        throw new ToolError('The project changed. Read the affected objects again and retry with their new revision. Nothing was written.');
+      }
+      summary = apply(project, library, boundaries);
+    },
+    { dryRun, validate: (project) => { warnings = validateOrThrow(project, library).warnings; } },
   );
-  return Object.assign({ ok: true, warnings }, summary);
+  return Object.assign({ ok: true, dryRun, revision: dryRun ? revision : revisionOf(saved), warnings }, summary);
 }
 
 /* ------------------------------------------------------------------ tools */
 
 const Annotations = require('./annotations');
 const TOOLS = [];
-function tool(def) { TOOLS.push(def); return def; }
+// Some clients advertise the schema but do not enforce it. Silently ignoring
+// dry_run, a misspelled revision, or dryRun on a registry write would save
+// something the caller believed it was only rehearsing.
+function checkWriteKeys(name, args, schema) {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) throw new ToolError(name + ' needs an object');
+  for (const key of Object.keys(args)) {
+    if (Object.hasOwn(schema.properties, key)) continue;
+    const hint = name === 'install_dashboard' ? ' For a read-only check use preview_dashboard.' : '';
+    throw new ToolError('Unknown ' + name + ' option ' + key + '.' + hint);
+  }
+}
+
+function tool(def) {
+  if (def.name.startsWith('edit_') || def.gated) {
+    const run = def.run;
+    def.run = async (args = {}) => {
+      checkWriteKeys(def.name, args, def.inputSchema);
+      return run(args);
+    };
+  }
+  TOOLS.push(def);
+  return def;
+}
 
 tool({
   name: 'get_guide',
@@ -349,6 +394,7 @@ function outline(project, floorId) {
   const floors = (project.floors || []).filter((f) => !floorId || f.id === floorId);
   if (floorId && !floors.length) findFloor(project, floorId);
   return {
+    revision: revisionOf(project),
     name: project.name,
     units: 'feet',
     floors: floors.map((f) => ({
@@ -532,6 +578,7 @@ function capabilities(t) {
   const out = {
     shape: r.shape, family: r.family,
     bindable: r.bindable || undefined,
+    smartPlug: r.smartPlug || undefined,
     surface: r.surface || undefined,
     cone: r.cone ? true : undefined,
     resize: axis(r.resize),
@@ -619,28 +666,30 @@ tool({
   },
 });
 
+const collectionEdit = {
+  type: 'object',
+  properties: {
+    collection: { type: 'string', enum: ['floors', 'rooms', 'items', 'openings', 'boundaries', 'annotations'] },
+    op: { type: 'string', enum: ['add', 'update', 'remove'] },
+    floorId: { type: 'string', description: 'Required for rooms/items/openings/boundaries/annotations. Ignored for floors.' },
+    id: { type: 'string', description: 'Required for update/remove. Optional for add (auto-generated using this editor\'s own id conventions if omitted).' },
+    ids: { type: 'array', items: { type: 'string' }, description: 'Instead of id: apply the same update or remove to several members at once, in one save. Not valid for add.' },
+    value: {
+      type: 'object',
+      description: 'add: the new object\'s fields (unset fields get the same defaults the editor itself would use). update: a shallow patch merged onto the existing object (item.props is merged one level deeper, so a partial props update does not erase other properties).',
+    },
+  },
+  required: ['collection', 'op'],
+  additionalProperties: false,
+};
+
 tool({
   name: 'edit_collection',
-  description: 'Add, update, or remove one floor, room, item (fixture/device/furniture/logic marker), opening (door/window), or boundary (what a stretch of a room edge is MADE of — a wall, a glass railing, a stepdown, an open edge). Also manages annotations: targeted review notes with open/done status. Saved and validated immediately; the editor UI updates live if it is open.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      collection: { type: 'string', enum: ['floors', 'rooms', 'items', 'openings', 'boundaries', 'annotations'] },
-      op: { type: 'string', enum: ['add', 'update', 'remove'] },
-      floorId: { type: 'string', description: 'Required for rooms/items/openings/boundaries/annotations. Ignored for floors.' },
-      id: { type: 'string', description: 'Required for update/remove. Optional for add (auto-generated using this editor\'s own id conventions if omitted).' },
-      ids: { type: 'array', items: { type: 'string' }, description: 'Instead of id: apply the same update or remove to several members at once, in one save. Not valid for add.' },
-      value: {
-        type: 'object',
-        description: 'add: the new object\'s fields (unset fields get the same defaults the editor itself would use). update: a shallow patch merged onto the existing object (item.props is merged one level deeper, so a partial props update does not erase other properties).',
-      },
-    },
-    required: ['collection', 'op'],
-    additionalProperties: false,
-  },
+  description: 'Add, update, or remove one floor, room, item (fixture/device/furniture/logic marker), opening (door/window), or boundary (what a stretch of a room edge is MADE of — a wall, a glass railing, a stepdown, an open edge). Also manages annotations: targeted review notes with open/done status. Use dryRun:true to validate without saving, and ifRevision to guard against intervening saves.',
+  inputSchema: { ...collectionEdit, properties: { ...collectionEdit.properties, ...editOptions } },
   async run(args) {
     const a = args || {};
-    return transact((project, library, boundaries) => applyEdit(project, library, boundaries, a));
+    return transact(a, (project, library, boundaries) => applyEdit(project, library, boundaries, a));
   },
 });
 
@@ -652,6 +701,7 @@ tool({
  * is what makes "restyle these forty downlights" a single round trip rather
  * than forty reads of a house-sized document. */
 function applyEdit(project, library, boundaries, a) {
+  assertSafeValue(a.value);
   if (!['floors', 'rooms', 'items', 'openings', 'boundaries', 'annotations'].includes(a.collection)) throw new ToolError('collection must be floors/rooms/items/openings/boundaries/annotations');
   if (!['add', 'update', 'remove'].includes(a.op)) throw new ToolError('op must be add/update/remove');
   if (a.collection === 'floors') return editFloors(project, library, a);
@@ -679,26 +729,16 @@ function applyOne(project, library, boundaries, floor, a) {
 
 tool({
   name: 'edit_batch',
-  description: 'Apply many edits in ONE call: one read, one validation, one write, one editor refresh. Each entry is exactly an edit_collection call (collection/op/floorId/id/ids/value) and behaves identically. Use this whenever a change touches more than a couple of objects — recolouring every downlight on a floor, moving a room and the furniture in it, closing a run of review notes. Edits apply in order and share one document, so an object added by one entry can be updated by a later one. If any entry is rejected NOTHING is written: the project on disk is never left half-edited.',
+  description: 'Apply many edits in ONE call: one validation and one save. Use dryRun:true on the whole batch to rehearse without saving. Each entry is exactly an edit_collection call (collection/op/floorId/id/ids/value) and behaves identically. Use this whenever a change touches more than a couple of objects — recolouring every downlight on a floor, moving a room and the furniture in it, closing a run of review notes. Edits apply in order and share one document, so an object added by one entry can be updated by a later one. If any entry is rejected NOTHING is written: the project on disk is never left half-edited.',
   inputSchema: {
     type: 'object',
     properties: {
+      ...editOptions,
       edits: {
         type: 'array',
+        minItems: 1, maxItems: 200,
         description: 'Up to 200 edit_collection calls, applied in order.',
-        items: {
-          type: 'object',
-          properties: {
-            collection: { type: 'string', enum: ['floors', 'rooms', 'items', 'openings', 'boundaries', 'annotations'] },
-            op: { type: 'string', enum: ['add', 'update', 'remove'] },
-            floorId: { type: 'string' },
-            id: { type: 'string' },
-            ids: { type: 'array', items: { type: 'string' }, description: 'Apply this same update/remove to several members of the collection.' },
-            value: { type: 'object' },
-          },
-          required: ['collection', 'op'],
-          additionalProperties: false,
-        },
+        items: collectionEdit,
       },
     },
     required: ['edits'],
@@ -708,11 +748,17 @@ tool({
     const edits = (args || {}).edits;
     if (!Array.isArray(edits) || !edits.length) throw new ToolError('edits must be a non-empty array of edit_collection calls');
     if (edits.length > 200) throw new ToolError(`edits has ${edits.length} entries; 200 is the limit for one batch`);
-    return transact((project, library, boundaries) => {
+    return transact(args, (project, library, boundaries) => {
       const results = [];
       edits.forEach((edit, i) => {
         /* Which entry failed, out of two hundred, is the whole message. */
-        try { results.push(applyEdit(project, library, boundaries, edit || {})); }
+        try {
+          if (edit && (edit.dryRun !== undefined || edit.ifRevision !== undefined)) {
+            throw new ToolError('dryRun and ifRevision apply to the whole batch, outside edits');
+          }
+          checkWriteKeys('batch entry', edit, collectionEdit);
+          results.push(applyEdit(project, library, boundaries, edit));
+        }
         catch (e) { throw new ToolError(`edits[${i}] (${(edit || {}).op} ${(edit || {}).collection}): ${e.message} — nothing was written`); }
       });
       return { applied: results.length, results };
@@ -738,7 +784,8 @@ tool({
       withinFt: { type: 'number', description: 'Radius for near. Default 6.' },
       fields: { type: 'array', items: { type: 'string' }, description: 'Dot paths to return instead of whole objects, e.g. ["id","entity","props.watt"]. floorId and id are always included.' },
       summary: { type: 'boolean', description: 'Return id/type/room/entity/position only — the cheapest way to see what matched.' },
-      limit: { type: 'number', description: 'Default 100, maximum 500.' },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Default 100, maximum 500.' },
+      offset: { type: 'integer', minimum: 0, description: 'Use nextOffset for the next page. With near, all matches are sorted by distance before paging.' },
     },
     required: ['collection'],
     additionalProperties: false,
@@ -750,10 +797,12 @@ tool({
     if (a.near && !(Array.isArray(a.near) && a.near.length === 2 && a.near.every(Number.isFinite))) throw new ToolError('near must be [x, y] in feet');
     const key = { rooms: 'rooms', items: 'items', openings: 'openings', boundaries: 'boundaries', annotations: 'annotations' }[a.collection];
     const kinds = { items: 'item', openings: 'opening', boundaries: 'boundary', rooms: 'room' };
-    const limit = Math.max(1, Math.min(500, a.limit || 100));
+    if (!key || typeof key !== 'string') throw new ToolError('unknown collection');
+    const limit = Number.isInteger(a.limit) ? Math.max(1, Math.min(500, a.limit)) : 100;
+    const offset = Number.isSafeInteger(a.offset) ? Math.max(0, a.offset) : 0;
     const q = a.q ? String(a.q).toLowerCase() : null;
     const within = Number.isFinite(a.withinFt) ? a.withinFt : 6;
-    const bare = a.type && a.type.includes('.') ? a.type.split('.').pop() : a.type;
+    const qualified = a.collection === 'items' && a.type && a.type.includes('.');
     const matched = [];
     let total = 0;
 
@@ -763,7 +812,7 @@ tool({
         if (!obj) continue;
         if (a.ids && !a.ids.includes(obj.id)) continue;
         if (a.kind && obj.kind !== a.kind) continue;
-        if (a.type && obj.type !== bare && `${obj.kind}.${obj.type}` !== a.type) continue;
+        if (a.type && (qualified ? `${obj.kind}.${obj.type}` : obj.type) !== a.type) continue;
         if (a.room && (a.collection === 'rooms' ? obj.id : obj.room) !== a.room) continue;
         if (a.entity) {
           const bound = obj.entity || '';
@@ -776,18 +825,22 @@ tool({
            * feet" means the same thing here as it does on the canvas. */
           const at = a.collection === 'annotations' ? obj.at : Annotations.anchor(floor, { kind: kinds[a.collection], id: obj.id }, library);
           if (!at) continue;
-          distanceFt = Math.round(Math.hypot(at[0] - a.near[0], at[1] - a.near[1]) * 10) / 10;
+          distanceFt = Math.hypot(at[0] - a.near[0], at[1] - a.near[1]);
           if (distanceFt > within) continue;
         }
         total++;
-        if (matched.length >= limit) continue;
-        matched.push(matchRow(floor, obj, a, library, distanceFt));
+        if (!a.near && (total <= offset || matched.length >= limit)) continue;
+        matched.push({ floor, obj, distanceFt });
       }
     }
     /* Asked "what is near here", answer nearest first: the first row is then
      * the one the question was almost certainly about. */
     if (a.near) matched.sort((x, y) => x.distanceFt - y.distanceFt);
-    return { count: matched.length, total, truncated: total > matched.length, objects: matched };
+    const page = a.near ? matched.slice(offset, offset + limit) : matched;
+    const objects = page.map(({ floor, obj, distanceFt }) => matchRow(floor, obj, a, library,
+      distanceFt === undefined ? undefined : Math.round(distanceFt * 10) / 10));
+    const nextOffset = offset + objects.length < total ? offset + objects.length : undefined;
+    return { revision: revisionOf(project), count: objects.length, total, offset, truncated: nextOffset !== undefined, nextOffset, objects };
   },
 });
 
@@ -796,7 +849,7 @@ tool({
 function matchRow(floor, obj, a, library, distanceFt) {
   const head = { floorId: floor.id, id: obj.id, ...(distanceFt === undefined ? {} : { distanceFt }) };
   if (Array.isArray(a.fields) && a.fields.length) {
-    for (const path of a.fields) if (path !== 'id' && path !== 'floorId') head[path] = deepGet(obj, path);
+    for (const path of a.fields) if (!Object.hasOwn(head, path)) head[path] = deepGet(obj, path);
     return head;
   }
   if (a.summary) {
@@ -811,7 +864,7 @@ function matchRow(floor, obj, a, library, distanceFt) {
       text: obj.text,
     });
   }
-  return Object.assign(head, obj);
+  return { ...obj, ...head };
 }
 
 tool({
@@ -1021,10 +1074,11 @@ function editBoundaries(project, library, boundaries, floor, a) {
 
 tool({
   name: 'edit_settings',
-  description: 'Set any other field on the project by a dot path — dashboard config, lighting, sun/daylight, project name, a room\'s controls/keys/shortcuts, a floor\'s own overrides, etc. REPLACES whatever is at that path (not a merge); read the current value with get_project first if you only want to change one field of a larger object. Use edit_collection instead for floors/rooms/items/openings. dashboard.css is the dashboard\'s own stylesheet, added to every card: a last resort for something no theme token controls (a colour preview_dashboard\'s contrast report names is a themes edit instead). It is one string, so read it and send it back whole with your rule added.',
+  description: 'Set any other field on the project by a dot path — dashboard config, lighting, sun/daylight or project name. REPLACES whatever is at that path (not a merge); read the current value with get_project first if you only want to change one field of a larger object. Use edit_collection instead for floors/rooms/items/openings. dashboard.css is the dashboard\'s own stylesheet, added to every card: a last resort for something no theme token controls (a colour preview_dashboard\'s contrast report names is a themes edit instead). It is one string, so read it and send it back whole with your rule added.',
   inputSchema: {
     type: 'object',
     properties: {
+      ...editOptions,
       path: { type: 'string', description: 'Dot path from the project root, e.g. "dashboard.house.title" or "lighting.targetFc". Literal field names only.' },
       value: { description: 'Any JSON value.' },
     },
@@ -1034,7 +1088,8 @@ tool({
   async run(args) {
     const a = args || {};
     assertSafeValue(a.value);
-    return transact((project) => {
+    if (typeof a.path !== 'string' || !Object.hasOwn(a, 'value')) throw new ToolError('path and value are required');
+    return transact(a, (project) => {
       deepSet(project, a.path, a.value);
       return { path: a.path, value: deepGet(project, a.path) };
     });
@@ -1096,35 +1151,102 @@ async function dashboardDocs(project) {
   return { project, library, themes, boundaries, flooring, controls };
 }
 
+/* Preview and install use the same options, card names and target. A preview
+ * id covers the local documents, options and remote configuration, never HA
+ * device states (which can change between any two calls). */
+const dashboardOptions = {
+  urlPath: { type: 'string' }, title: { type: 'string' }, icon: { type: 'string' },
+  includeHouse: { type: 'boolean' }, includeFloor: { type: 'boolean' }, embedProject: { type: 'boolean' },
+  tabStyle: { type: 'string', enum: ['icons', 'names'] },
+};
+
+async function prepareDashboard(a) {
+  const docs = await dashboardDocs(await store.readProject());
+  const project = docs.project;
+  const options = {};
+  for (const [key, schema] of Object.entries(dashboardOptions)) {
+    if (a[key] === undefined) continue;
+    if (typeof a[key] !== schema.type || (schema.enum && !schema.enum.includes(a[key]))) {
+      throw new ToolError('invalid dashboard option ' + key);
+    }
+    options[key] = a[key];
+  }
+  const rawPath = options.urlPath || project.dashboard?.urlPath || options.title || project.name || 'home-plan';
+  const urlPath = dashboard.slug(rawPath);
+  haWrite.assertOwnPath(urlPath, urlPath);
+  options.urlPath = urlPath;
+  const card = cardBuild.build(docs, { version: store.VERSION, resourceKey: urlPath });
+  const config = dashboard.build(project, { ...options, cardTypes: card.elementTypes });
+  return { docs, card, config, urlPath, options };
+}
+
+function previewId(plan, before) {
+  return revisionOf([store.VERSION, plan.docs, plan.options, before]);
+}
+
+/* Only inspect one path. Never send a remote config, its embedded project,
+ * other dashboard names, or a Home Assistant error payload to the model. */
+async function inspectTarget(plan) {
+  if (!ha.isConfigured()) return { target: { action: 'offline' } };
+  let session;
+  try {
+    session = await haWrite.connect();
+    const { dashboard: existing } = await haWrite.findDashboard(session, plan.urlPath);
+    if (!existing) return { target: { action: 'create' }, previewId: previewId(plan, null) };
+    const before = await haWrite.readConfig(session, plan.urlPath);
+    let stamp;
+    try { stamp = haWrite.assertOwnedConfig(plan.urlPath, before); }
+    catch { return { target: { action: 'blocked' } }; }
+    return {
+      target: { action: 'update', sameProject: stamp.project_id === plan.docs.project.id,
+        editable: !!stamp.project, views: before.views?.length || 0 },
+      previewId: previewId(plan, before),
+    };
+  } catch {
+    return { target: { action: 'unknown' } };
+  } finally {
+    if (session) session.close();
+  }
+}
+
+async function checkBindings(docs) {
+  const bindings = require('./entity-bindings').project(docs.project, docs.controls, { details: true });
+  const report = { wanted: bindings.length, status: 'offline', missing: [], unavailable: [], issues: [] };
+  if (!ha.isConfigured()) return report;
+  try {
+    const live = await ha.stateMap(60000);
+    const people = new Set((await ha.people(60000, false)).map((p) => p.entity_id));
+    report.status = 'checked';
+    for (const { entity, reasons } of bindings) {
+      if (people.has(entity)) continue;
+      const issue = !Object.hasOwn(live, entity) ? 'missing'
+        : ['unknown', 'unavailable'].includes(live[entity].state) ? 'unavailable' : null;
+      if (!issue) continue;
+      report[issue].push(entity);
+      // Keep repeated room-level inherited bindings from flooding a response.
+      if (report.issues.length < 50) report.issues.push({ entity, issue, reasons: reasons.slice(0, 5) });
+    }
+  } catch { report.status = 'unchecked'; }
+  return report;
+}
+
 tool({
   name: 'preview_dashboard',
-  description: 'See what generating the dashboard would produce RIGHT NOW, without writing anything to Home Assistant: view titles, card size, which bound entities are missing, and `contrast` — whether a room\'s popup is READABLE in the theme it will be drawn in. For Follow Home Assistant it asks Home Assistant which themes the house uses, to know which light/dark base applies. Each contrast problem gives the pair, the measured ratio against its minimum, and `fix`: the exact edit_registry path in the themes registry. Change that token and call this again. Safe to call as often as you like.',
-  inputSchema: { type: 'object', properties: { urlPath: { type: 'string' }, title: { type: 'string' } }, additionalProperties: true },
-  async run(args) {
-    const a = args || {};
-    const project = await store.readProject();
-    const docs = await dashboardDocs(project);
-    const config = dashboard.build(docs.project, a);
-    const card = cardBuild.build(docs, { version: store.VERSION });
-    const wanted = dashboard.boundEntities(docs.project);
-    /* Which Home Assistant themes the house uses decides which base Follow
-     * Home Assistant draws in. Started now, beside the entity check; a failure
-     * is "could not tell", and both bases are checked. */
+  description: 'Preview the exact dashboard options without writing. Inspect validation, views, bindings (only status checked confirms a lookup), and popup contrast with the exact edit_registry path in the themes registry. Use checkTarget:true before deployment. A create or update target yields previewId, which guards the install against intervening changes.',
+  inputSchema: { type: 'object', properties: {
+    ...dashboardOptions,
+    checkTarget: { type: 'boolean', description: 'Read ownership at this path. A blocked target cannot be overwritten. Check sameProject on updates.' },
+  }, additionalProperties: false },
+  async run(args = {}) {
+    const plan = await prepareDashboard(args);
+    const { docs, config, card, urlPath } = plan;
     const haThemes = ha.isConfigured() ? haWrite.readThemes().catch(() => null) : Promise.resolve(null);
-    let missing = [];
-    if (ha.isConfigured()) {
-      try {
-        const live = await ha.stateMap(60000);
-        /* People are not in the state map (see `ha.people`), so without this
-         * every house card with a people row "misses" them. */
-        const people = new Set((await ha.people(60000, false)).map((p) => p.entity_id));
-        missing = wanted.filter((e) => !live[e] && !people.has(e));
-      } catch (e) { /* best-effort, same as the HTTP preview route */ }
-    }
+    const [entities, target] = await Promise.all([checkBindings(docs), args.checkTarget === true ? inspectTarget(plan) : {}]);
     return {
+      urlPath, title: config.title, ...target,
+      validation: validator.validate(docs.project, docs.library),
       views: config.views.map((v) => ({ title: v.title, path: v.path, cards: v.cards[0].cards.length })),
-      cardBytes: card.bytes,
-      entities: { wanted: wanted.length, missing },
+      cardBytes: card.bytes, entities,
       contrast: cardContrast.report(docs.themes, docs.project, await haThemes),
       mode: ha.mode(),
     };
@@ -1140,26 +1262,34 @@ tool({
   inputSchema: {
     type: 'object',
     properties: {
-      urlPath: { type: 'string' }, title: { type: 'string' },
-      includeHouse: { type: 'boolean' }, includeFloor: { type: 'boolean' }, embedProject: { type: 'boolean' },
+      ...dashboardOptions,
+      previewId: { type: 'string', description: 'Use preview_dashboard with checkTarget:true first, then supply its previewId with the same dashboard options to refuse changes to the project, registries, options or target config.' },
     },
     additionalProperties: false,
   },
   async run(args) {
     if (!ha.isConfigured()) throw new ToolError('Home Assistant is not reachable from the app.');
     const a = args || {};
-    const project = await store.readProject();
-    const urlPath = dashboard.slug(a.urlPath || (project.dashboard && project.dashboard.urlPath) || a.title || project.name || 'home-plan');
-    const docs = await dashboardDocs(project);
-    const card = cardBuild.build(docs, { version: store.VERSION, resourceKey: urlPath });
-    const config = dashboard.build(docs.project, Object.assign({}, a, { urlPath, cardTypes: card.elementTypes }));
+    const plan = await prepareDashboard(a);
+    const { docs, config, card, urlPath } = plan;
+    const project = docs.project;
+    if (!validator.validate(project, docs.library).ok) throw new ToolError('Invalid project. Run validate_project before installation.');
+    const guarded = a.previewId !== undefined;
 
     let session;
     try {
       session = await haWrite.connect();
-      const dash = await haWrite.ensureDashboard(session, { urlPath, title: config.title, icon: a.icon || 'mdi:floor-plan' });
+      // Creation is itself a write. A preview of an existing dashboard must
+      // never recreate one that the user deleted while reviewing the plan.
+      const dash = await haWrite.ensureDashboard(session, {
+        urlPath, title: config.title, icon: a.icon || 'mdi:floor-plan',
+        allowCreate: !guarded || a.previewId === previewId(plan, null),
+      });
       const before = await haWrite.readConfig(session, urlPath);
       haWrite.assertOwnedConfig(urlPath, before, { allowMissing: dash.action === 'created' });
+      if (guarded && dash.action === 'existing' && a.previewId !== previewId(plan, before)) {
+        throw new ToolError('Dashboard preview is stale. Run preview_dashboard again with checkTarget:true.');
+      }
       if (before) await store.backupDashboard(urlPath, before);
       const installedAt = new Date().toISOString();
       project.dashboard = { ...project.dashboard, installedAt };
@@ -1167,7 +1297,8 @@ tool({
       const resource = await haWrite.installResource(session, card.content, urlPath);
       await store.markProjectDeployed(project, installedAt);
       await haWrite.saveConfig(session, urlPath, config, urlPath, { previous: before, allowMissing: dash.action === 'created' });
-      return { ok: true, urlPath, title: config.title, views: config.views.length, resource: resource.action, dashboard: dash.action, backedUp: !!before };
+      return { ok: true, urlPath, title: config.title, views: config.views.length, resource: resource.action,
+        dashboard: dash.action, backedUp: !!before, previewChecked: guarded, verified: true };
     } finally {
       if (session) session.close();
     }
@@ -1189,9 +1320,10 @@ const FLOORING_SUMMARY = (() => {
 
 const CONTRACT_TEXT = `Floorplan Studio project — MCP contract
 
-You are editing the SAME project the human's editor has open. Every write
-here is saved to disk immediately and the editor's canvas updates live if it
-is open (no reload needed on the human's side).
+You share the project with the editor. Project edits save immediately unless
+you use dryRun:true. Supply ifRevision from the dry run or find_objects when
+saving to refuse a stale edit. On edit_batch these options apply to the whole
+batch. An idle editor updates live after each save.
 
 TOP-LEVEL PROJECT FIELDS you'll see from get_project: schemaVersion, id,
 name, units, ppf (pixels-per-foot, cosmetic), origin, activeTheme, compass
@@ -1305,6 +1437,12 @@ Bindable furniture is the general case here — check list_library for
 render.bindable on a type before assuming furniture is inert scenery. A
 bindable type receives on/off state and the lamp colour the same way a
 fixture marker does.
+
+For a non-smart appliance, look for render.smartPlug in list_library.
+Keep the appliance type and bind item.entity to the actual switch.* outlet
+with item.props.smartPlug = true. This represents outlet power only. Remove
+the flag when clearing or switching to a native binding. A rectangular wall
+heater uses props.variant = "rectangular_heater" on a heater, geyser or plug.
 
 An OPENING (door/window on a wall): { id, type, room: the room it's on,
 wall: one of n/e/s/w (screen-relative, not compass — check project.compass),

@@ -56,6 +56,22 @@ module.exports = function (ok) {
     return card;
   };
 
+  {
+    const card = makeCard();
+    card._floor = { items: [] };
+    card._bound = ['cover.blind', 'light.hue', 'sun.sun'];
+    card.sunBucket = () => 0;
+    const signature = (position, hue, elevation) => card.signature({
+      'cover.blind': { state: 'open', attributes: { current_position: position } },
+      'light.hue': { state: 'on', attributes: { hs_color: [hue, 80] } },
+      'sun.sun': { state: 'above_horizon', attributes: { elevation, azimuth: 170 } },
+    });
+    const initial = signature(25, 60, 15);
+    ok('partial blind movement, lamp hue and solar elevation each invalidate the scene',
+      initial !== signature(75, 60, 15) && initial !== signature(25, 20, 15)
+      && initial !== signature(25, 60, 35) && initial === signature(25, 60, 15));
+  }
+
   /* ---- a held update for something else ---- */
   {
     const card = makeCard();

@@ -14,9 +14,11 @@ time**, then works out how much of it reaches each room.
 
 ## What it needs
 
-**A latitude and longitude.** Without them there is no sun at all — the model
-refuses to guess rather than lighting your house as though it were somewhere
-else. This is the single most common reason daylight appears to do nothing.
+**A sun position.** Set the house's latitude and longitude for the built-in
+calculation, or choose Home Assistant's `sun.sun` for live light. The editor
+reads the sun's elevation and bearing from that entity. To preview another time,
+it uses the project location or asks the app to calculate the sun position
+using Home Assistant's location. The latter keeps the coordinates on the server.
 
 **The house's clock.** Hours are the house's: the time slider, sunrise and
 sunset, and the date on the dashboard use Home Assistant's time zone, so 18:00
@@ -69,6 +71,12 @@ sun rather than coming straight in, and a window with a sill lights the floor
 some way into the room, not at the glass. A door has no sill, so its patch
 starts at the threshold.
 
+For a window facing a yard, the plan traces a ray from the middle of the
+window towards the sun. An opaque compound wall can shade the bottom of the
+window, or block the entire patch until the sun rises above the wall. This is
+an estimate for the first yard across the window. A narrow gate or a change
+of wall height beside the ray can affect the real shadow.
+
 Each opening's own **Sill** and **Height** come first, then its type's. A glass
 wall or a railing's open side has neither, and uses the model's head height.
 A skylight, or any opening marked **Overhead**, throws no patch in from the
@@ -84,8 +92,12 @@ edge, fading towards the house — instead of like an open yard. Anything betwee
 
 ## Weather and solar
 
-You can bind a **weather entity**, and an overcast sky will dim the whole model.
-You can also bind a **solar production sensor** — but note it can only ever pull
+You can bind a **weather entity**. As cloud thickens, the distinct sun patches
+fade faster than the soft light near windows.
+
+For a **solar production sensor**, use current power in W, kW or MW and enter
+the array's peak in watts. A reading with no unit counts as watts. Energy
+totals such as kWh are ignored. The sensor can only ever pull
 the estimate *down*. A quiet inverter is evidence of cloud; a busy one is not
 evidence of extra sun, and letting it brighten things would make the plan lie on
 a cold clear morning.

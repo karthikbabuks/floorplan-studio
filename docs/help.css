@@ -158,6 +158,26 @@ a{color:var(--accent)}
 .pill .glyph{color:var(--accent)}
 .shot{margin:2rem 0 .5rem;padding:.55rem;overflow:hidden}
 .shot img{display:block;width:100%;height:auto;border-radius:11px}
+.sun-study{margin:1.5rem 0;padding:clamp(.75rem,2vw,1.5rem);display:grid;gap:1.15rem;align-items:center}
+.sun-study h2{margin:0;font-size:1.4rem;letter-spacing:-.02em}
+.sun-study p{margin:.5rem 0 1rem;color:var(--soft);font-size:.93rem}
+.sun-study fieldset{display:grid;grid-template-columns:repeat(4,1fr);gap:.3rem;border:0;padding:0;margin:0;min-width:0}
+.sun-study legend{font-size:.82rem;font-weight:650;margin-bottom:.5rem}
+.sun-study label{position:relative;cursor:pointer}
+.sun-study input{position:absolute;opacity:0}
+.sun-study span{display:grid;place-items:center;min-height:44px;font-size:.85rem;
+  font-weight:650;border-radius:.6rem;border:1px solid var(--line);font-variant-numeric:tabular-nums}
+.sun-study input:checked+span{background:var(--ink);color:var(--solid)}
+.sun-study input:focus-visible+span{outline:3px solid var(--accent);outline-offset:2px}
+.sun-study figure{display:none;margin:0;grid-column:1/-1;padding-top:.35rem}
+.sun-study label:has(input:checked)+figure{display:block;grid-row:2}
+.sun-study img{display:block;width:100%;height:auto;border-radius:.65rem}
+.sun-study figcaption{min-height:3.6em;font-size:.86rem;color:var(--soft);margin:.5rem 0 0}
+@media(min-width:740px){.sun-study{grid-template-columns:2fr 3fr}}
+@supports not selector(label:has(input:checked)){
+  .sun-study label,.sun-study legend{display:none}
+  .sun-study figure{display:block}
+}
 
 h2.sec{font-size:.78rem;text-transform:uppercase;letter-spacing:.11em;color:var(--soft);
   margin:3rem 0 .9rem;font-weight:700}
@@ -321,7 +341,10 @@ footer{margin-top:4rem;padding:1.2rem 0 0;border-top:1px solid var(--line2);colo
    A light plan on a light ground in both themes, because the plan's
    materials are real colours and do not invert. Each panel links to its full
    drawing; the grid decides the columns from each figure's own minimum. */
+.fig,#study-title{scroll-margin-top:4.5rem}
 .fig{margin:1.2rem 0 1.5rem;padding:.75rem;border:1px solid var(--line2);border-radius:14px;background:var(--glass2)}
+#fig-fixture-states{display:flex;flex-direction:column}
+#fig-fixture-states figcaption{order:-1;margin:0 0 .7rem;font-weight:600}
 .fig-cells{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,var(--fig-min,11rem)),1fr));gap:.7rem;align-items:start}
 .fig-cell{display:flex;flex-direction:column;gap:.35rem;min-width:0;color:var(--soft);text-decoration:none;font-size:.8rem;line-height:1.35}
 .fig-cell img{display:block;width:100%;height:auto;border-radius:9px;border:1px solid var(--line2);background:#f4f1ec}

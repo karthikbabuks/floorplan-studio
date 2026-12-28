@@ -1,25 +1,25 @@
 # Floorplan Studio — usage
 
-## Current support boundary
+## Getting started with 0.1.0
 
-This manual describes the Floorplan Studio editor and its intended deployment
-workflow. It does not document or version the separate hand-generated floor-plan
-dashboard in the parent workspace.
+Floorplan Studio is an experimental Home Assistant app. Try the
+[interactive demo](https://karthikbabuks.github.io/floorplan-studio/demo/)
+with a fictional project. For your own installation, keep an exported project
+backup and choose a new dashboard path for the first preview.
 
-**This is an alpha, tested on a real home.** The editor, local persistence, the
-generated cards and the dashboard installer have run end to end on a real Home
-Assistant OS installation — Supervisor, Ingress, the MCP endpoint and dashboard
-installation included — and are in use there. It runs on Node.js 24
-distroless, which provides the stable WebSocket client its Lovelace writer
-needs. Ownership-enforced writes, per-project card resources and backups have
-been exercised there; reopening a deployment from its embedded project (see
-below) and the headless API are covered by the test suite and have had less
-real-world use.
+**Upgrading** — Open your saved plan after updating the app. Check the entity
+report and preview each floor. Regenerate the dashboard and refresh the page
+to load the new renderer. Existing dashboards keep their embedded copy until
+you regenerate them.
 
-One installation is not every installation. Point a generated dashboard at a
-new path rather than over one you depend on, keep an exported copy of your
-project, and expect the odd rough edge. The sections below describe the app as
-it behaves today; a stable release is still to come.
+| Task | Where to start |
+|---|---|
+| Compare the new lighting symbols | [On, off and unavailable](https://karthikbabuks.github.io/floorplan-studio/light.html#fig-fixture-states) |
+| Find a missing device | **On plan → Unbound** |
+| Compare object shapes | [Basin footprints](https://karthikbabuks.github.io/floorplan-studio/library-guide.html#fig-basin-looks) |
+| Check an appliance switch | [Smart plug states](https://karthikbabuks.github.io/floorplan-studio/library-guide.html#fig-outlet-state) |
+| See how the sun moves | [Change the hour](https://karthikbabuks.github.io/floorplan-studio/#study-title) |
+| Operate several lights | [Fixture group example](https://karthikbabuks.github.io/floorplan-studio/controls.html#fig-fixture-group) |
 
 ## Tools
 
@@ -143,7 +143,19 @@ to another room updates that. The room is stored, not re-derived on export —
 so a marker that deliberately sits outside every room (a pillar-mounted solar
 array overhanging a slab) keeps the room you gave it.
 
+### Find an object on the current floor
+
+Choose **On plan**, then search by room, object name, ID or entity.
+Selecting a result brings it into view and opens the inspector. **Unbound**
+filters the list to items that can take an entity and still need one.
+Return to **Library** to continue placing new objects.
+
 ## Binding entities
+
+For a supported appliance, choose **Smart plug** under **Entity** and pick the
+switch. If the switch is already on the plan as a plug, select **Show as
+appliance** to change the drawing while keeping its binding. The plug badge
+reports the outlet state. An appliance with power may still be idle.
 
 Select a marker → Home Assistant → Pick…. The list is filtered to the domains
 that type declares. If Home Assistant is not reachable, type the entity id into
@@ -235,7 +247,7 @@ To restyle only *part* of an edge, add `from` and `to` to the boundary entry in
 
 An enclosing treatment also offers **Wall top width (ft)** and **Wall top
 finish** — the band you see from above is a horizontal surface like any other,
-so it takes the same 178 floor materials and the same generator options. Clear
+so it takes the same 181 floor materials and the same generator options. Clear
 the width to follow the treatment's own default, which the type editor's
 Advanced **Thickness (ft)** sets for every use of that type. In a project file
 these are `props.thicknessFt`, `props.topFinish` and `props.topFinishOptions` on
@@ -336,6 +348,21 @@ min or max edge. Read the arc.
 
 ## Light
 
+**Fixture overhaul in 0.1.0.** Fan, string, step, flood, pool and emergency
+lights now have separate symbols. The library upgrade replaces the old shared
+bulb once and preserves custom icons. All 20 lighting types distinguish a
+confirmed off state from an unavailable entity, even at Low detail.
+
+Tubes have sockets, strips have individual LEDs and wall washers have a row of
+lenses. The central mounting plate distinguishes a vanity light. Adjust the
+length of the run to fit the wall, then rotate it to align with the wall.
+
+The dashboard reuses daylight when the sky and the amount of light passing
+through doors and windows stay the same. A lamp switching on still changes its
+pool of light. A change in blind position, cloud cover or sun angle updates the
+affected lighting. Use **View → Benchmark this device** to test drawing speed
+on the screen where the dashboard will run.
+
 Lamps light rooms the same way the sun does, and the two meet as one number.
 Each fitting carries its own watts; the model turns that into how bright the
 room reads.
@@ -405,7 +432,7 @@ side of it.
 3. The dialog tells you what it would install — the tabs, the card size, and
    whether every entity it references actually exists. A typo'd sensor is
    reported here rather than showing up as a silent zero later.
-4. **Preview the card ↗** opens the generated card driven by live states,
+4. **Preview the card ↗** opens the generated card with a read-only state snapshot,
    without touching the dashboard. It is the exact bytes that get installed.
 5. **Generate dashboard** installs it.
 
@@ -475,7 +502,16 @@ The control surface is whichever design that room resolves to, with its
 brightness slider, per-type group buttons (`Spots 2/6`), individual lights with
 live colour swatches, and its devices.
 
+A partially lit fixture group switches on its remaining available members.
+Once all are on, a tap turns them off. **Pending** means the card is waiting
+for Home Assistant. **Unconfirmed** means the request failed or the state
+has yet to arrive. The count follows confirmed states.
+
 ### The overview cards
+
+Tap the house name or date to fold the overview and leave weather visible.
+Use Enter or Space on the focused heading for the same action. Live updates
+preserve the folded view until the page reloads.
 
 Both are built from markers already on the plan, so adding a camera puts it in
 the counts and deleting one takes it out. There is no list to maintain.
@@ -578,7 +614,7 @@ token and would refuse yours. Two things follow from that:
   token can be checked until it is removed from `ip_bans.yaml`. The app stops
   passing on attempts from an address after 20 failures in a minute.
 
-Once connected, an AI has ten tools. Two of them orient it: **`get_guide`** is
+Start with the two orientation tools. **`get_guide`** is
 the working guide — which call answers which question, the concepts to grasp
 before editing (everything is in feet, walls are screen-relative, one
 `transmission` number drives both light models), worked recipes and the common
@@ -618,6 +654,18 @@ actually writes to Home Assistant, which is **not offered at all** unless you
 turn on the app option `mcp_allow_dashboard_install`. Until you do, an AI can
 build and rework the whole plan freely but cannot put anything on your actual
 dashboard.
+
+### Preview edits before saving
+
+For `edit_collection`, `edit_batch` and `edit_settings`, send `dryRun: true`.
+Review the result and supply its revision as `ifRevision` on the save. If
+someone has edited the project, read the affected objects and preview again.
+Registry edits save immediately.
+
+For a dashboard installation, preview with `checkTarget: true`. Confirm the
+destination and inspect missing or unavailable entities. Pass the returned
+`previewId` with the same options to the authorized install. A changed
+project, registry or destination calls for a new preview.
 
 ### Binding to real devices
 
@@ -1071,7 +1119,7 @@ scrolling. The floor snapshot sits under it and scrolls with the page;
 `sticky: true` on the floor card docks it to the bottom of the screen instead.
 
 A room's controls rise from the bottom of the screen as a sheet over the page,
-the way the old AK card's did, with the room's name and buttons staying in
+with the room's name and buttons staying in
 place while its tiles scroll. On a phone every control design opens as that
 sheet.
 
@@ -1248,8 +1296,8 @@ if a spec carries one.
 
 ## Flooring
 
-Select a room → **Flooring**. 178 surfaces in 14 groups — Basic, Wood, Stone,
-India, Outdoor, Parquet, Ceramic & porcelain, Marble & travertine, Natural
+Select a room → **Flooring**. 181 surfaces in 15 groups — Basic, Wood, Stone,
+India, Outdoor, Parquet, Ceramic & porcelain, Marble & travertine, Inlay, Natural
 stone, Terrazzo & granite, Patterned cement, Textile & natural fibre, Concrete &
 oxide, and Resilient & utility — plus per-room **angle** and **colour**
 overrides.
@@ -1275,7 +1323,7 @@ system a Statuario or Calacatta tile has — a grey structural one and a sparser
 finer gold — and `veinWidth` / `veinOpacity` set how heavily it is veined,
 because a tile printed with a pattern is not as faint as the slab it imitates.
 
-The same 178 finishes paint **every horizontal surface**, not only room floors:
+The same 181 finishes paint **every horizontal surface**, not only room floors:
 stair treads and landings, and the tops of walls. One registry, one editor and
 one set of generator options, because a granite tread and a granite floor are
 the same material seen from the same angle.

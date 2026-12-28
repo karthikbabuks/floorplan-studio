@@ -2128,7 +2128,8 @@
     let on;
     if (Array.isArray(type.offStates)) on = !type.offStates.includes(st.state);
     else if (momentary) on = false;
-    else if (type.onRule === 'notOff') on = st.state !== 'off';
+    else if (type.onRule === 'notOff') on = st.state !== 'off'
+      && !(st.state === 'closed' && type.domains?.includes('cover'));
     else if (type.onRule === 'numeric') on = isFinite(parseFloat(st.state));
     else on = st.state === 'on';
     return { key: on ? 'on' : 'off', on, dead: false };
@@ -2539,6 +2540,7 @@
     if (!spec || spec.shape !== 'bar') return [];
     const w = Math.max(8, num(spec.width, 36));
     const h = Math.max(5, num(spec.height, 10));
+    const lip = Math.min(h * 0.18, w * 0.12);
     const transform = angle ? `rotate(${angle} ${x} ${y})` : null;
     return [
       { tag: 'rect', attrs: {
@@ -2546,11 +2548,31 @@
         fill, stroke, 'stroke-width': num(spec.strokeWidth, 1.2), transform,
       } },
       { tag: 'rect', attrs: {
-        x: x - w / 2 + 3, y: y - h / 2 + 2, width: Math.max(2, w - 6), height: Math.max(1, h * 0.32),
-        rx: Math.max(0.5, h * 0.16), fill: '#ffffff', opacity: num(spec.highlightOpacity, 0.34),
+        x: x - w / 2 + lip, y: y - h / 2 + lip, width: w - 2 * lip, height: h - 2 * lip,
+        rx: h / 2 - lip, stroke, 'stroke-width': lip * 0.5,
+        fill: '#ffffff', 'fill-opacity': 0.42, opacity: num(spec.highlightOpacity, 0.34),
         transform, 'pointer-events': 'none',
       } },
     ];
+  }
+
+  function plugBound(item) {
+    return item?.props?.smartPlug === true && /^switch\.[a-z0-9_]+$/.test(item.entity);
+  }
+
+  // Keep the appliance silhouette. The small plug reports outlet power
+  // separately, without implying a motor, heating cycle or sensor is live.
+  function outletBadge(x, y, r, state) {
+    const on = state === 'on', unknown = !on && state !== 'off';
+    const fill = unknown ? '#9e3f49' : on ? '#087864' : '#576276';
+    const symbol = unknown ? 'M-2.6-2.5a2.7 2.7 0 1 1 4 2.4L0 1V2M0 5v.1'
+      : 'M-2-5V-2M2-5V-2M-4-2H4A4 4 0 0 1-4-2ZM0 2V5';
+    return { tag: 'g', attrs: { transform: `translate(${x} ${y}) scale(${r / 8})`,
+      'pointer-events': 'none', 'data-outlet': unknown ? 'unknown' : state }, children: [
+      { tag: 'circle', attrs: { cx: 0, cy: 0, r: 8, fill, stroke: '#fff', 'stroke-width': 1.2 } },
+      { tag: 'path', attrs: { d: symbol, stroke: '#fff', 'stroke-width': 1.6, 'stroke-linecap': 'round',
+        fill: on ? '#fff' : 'none' } },
+    ] };
   }
 
   function markerNodes(item, type, theme, P, states, ctx) {
@@ -2558,10 +2580,11 @@
     const [fx, fy] = item.at || [0, 0];
     const cx = P.X(fx), cy = P.Y(fy);
     const st = item.entity && states ? states[item.entity] : null;
-    const sk = stateOf(type, st);
+    const outlet = plugBound(item);
+    const sk = stateOf(outlet ? {} : type, st);
     const sty = (type.states && (type.states[sk.key] || type.states.off)) || {};
     const isLamp = (item.kind || type.kind) === 'fixture';
-    const out = isLamp ? Light().lampOutput(item, type, st, (ctx && ctx.lightCfg) || null) : null;
+    const out = isLamp ? ctx.lampOutput || Light().lampOutput(item, type, st, ctx.lightCfg) : null;
     const litColour = isLamp && sk.on ? lampColour(st, theme, out && out.kelvin) : null;
     /* What this thing is made of, if anybody said. See `SCHEMES` in shapes.js
      * for the four colours and the two rules; the ones that matter here are
@@ -2588,7 +2611,12 @@
     const stroke = litColour
       ? colour('@lampRim', theme, theme.offRim)
       : (sch ? (sk.on ? liveRim : sch.line) : colour(sty.stroke, theme, theme.offRim));
-    const glyphC = sch ? sch.glyph : colour(sty.glyph, theme, theme.glyphOff);
+    const lampRGB = litColour && Light().parseColour(litColour);
+    // The glyph lies over the actual light colour. Choose its ink from
+    // that surface, even on a fixture with a dark body or an RGB lamp.
+    const glyphC = lampRGB ? (0.213 * lampRGB[0] + 0.715 * lampRGB[1] + 0.072 * lampRGB[2] > 145 ? '#563713' : '#fffdf6')
+      : sch ? sch.glyph : colour(sty.glyph, theme, theme.glyphOff);
+    const relief = isLamp && !ctx?.lowDetail && (!st || !sk.dead);
     const nodes = [];
     const shape = r.shape || 'disc';
     const props = item.props || {};
@@ -2698,7 +2726,7 @@
      * `fov` and `range` are still read and still stored while it is off — they
      * are what the wedge is drawn FROM, so turning it back on costs nothing. */
     const coneOn = props.cone !== undefined ? props.cone !== false : defs.cone !== false;
-    if (r.cone && coneOn && (!ctx || ctx.coverage !== false)) {
+    if (!outlet && r.cone && coneOn && (!ctx || ctx.coverage !== false)) {
       for (const n of coneNodes(r.cone, {
         cx, cy, P, theme, facing, live: sk.on,
         fov: num(props.fov, num(defs.fov, 90)),
@@ -2720,7 +2748,13 @@
        * battery's charge, a blind's position, a fan's speed. Each domain calls
        * it something different and none of them is worth a branch inside a
        * drawing function. */
-      const pct = num(a2.percentage, num(a2.current_position, num(a2.battery_level, num(parseFloat(st && st.state), 60))));
+      const cover = family === 'cover' || (family === 'contact' && type.domains?.includes('cover'));
+      const reported = a2.current_position;
+      const position = cover && st && !sk.dead
+        ? Number.isFinite(reported) && reported >= 0 && reported <= 100 ? reported
+          : st.state === 'closed' ? 0 : st.state === 'open' ? 100 : undefined
+        : undefined;
+      const pct = cover ? position : num(a2.percentage, num(a2.current_position, num(a2.battery_level, num(parseFloat(st && st.state), 60))));
       /* `RY` is the second half of the footprint, and it is passed ONLY by a
        * type that declares a `resize2`.
        *
@@ -2745,11 +2779,16 @@
         fill, line: stroke, glyph: glyphC,
         accent: litColour || (sch ? sch.accent : colour('@fanRim', theme, '#2fb5a4')),
         facing, on: sk.on, pct,
+        device: type.kind === 'device' ? item.type : undefined,
+        unbound: !item.entity,
+        positionUnknown: cover && !!item.entity && position === undefined,
+        lockState: family === 'lock' && item.entity ? st?.state || 'unknown' : undefined,
+        relief: !ctx?.lowDetail && (!st || !sk.dead),
         /* Only lamp families read this — a dimmed light's own bulbs should look
          * dimmed, not just the room glow around them. Every other family
          * ignores it, so it is harmless to always pass. */
         bright: isLamp ? bright : 1,
-        spin: sk.on && (!ctx || ctx.motion !== false),
+        spin: sk.on && !outlet && (!ctx || ctx.motion !== false),
         period: sk.on ? `${(2.6 - 2.15 * (clamp(num(a2.percentage, 100), 0, 100) / 100)).toFixed(2)}s` : null,
         /* Only the multi-gang families read this — a wall switch's gangs are
          * separate entities behind one plate. Passed always, like `bright`,
@@ -2815,10 +2854,44 @@
         },
       });
     } else if (shape === 'line') {
-      const len = num(item.props && item.props.len, num(type.defaults && type.defaults.len, num(r.len, 4)));
-      const rot = num(item.props && item.props.rot, num(type.defaults && type.defaults.rot, 0)) * RAD;
+      const rot = facing * RAD;
       const hx = (Math.cos(rot) * len) / 2, hy = (Math.sin(rot) * len) / 2;
-      nodes.push({ tag: 'line', attrs: { x1: P.X(fx - hx), y1: P.Y(fy - hy), x2: P.X(fx + hx), y2: P.Y(fy + hy), stroke: litColour || stroke, 'stroke-width': num(r.thickness, 4), 'stroke-linecap': 'round' } });
+      const w = num(r.thickness, 4);
+      nodes.push({ tag: 'line', attrs: { x1: P.X(fx - hx), y1: P.Y(fy - hy), x2: P.X(fx + hx), y2: P.Y(fy + hy), stroke: litColour || stroke, 'stroke-width': w, 'stroke-linecap': 'round' } });
+      /* Work along the fitting's own axis. Even a long tape or bank of
+       * lenses takes one dashed stroke. Keep the full run underneath so the
+       * colour, endpoints and hit area survive at every detail level. */
+      const end = P.S(len) / 2;
+      if (relief && w > 0 && end >= w) {
+        const transform = `translate(${cx} ${cy}) rotate(${facing})`;
+        const detail = (d, width, extra) => nodes.push({ tag: 'path', attrs: {
+          d, transform, fill: 'none', stroke, 'stroke-width': width, 'pointer-events': 'none', ...extra,
+        } });
+        const lens = { stroke: litColour ? '#ffffff' : fill, opacity: litColour ? 0.38 : 0.84 };
+        const rail = (y, half = end) => `M${-half} ${y}H${half}`;
+        if (item.type === 'tube') {
+          /* Frosted tube seated in a pair of wider sockets. */
+          detail(rail(-w * 0.08), w * 0.54, lens);
+          detail(`M${-end} ${-w * 0.7}v${w * 1.4}M${end} ${-w * 0.7}v${w * 1.4}`, w * 0.82);
+        } else if (item.type === 'strip' || item.type === 'wall_washer') {
+          /* Closely spaced chips on tape, larger optics along one edge of a washer. */
+          const wash = item.type === 'wall_washer';
+          const pitch = 2 * end / Math.max(1, Math.round(2 * end / (w * (wash ? 3 : 1.6))));
+          if (wash) detail(rail(w * 0.58), w * 0.62);
+          detail(rail(wash ? -w * 0.16 : 0, end - pitch * 0.25), w * (wash ? 0.88 : 0.56), {
+            ...lens, 'stroke-dasharray': `${pitch * 0.5} ${pitch * 0.5}`,
+          });
+        } else if (item.type === 'linear') {
+          /* Straight aluminium flanges either side of a continuous slit. */
+          detail(rail(-w * 0.56) + rail(w * 0.56), w * 0.32);
+          detail(rail(0, end - w * 0.5), w * 0.42, lens);
+        } else if (item.type === 'mirror_light') {
+          /* A vanity bar projects from a short central wall plate. */
+          const plate = Math.min(end * 0.55, w * 2);
+          detail(`M${-plate} ${-w * 0.5}v${-w * 1.4}h${2 * plate}v${w * 1.4}Z`, w * 0.42, { fill });
+          detail(rail(0), w * 0.48, { ...lens, 'stroke-linecap': 'round' });
+        }
+      }
       nodes.push(...affordanceNodes(r.affordance, cx, cy, facing, fill, stroke));
     } else if (shape === 'fan') {
       /* Blade count and sweep are the item's, not the type's, so a 4-blade
@@ -2875,11 +2948,26 @@
           fill: colour(s2.fill, theme, fill), stroke: colour(s2.stroke, theme, stroke), 'stroke-width': anyOn ? 1.6 : 1.2,
         },
       });
+      if (!ctx?.lowDetail) nodes.push({ tag: 'rect', attrs: {
+        x: cx - w / 2, y: cy - h / 2, width: w, height: h, rx: num(r.radius, 3.5),
+        fill: 'url(#fpsFold)', 'pointer-events': 'none',
+      } });
       const step = w / Math.max(1, chans.length);
+      const radius = Math.min(num(r.socket, 2.8), step * 0.39, h * 0.38);
+      let pins = '';
       chans.forEach((c, i) => {
         const cOn = states && states[c.entity] && states[c.entity].state === 'on';
-        nodes.push({ tag: 'circle', attrs: { cx: cx - w / 2 + step * (i + 0.5), cy, r: num(r.socket, 2.8), fill: colour(cOn ? (type.states.on || {}).socketOn : (type.states.on || {}).socketOff, theme, theme.glyphOff) } });
+        const x = cx - w / 2 + step * (i + 0.5);
+        nodes.push({ tag: 'circle', attrs: { cx: x, cy, r: radius,
+          fill: colour(cOn ? (type.states.on || {}).socketOn : (type.states.on || {}).socketOff, theme, theme.glyphOff) } });
+        if (!ctx?.lowDetail && radius >= 2) pins += `M${x - radius * 0.34} ${cy - radius * 0.25}v${radius * 0.5}m${radius * 0.68} 0v${-radius * 0.5}`;
       });
+      if (pins) nodes.push({ tag: 'path', attrs: { d: pins, stroke: '#172338', 'stroke-width': radius * 0.27, 'stroke-linecap': 'round' } });
+      if (!chans.length) {
+        // An empty board is unconfigured. Show a plug instead of inventing outlets.
+        nodes.push({ tag: 'path', attrs: { d: `M${cx - 2} ${cy - 5}v3m4-3v3M${cx - 4} ${cy - 2}h8a4 4 0 0 1-8 0M${cx} ${cy + 2}v3`,
+          fill: 'none', stroke: theme.glyphOff, 'stroke-width': 1.4, 'stroke-linecap': 'round' } });
+      }
       if (chans.length) nodes.push({ tag: 'text', text: `${live}/${chans.length}`, attrs: { x: cx, y: cy + h / 2 + 11, 'font-size': 8, 'text-anchor': 'middle', fill: theme.glyphOff } });
     } else if (shape === 'perimeter') {
       /* A cove traces the room's OUTLINE, not a box around it. An L-shaped
@@ -2897,12 +2985,14 @@
         : ctx.room;
       let affordAt = { x: cx, y: cy, angle: facing };
       if (rm) {
-        const outline = insetPolygon(roomPoints(rm), inset);
+        const points = roomPoints(rm);
+        const outline = insetPolygon(points, inset);
         if (r.affordance && r.affordance.placement === 'run') {
           const nearest = closestPointOnLoop(outline, fx, fy);
           if (nearest) affordAt = { x: P.X(nearest.x), y: P.Y(nearest.y), angle: nearest.angle };
         }
-        const d = outline.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+        const loop = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z';
+        const d = loop(outline);
         const ink = litColour || stroke;
         const w = num(r.thickness, 1.5);
         /* A cove's light is along its run, not in a blob where its marker
@@ -2970,15 +3060,22 @@
           d, fill: 'none', stroke: ink, 'stroke-width': w, 'stroke-linejoin': 'round',
         }, extra) });
         if (look === 'strip') {
-          /* A bare strip is a thin bright line with the spill either side of
-           * it; the halo is what says "this is the light, not a wall". */
+          /* The narrow carrier and its row of diodes share one outline. */
           nodes.push(line({ 'stroke-width': w * 2.6, opacity: 0.28 }));
           nodes.push(line({ 'stroke-width': Math.max(0.8, w * 0.6) }));
+          if (relief) nodes.push(line({
+            'stroke-width': w * 1.4, 'stroke-dasharray': `${pitch * 0.34} ${pitch * 0.66}`,
+            'pointer-events': 'none',
+          }));
         } else if (look === 'channel') {
-          /* Profile plus diffuser: two lines a channel-width apart, which is
-           * what an extrusion looks like from above. */
-          nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), inset - 0.12).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': Math.max(0.8, w * 0.7), 'stroke-linejoin': 'round' } });
-          nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), inset + 0.12).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': Math.max(0.8, w * 0.7), 'stroke-linejoin': 'round' } });
+          /* A translucent diffuser between the two lips of the extrusion. */
+          if (relief) nodes.push(line({ 'stroke-width': P.S(0.24), opacity: 0.22, 'pointer-events': 'none' }));
+          for (const offset of [-0.12, 0.12]) {
+            nodes.push(line({
+              d: loop(insetPolygon(points, inset + offset)),
+              'stroke-width': Math.max(0.8, w * 0.7),
+            }));
+          }
         } else if (look === 'perimeter_slot') {
           /* A plaster-in slot reads as a line broken by its own fixings. */
           nodes.push(line({}));
@@ -2988,7 +3085,8 @@
         } else if (look === 'wall_wash') {
           /* Aimed down the wall, so the spill sits on the WALL side of the run
            * rather than symmetrically around it. */
-          nodes.push({ tag: 'path', attrs: { d: insetPolygon(roomPoints(rm), Math.max(0, inset - num(props.beam, num(defs.beam, 2.2)) / 2)).map((p, i) => `${i ? 'L' : 'M'} ${P.X(p[0])} ${P.Y(p[1])}`).join(' ') + ' Z', fill: 'none', stroke: ink, 'stroke-width': P.S(num(props.beam, num(defs.beam, 2.2))) * 0.5, opacity: 0.22, 'stroke-linejoin': 'round' } });
+          const spill = num(props.beam, num(defs.beam, 2.2)) / 2;
+          nodes.push(line({ d: loop(insetPolygon(points, Math.max(0, inset - spill))), 'stroke-width': P.S(spill), opacity: 0.22 }));
           nodes.push(line({}));
         } else {
           nodes.push(line({}));
@@ -3013,16 +3111,22 @@
        * branch (most fixtures with no marker `family`) needs this: the drag
        * handle already writes `item.props[resize.prop]`, and a disc that
        * never reads it back would move the handle without moving the disc. */
-      nodes.push({ tag: 'circle', attrs: { cx, cy, r: markerRadius(item, type, P), fill, stroke, 'stroke-width': sk.on ? 1.6 : 1.2 } });
+      const radius = markerRadius(item, type, P);
+      nodes.push({ tag: 'circle', attrs: { cx, cy, r: radius, fill, stroke, 'stroke-width': sk.on ? 1.6 : 1.2 } });
+      if (relief) nodes.push({ tag: 'circle', attrs: { cx, cy, r: radius * 0.94, fill: 'url(#fpsLens)', 'pointer-events': 'none' } });
       /* A disc is round, so the disc itself never needs turning — but the glyph
        * inside it does when the type says the icon has a front (a TV, a
        * doorbell, a sensor with a lens). `render.rotateIcon` opts in. */
       const spin = r.rotateIcon ? facing : 0;
-      if (r.icon) nodes.push(...rotated(Shapes().icon(r.icon, cx, cy, glyphC, num(r.iconScale, 0.8)), spin, cx, cy));
+      const iconScale = num(r.iconScale, 0.8) * (isLamp ? radius / Math.max(1, num(r.size, 8.5)) * 1.16 : 1);
+      if (r.icon) nodes.push(...rotated(Shapes().icon(r.icon, cx, cy, glyphC, iconScale), spin, cx, cy));
       else if (r.glyph) nodes.push({ tag: 'text', text: r.glyph, attrs: { x: cx, y: cy + 3.4, 'font-size': 10, 'text-anchor': 'middle', fill: glyphC, 'pointer-events': 'none' } });
     }
 
-    if (sty.badge) {
+    if (outlet) {
+      const radius = markerExtent(item, type, P).rx;
+      nodes.push(outletBadge(cx + radius * 0.78, cy - radius * 0.7, Math.min(7, Math.max(4, radius * 0.48)), st?.state));
+    } else if (sty.badge) {
       const text = badgeText(sty.badge, st, item, ctx && ctx.share ? ctx.share[item.id] : undefined);
       if (text) {
         const readout = !!r.readout;
@@ -3213,6 +3317,7 @@
      * scrim is what `toSvg`, the export and a browser with no canvas draw. The
      * export keeps full compositing. */
     const flat = opts.compositing === 'flat';
+    const lowDetail = opts.lowDetail === true;
     /* Daylight is at full strength: for light that is (nearly) white,
      * painting it normally at alpha a gives exactly what screening it does,
      * B + a(1 - B), so flat daylight matches the blended look. It was 0.6,
@@ -3244,6 +3349,7 @@
 
     layers.defs.push(glowGradientNode({ id: 'fpsGlow', colour: theme.glow }));
     const glowDefs = new Set(['fpsGlow']);
+    if (!lowDetail) layers.defs.push(...Shapes().reliefDefs());
 
     layers.sheet.push({ tag: 'rect', attrs: { x: 0, y: 0, width, height, fill: theme.sheet } });
 
@@ -3264,7 +3370,7 @@
      * caller that does not pass `reuse` gets exactly the build it always got. */
     const reuseOn = Object.prototype.hasOwnProperty.call(opts, 'reuse');
     const staticObjs = [project, floor, library, theme, bDoc, flDoc];
-    const staticNums = [P.ppf, P.X(0), P.Y(0), width, height, flat, lightOut, opts.lightMode || '', opts.lampStops || ''].join(',');
+    const staticNums = [P.ppf, P.X(0), P.Y(0), width, height, flat, lowDetail, lightOut, opts.lightMode || '', opts.lampStops || ''].join(',');
     const before = reuseOn && opts.reuse ? opts.reuse[REUSE] : null;
     const prior = before && before.nums === staticNums && before.objs.every((o, i) => o === staticObjs[i]) ? before : null;
     const record = reuseOn ? { objs: staticObjs, nums: staticNums, rooms: new Map(), walls: null, items: new Map() } : null;
@@ -3315,8 +3421,17 @@
     /* Lighting.DEFAULTS.zones is the one default (spillFt 8); mergeConfig
      * always supplies it. A second, different default here (3.5) was never
      * reached and only misled. */
-    const zoneCfg = (Light().mergeConfig(project.lighting, floor.lighting, opts.lighting) || {}).zones
-      || Light().DEFAULTS.zones;
+    const lightCfg = Light().mergeConfig(project.lighting, floor.lighting, opts.lighting);
+    const zoneCfg = lightCfg.zones || Light().DEFAULTS.zones;
+    /* Read each opening once. A door or shade can affect both sides of a
+     * wall and the daylight pass. Compare the actual transmission, including
+     * intermediate blind positions, even when HA mutates a state in place. */
+    const transmission = new Map();
+    for (const op of floor.openings || []) transmission.set(op, openingTransmission(op, bDoc, null, states));
+    const sameOpenings = prior && prior.transmission && prior.transmission.size === transmission.size
+      && (floor.openings || []).every((op) => prior.transmission.get(op) === transmission.get(op));
+    const sameZones = sameOpenings && prior.spillFt === zoneCfg.spillFt && prior.zonesEnabled === zoneCfg.enabled;
+    if (record) Object.assign(record, { transmission, spillFt: zoneCfg.spillFt, zonesEnabled: zoneCfg.enabled });
     /* Declared here rather than beside the boundary loop below, because the
      * light zones now read boundary runs too and are built first. */
     /* An edge is on the building's own perimeter only if the coordinate that
@@ -3391,7 +3506,7 @@
         const mine = (primaryRoom(floor, owner) || owner).id === room.id;
         const shared = !mine && (roomEdges(room) || []).some((e) => edgesCoincide(e, edge));
         if (!mine && !shared) continue;
-        const t = openingTransmission(op, bDoc, null, states);
+        const t = transmission.get(op);
         if (t <= 0.02) continue;                 // shut: nothing gets through
         const tDef = (bDoc.openingTypes || {})[op.type] || {};
         const at = num(op.at, edge.lo);
@@ -3467,7 +3582,13 @@
       layers.defs.push(clip);
       const roomRecord = record ? { d, clip: seal(clip) } : null;
       if (roomRecord) record.rooms.set(room, roomRecord);
-      if (!room.part_of) {
+      if (sameZones && again && again.zone) {
+        layers.defs.push(...again.zoneDefs);
+        if (lightData) zoneShapes.set(room.id, again.zone);
+        roomRecord.zone = again.zone;
+        roomRecord.zoneDefs = again.zoneDefs;
+      } else if (!room.part_of) {
+        const defsFrom = layers.defs.length;
         const zone = zoneShapesOf(room);
         if (lightData) zoneShapes.set(room.id, zone);
         /* Flat compositing holds light with the zone's solid outline instead of
@@ -3508,12 +3629,16 @@
           attrs: { id: `fpsZone-${room.id}`, maskUnits: 'userSpaceOnUse', x: -width, y: -height, width: width * 3, height: height * 3 },
           children,
         });
+        if (roomRecord) {
+          roomRecord.zone = zone;
+          roomRecord.zoneDefs = layers.defs.slice(defsFrom).map(seal);
+        }
       }
 
       const [bx, by, bw, bh] = roomBBox(room);
       paintSurface(flDoc, room.flooring || room.floor || 'plain', P, {
         bounds: { x0: bx, y0: by, x1: bx + bw, y1: by + bh }, room,
-        overrides: room.flooringOptions, theme, layers, patternIds, warnings,
+        overrides: room.flooringOptions, lowDetail, theme, layers, patternIds, warnings,
         d, clipId, base: layers.flooring, field: layers.flooringField, tag: { roomId: room.id },
         again: again && again.fl ? again : null, record: roomRecord,
       });
@@ -3541,9 +3666,10 @@
         }, theme);
         // Explicitly restating a default must not introduce a second paint pass.
         const key = JSON.stringify([r.topFinish, Object.keys(options).sort().map(k => [k, options[k]])]);
-        if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
+        if (!wallSurfaces.has(key)) wallSurfaces.set(key, { r, paths: [], bands: [], bounds: { x0: 0, y0: 0, x1: ext.w, y1: ext.h } });
         const entry = wallSurfaces.get(key);
         entry.paths.push(d);
+        entry.bands.push([P.X(band.x0), P.Y(band.y0), P.X(band.x1), P.Y(band.y1)]);
         for (const k of ['x0', 'y0']) entry.bounds[k] = Math.min(entry.bounds[k], band[k]);
         for (const k of ['x1', 'y1']) entry.bounds[k] = Math.max(entry.bounds[k], band[k]);
       };
@@ -3559,24 +3685,50 @@
       wallList = drawn.list;
 
       const material = [];
-      for (const { r, paths, bounds } of wallSurfaces.values()) {
+      for (const { r, paths, bands, bounds } of wallSurfaces.values()) {
         const clipId = `fpsWallSurface-${material.length}`;
         /* One path: every body is wound the same way, so it is their union. */
         layers.defs.push({ tag: 'clipPath', attrs: { id: clipId },
           children: [{ tag: 'path', attrs: { d: [...new Set(paths)].join(' ') } }] });
         const children = [];
         paintSurface(flDoc, r.topFinish, P, {
-          bounds, overrides: r.topFinishOptions,
+          bounds, lowDetail, overrides: r.topFinishOptions,
           theme, layers, patternIds, warnings, clipId,
           d: `M ${P.X(bounds.x0)} ${P.Y(bounds.y0)} h ${P.S(bounds.x1-bounds.x0)} v ${P.S(bounds.y1-bounds.y0)} h ${-P.S(bounds.x1-bounds.x0)} Z`,
           base: children, field: children, tag: {},
         });
+        /* A terrazzo wall top is clipped from a whole slab so its flecks
+         * meet across joins. Skip flecks wholly outside every wall band.
+         * Rotated ellipses still fit a square of their longest radius. */
+        if (Flooring().resolve(flDoc, r.topFinish).generator === 'terrazzo' && bands.length <= 128) {
+          for (const group of children) if (group.children) {
+            group.children = group.children.filter(n => {
+              if (n.tag !== 'ellipse') return true;
+              const { cx, cy, rx, ry } = n.attrs, d = Math.max(rx, ry) + 1;
+              return bands.some(([l, t, r, b]) => cx + d >= l && cx - d <= r && cy + d >= t && cy - d <= b);
+            });
+          }
+        }
         material.push({ tag: 'g', attrs: { 'clip-path': `url(#${clipId})` }, children });
       }
       /* Bodies, then the plain walls' own outlines, then any finished wall
        * tops over both — an outline running into a granite wall stops under
        * its stone instead of across it — then every other line on top. */
-      layers.boundaries = [...drawn.fills, ...drawn.outlines, ...material, ...drawn.lines];
+      /* A pair of stepped contact shadows follows the actual solid bodies,
+       * including door gaps. One compound path per step avoids dark seams
+       * at joins and does not require a blur buffer the size of the plan. */
+      const shadows = [];
+      if (!lowDetail) {
+        const d = drawn.fills.filter(n => (n.attrs['fill-opacity'] ?? 1) === 1
+          && n.attrs.fill !== 'none' && n.attrs.fill !== 'transparent'
+          && n.wallTypes.every(k => bDoc.types?.[k]?.transmission === 0)).map(n => n.attrs.d).join(' ');
+        if (d) for (const [spread, opacity] of [[0.44, 0.07], [0.21, 0.14]]) {
+          const w = P.S(spread);
+          shadows.push({ tag: 'path', wallTypes: [], attrs: { d, fill: '#161323', stroke: '#161323', opacity,
+            'stroke-width': w, 'stroke-linejoin': 'round', transform: `translate(${w * 0.28} ${w * 0.36})` } });
+        }
+      }
+      layers.boundaries = [...shadows, ...drawn.fills, ...drawn.outlines, ...material, ...drawn.lines];
     }
     if (record) {
       record.walls = {
@@ -3632,27 +3784,29 @@
       const primary = primaryRoom(floor, room) || room;
       return room.daylight || !primary.daylight ? room : Object.assign({}, room, { daylight: primary.daylight });
     };
-    /* What stands at the far side of an outdoor room, seen from one of our
-     * apertures: the barrier run on its facing edge and how far away it is. */
-    const farBarrier = (beyond, op) => {
-      const inward = op.edge.inward;
-      const mid = pointOn(op.edge, (op.from + op.to) / 2);
-      const horizontal = Math.abs(inward[1]) > 0.9;
-      let best = null;
+    /* One ray per aperture. Diffuse light samples straight out. Direct
+     * sunlight can clear the opposite wall but hit a side wall instead,
+     * so look back along its actual bearing to the first exit from the yard. */
+    const farBarrier = (beyond, op, travel, faceFt = 0) => {
+      const ray = vmul(travel, -1);
+      const mid = vadd(pointOn(op.edge, (op.from + op.to) / 2), vmul(op.edge.inward, faceFt));
+      let edge = null, distFt = Infinity;
       for (const e2 of roomEdges(beyond)) {
-        if (e2.diagonal || !e2.inward || e2.inward[0] * inward[0] + e2.inward[1] * inward[1] < 0.99) continue;
-        const t = horizontal ? mid[0] : mid[1];
-        if (t < e2.lo - 1e-6 || t > e2.hi + 1e-6) continue;
-        const p = pointOn(e2, t);
-        const dist = -((p[0] - mid[0]) * inward[0] + (p[1] - mid[1]) * inward[1]);
-        if (dist <= 0.05 || (best && best.distFt <= dist)) continue;
-        const run = edgeRuns(e2, beyond, floor, defaults, (c) => edgeIsExteriorHere(e2, c))
-          .find((r) => t >= r.from - 1e-6 && t <= r.to + 1e-6);
-        const def = run ? ((bDoc.types || {})[run.type] || {}) : {};
-        const barrier = run && def.encloses !== false && num(def.transmission, 0) < 0.95;
-        best = { distFt: dist, heightFt: barrier ? num(def.heightFt, 10) : 0 };
+        if (vdot(e2.inward, ray) >= 0) continue;
+        const hit = rayHit(mid, ray, e2.a, e2.b);
+        if (hit > 0.05 && hit < distFt) { edge = e2; distFt = hit; }
       }
-      return best;
+      if (!edge) return null;
+      const t = paramOn(edge, vadd(mid, vmul(ray, distFt)));
+      const run = edgeRuns(edge, beyond, floor, defaults, (c) => edgeIsExteriorHere(edge, c))
+        .find((r) => t >= r.from - 1e-6 && t <= r.to + 1e-6);
+      const def = run && (bDoc.types || {})[run.type];
+      if (!def || def.encloses === false || num(def.transmission, 0) >= 0.95) return null;
+      /* Implicit edges between outdoor areas often just divide a garden.
+       * Only cast a hard shadow for an opaque barrier with known height
+       * or one the designer explicitly placed. */
+      return { distFt, heightFt: num(def.heightFt, 10),
+        opaque: num(def.transmission, 0) <= 0.02 && (run.explicit || def.heightFt > 0) };
     };
     /* How much sky an aperture sees. Off the edge of the plan: open sky. Into
      * an outdoor room: that room's sky, narrowed by what stands at its far
@@ -3660,7 +3814,7 @@
      * atan(h/d), and gives a little back as light off its own face. Into a
      * roofed room: none; that room's light already reaches across through the
      * zone. */
-    const skyViewOf = (op) => {
+    const beyondOpening = (op) => {
       /* Probed a little way out, not only a hair past the line: two rooms
        * drawn a quarter of a foot apart are the same building, and a hair's
        * probe landing in that sliver read it as open sky. Past three feet of
@@ -3671,17 +3825,32 @@
         beyond = roomAt(floor, mid[0] - op.edge.inward[0] * dFt, mid[1] - op.edge.inward[1] * dFt);
         if (beyond) break;
       }
+      return beyond;
+    };
+    const skyViewOf = (op) => {
+      const beyond = beyondOpening(op);
       if (!beyond) return 1;
       const bSky = Sun().skyShare(skyRoomOf(beyond), sunCfg);
       if (bSky <= 0.02) return 0;
-      const far = farBarrier(beyond, op);
+      const far = farBarrier(beyond, op, op.edge.inward);
       if (!far || far.heightFt <= 0) return bSky;
       const hidden = far.heightFt / (far.heightFt + Math.max(0.5, far.distFt));
       return bSky * ((1 - hidden) + 0.3 * hidden);
     };
     const baseFills = [];
     const sideLights = [];
-    if (neutral || (sunScene && sunScene.day > 0.02)) {
+    const travel = !neutral && sunScene && sunScene.beamLength > 0 ? Sun().sunTravel(sunScene) : null;
+    /* The immutable dashboard can reuse the last daylight calculation
+     * across lamp, motion and appliance updates. The resolved sky includes
+     * the solar reading, weather, sun direction and elevation. The editor
+     * still recomputes as geometry is dragged. */
+    const skyKey = record && JSON.stringify(sunScene);
+    const dayDefsFrom = layers.defs.length;
+    if (sameOpenings && prior.daylight && prior.daylight.skyKey === skyKey) {
+      layers.defs.push(...prior.daylight.defs);
+      layers.daylight = prior.daylight.nodes.slice();
+      record.daylight = prior.daylight;
+    } else if (neutral || (sunScene && sunScene.day > 0.02)) {
       for (const room of floor.rooms || []) {
         /* Neutral: the even wash a room gets from the sky by day, the same
          * in every room, and nothing else. */
@@ -3704,7 +3873,7 @@
             return {
               at: [pointOn(edge, at), pointOn(edge, at + w)],
               width: w, height: num(o.h, props.h || 3.5),
-              transmission: openingTransmission(o, bDoc, null, states),
+              transmission: transmission.get(o),
               /* A skylight or a void is a hole in the ceiling: it lets light
                * in, but it throws no patch in from the wall it is filed under. */
               inward: (o.overhead || props.overhead) ? undefined : edge.inward,
@@ -3748,7 +3917,12 @@
          * readily as a window does, and at noon it laid a bright strip of
          * "sunlight" on the floor of the next room indoors. */
         for (const op of ops) {
-          if (op.inward && op.edge && op.edge.inward && skyViewOf(op) <= 0.02) op.inward = undefined;
+          if (!travel || !op.inward || vdot(op.inward, travel) <= 0.08 || !(op.transmission > 0)) continue;
+          const beyond = beyondOpening(op);
+          if (!beyond) continue;
+          if (Sun().skyShare(skyRoomOf(beyond), sunCfg) <= 0.02) { op.inward = undefined; continue; }
+          const far = farBarrier(beyond, op, travel, op.faceFt);
+          if (far && far.opaque) op.obstruction = far;
         }
         const skyRoom = skyRoomOf(room);
         const dl = Sun().roomDaylight(skyRoom, ops, sunScene, sunCfg);
@@ -3916,22 +4090,23 @@
         const key = (primaryRoom(floor, sl.room) || sl.room).id;
         const a = pointOn(sl.op.edge, sl.op.from), b = pointOn(sl.op.edge, sl.op.to);
         const inward = sl.op.edge.inward;
-        const horizontal = Math.abs(inward[1]) > 0.9;
-        const lo = horizontal ? Math.min(a[0], b[0]) : Math.min(a[1], b[1]);
-        const hi = horizontal ? Math.max(a[0], b[0]) : Math.max(a[1], b[1]);
-        const line = horizontal ? a[1] : a[0];
-        const prev = merged.find((m) => m.key === key && m.horizontal === horizontal
-          && Math.abs(m.line - line) < 0.05 && m.inward[0] * inward[0] + m.inward[1] * inward[1] > 0.99
+        /* Project on the wall's own axes. Rounding a sloping wall to
+         * horizontal or vertical detached its wash from the window. */
+        const tangent = vunit(vsub(b, a));
+        const lo = vdot(a, tangent), hi = vdot(b, tangent);
+        if (hi - lo < 1e-6) continue;
+        const line = vdot(a, inward);
+        const prev = merged.find((m) => m.key === key && vdot(m.tangent, tangent) > 0.999999
+          && Math.abs(m.line - line) < 0.05 && vdot(m.inward, inward) > 0.999999
           && Math.abs(m.strength - sl.strength) < 0.03 && Math.abs(m.depthFt - sl.depthFt) < 0.3
           && lo <= m.hi + 0.3 && hi >= m.lo - 0.3);
         if (prev) { prev.lo = Math.min(prev.lo, lo); prev.hi = Math.max(prev.hi, hi); continue; }
-        merged.push({ key, room: sl.room, horizontal, line, lo, hi, inward, strength: sl.strength, depthFt: sl.depthFt });
+        merged.push({ key, room: sl.room, tangent, line, lo, hi, inward, strength: sl.strength, depthFt: sl.depthFt });
       }
       const sideNodes = [];
-      merged.forEach(({ key, room, horizontal, line, lo, hi, inward, strength, depthFt }, i) => {
-        const a = horizontal ? [lo, line] : [line, lo], b = horizontal ? [hi, line] : [line, hi];
-        const tl = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
-        const tx = (b[0] - a[0]) / tl, ty = (b[1] - a[1]) / tl;
+      merged.forEach(({ key, room, tangent, line, lo, hi, inward, strength, depthFt }, i) => {
+        const origin = vmul(inward, line), [tx, ty] = tangent;
+        const a = vadd(origin, vmul(tangent, lo)), b = vadd(origin, vmul(tangent, hi));
         const reach = depthFt * 3, flare = reach * 0.35;
         const quad = [a, b,
           [b[0] + inward[0] * reach + tx * flare, b[1] + inward[1] * reach + ty * flare],
@@ -3978,6 +4153,9 @@
           children: sideNodes,
         });
       }
+      if (record) record.daylight = {
+        skyKey, defs: layers.defs.slice(dayDefsFrom).map(seal), nodes: layers.daylight.map(seal),
+      };
     }
 
     /* ---- artificial light ----
@@ -3991,7 +4169,6 @@
      * outside its own slab. Sub-rects of one logical room (`part_of`) pool into
      * the primary, so a lamp in one half lights the whole of an L-shaped room
      * rather than exactly the rectangle it happens to stand in. */
-    const lightCfg = Light().mergeConfig(project.lighting, floor.lighting, opts.lighting);
     const motion = opts.motion !== false && lightCfg.motion !== false;
     /* Whether a device draws what it REACHES as well as where it is.
      *
@@ -4001,9 +4178,11 @@
      * than plan, which is a judgement about one house rather than something the
      * framework should decide — so it is a setting, not a new default. */
     const coverage = Object.assign({ enabled: true }, project.coverage || {}, floor.coverage || {}).enabled !== false;
+    const items = lightItems(floor.items);
+    const lampOutputs = new Map();
     const roomLamps = new Map();
     if (lightCfg.enabled) {
-      for (const item of lightItems(floor.items)) {
+      for (const item of items) {
         const type = resolveType(library, item);
         if (!type || (item.kind || type.kind) !== 'fixture') continue;
         let room = item.room ? (floor.rooms || []).find((x) => x.id === item.room) : null;
@@ -4013,6 +4192,7 @@
         const st = item.entity && states ? states[item.entity] : null;
         const sk = stateOf(type, st);
         const output = Light().lampOutput(item, type, st, lightCfg);
+        lampOutputs.set(item, output);
         if (!roomLamps.has(key)) roomLamps.set(key, []);
         roomLamps.get(key).push({
           item, type, state: st, on: sk.on, output,
@@ -4069,7 +4249,9 @@
      * Measured over the drawn runs: a doorway is a hole in a wall and does not
      * count against it, an `open_edge` or a threshold does, and the seams
      * between one room's own rects are not edges at all. */
-    const enclosures = new Map();
+    // Enclosure depends only on the floor and its wall definitions.
+    const enclosures = new Map(prior && prior.enclosures);
+    if (record) record.enclosures = enclosures;
     const enclosureOf = (key) => {
       if (enclosures.has(key)) return enclosures.get(key);
       let total = 0, barrier = 0;
@@ -4205,7 +4387,7 @@
      * somebody made here, so they travel in the export and reach the generated
      * card with the rest of the project. */
     const customSchemes = Array.isArray(project.schemes) ? project.schemes : null;
-    for (const item of lightItems(floor.items)) {
+    for (const item of items) {
       const type = resolveType(library, item);
       if (!type) {
         layers.markers.push({ tag: 'circle', itemId: item.id, attrs: { cx: P.X(item.at[0]), cy: P.Y(item.at[1]), r: 7, fill: 'none', stroke: theme.deadRim, 'stroke-dasharray': '3 3' } });
@@ -4259,16 +4441,29 @@
           line: fSch ? fSch.line : colour((type.render && type.render.line) || '@furnLine', theme, theme.furnLine),
           on: fOn,
           state: fSt,
-          motion,
+          motion: motion && !plugBound(item),
           accent: fOn ? lampColour(fSt, theme, null) : null,
         };
+        const shape = (type.render && type.render.shape) || 'rect';
+        c.furnitureType = item.type?.replace(/^furniture\./, '');
+        c.relief = !lowDetail;
+        if (shape === 'hedge' || shape === 'tree') c.random = Flooring().prng(String(item.id));
+        if (shape === 'hedge' && !fSch) {
+          c.fill = colour(type.render.fill, theme, '#527e42');
+          c.line = colour(type.render.line, theme, '#274d30');
+        }
         const target = type.aboveDaylight ? layers.overDaylight : layers.furniture;
         const surface = type.render && type.render.surface;
         if (surface && p.treadFinish) c.surfacePaths = [];
-        const furnitureNodes = Shapes().furniture((type.render && type.render.shape) || 'rect', c);
+        const furnitureNodes = Shapes().furniture(shape, c);
+        if (plugBound(item)) {
+          const r = Math.min(8, Math.max(4, Math.min(c.W, c.H) * 0.23));
+          furnitureNodes.push(outletBadge(c.X + c.W - Math.min(c.W / 2, r),
+            c.Y + Math.min(c.H / 2, r), r, fSt?.state));
+        }
         if (c.surfacePaths && c.surfacePaths.length) {
           const built = Flooring().build(flDoc, p.treadFinish, P, {
-            bounds: { x0: c.x, y0: c.y, x1: c.x+w, y1: c.y+h }, overrides: p.treadFinishOptions, theme,
+            bounds: { x0: c.x, y0: c.y, x1: c.x+w, y1: c.y+h }, overrides: p.treadFinishOptions, theme, lowDetail,
           });
           const finishes = [];
           for (const opacity of [...new Set(c.surfacePaths.map(v => v.opacity))]) {
@@ -4305,7 +4500,7 @@
         const ctx = {
           room: roomAt(floor, item.at[0], item.at[1]), darkFloor, night: scrim > 0.08,
           nightness: lightCfg.scrim > 0 ? clamp(scrim / lightCfg.scrim, 0, 1) : 0,
-          lightCfg, motion, coverage, floor, states, library, share: shares, schemes: customSchemes, flat,
+          lightCfg, lampOutput: lampOutputs.get(item), lowDetail, motion, coverage, floor, states, library, share: shares, schemes: customSchemes, flat,
         };
         /* The zone this lamp lights. `item.room` wins over geometry for the
          * same reason it does everywhere else — a pillar-mounted fitting can
@@ -4409,7 +4604,7 @@
         const k = L.peakFc / Math.max(1e-9, Light().faintestFc(lightCfg));
         /* `lampStops`: how finely a lamp's pool is graded (quality.js: 6, 11,
          * 16); 11 unless a host's quality level says otherwise. */
-        return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}`, stops: Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg, opts.lampStops) };
+        return { key: `p${Math.round(Math.log(Math.max(1, k)) * 20)}` };
       };
       const shapeNodes = (L, fill, opacity) => {
         if (L.kind === 'stroke') {
@@ -4436,12 +4631,17 @@
         }
         const key = zoneId ? `zone:${zoneId}` : 'none';
         const prof = profileOf(L);
-        gradient(`fpsField-${prof.key}`, '#000', prof.stops, 1);
+        const fieldId = `fpsField-${prof.key}`;
         const tintId = `fpsTint-${prof.key}-${hex}-${Math.round(tintK * 40)}`;
-        /* The tint follows the light steeply, so colour gathers under the
-         * fitting rather than staining everything the faint edge reaches. */
-        gradient(tintId, `#${hex}`, prof.stops.map(([t, a]) => [t, tintK * Math.pow(a / maxWash, 1.6)]), 1);
-        bucket(cuts, key).push(...shapeNodes(L, `url(#fpsField-${prof.key})`, 1));
+        // A bank of identical lamps needs one falloff curve per profile.
+        if (!made.has(fieldId) || !made.has(tintId)) {
+          const stops = prof.stops || Light().fieldStops(L.peakFc, L.throwFt, L.reachFt, lightCfg, opts.lampStops);
+          gradient(fieldId, '#000', stops, 1);
+          /* The tint follows the light steeply, so colour gathers under the
+           * fitting rather than staining everything the faint edge reaches. */
+          gradient(tintId, `#${hex}`, stops.map(([t, a]) => [t, tintK * Math.pow(a / maxWash, 1.6)]), 1);
+        }
+        bucket(cuts, key).push(...shapeNodes(L, `url(#${fieldId})`, 1));
         bucket(tints, key).push(...shapeNodes(L, `url(#${tintId})`, 1));
       }
       const held = (key) => (key.startsWith('zone:') ? { mask: `url(#fpsZone-${key.slice(5)})` }
@@ -4553,6 +4753,8 @@
     };
 
     const chipHits = [];
+    const hostWidth = num(opts.labelViewport, 0);
+    const fitScale = hostWidth > 0 && hostWidth < 900 ? clamp(width * 0.72 / hostWidth, 1, 2.8) : 1;
     for (const room of floor.rooms || []) {
       if (room.noLabel || room.part_of || chipCfg.show === false) continue;
       const name = (room.name || room.id).toUpperCase();
@@ -4575,11 +4777,14 @@
        * metrics API that works in Node, the browser and an exported file
        * alike. 6.2px per character at 11px is close enough that the pill never
        * clips, and a little slack looks deliberate. */
-      const scale = Math.max(0.25, Math.min(4, num(room.chip_scale, 1)));
-      const wName = name.length * 6.2 * scale;
-      const wCount = count ? (count.length * 6.6 + 10) * scale : 0;
-      const w = wName + wCount + 18 * scale;
-      const h = 18 * scale;
+      const baseCount = count ? count.length * 6.6 + 10 : 0;
+      const baseWidth = name.length * 6.2 + baseCount + 18;
+      let scale = clamp(num(room.chip_scale, 1), 0.25, 4);
+      const autoSize = fitScale > 1 && scale === 1 && !room.chip_at && !room.chip_rotate;
+      if (autoSize) {
+        const [, , bw, bh] = roomBBox(room);
+        scale = Math.max(1, Math.min(fitScale, P.S(bw - 0.8) / baseWidth, P.S(bh - 1) / 18));
+      }
 
       /* Where the name sits.
        *
@@ -4601,20 +4806,27 @@
        * If nothing is clear it falls back to the centroid, which is exactly
        * what it did before — a crowded room is no worse off than it was. */
       const centre = room.chip_at || roomCentroid(room);
-      let at = centre;
-      if (!room.chip_at && labelBlockers.length) {
+      const place = size => {
+        const w = baseWidth * size, h = 18 * size;
         /* Searched in FEET and projected per candidate, so the room test is the
          * same `pointInRoom` the rest of this file uses. */
-        const halfFt = ((w / 2) * 0.9) / (P.ppf || 22);
+        const halfFt = (w / 2) * (autoSize && size > 1 ? 1 : 0.9) / (P.ppf || 22);
+        const halfHeight = h / (2 * (P.ppf || 22)) + 0.48;
         const insideRoom = (fx, fy) => pointInRoom(room, fx, fy)
           /* Both ends, not just the middle: a pill reaching out through the
            * wall of a narrow room reads as a mistake. */
           && pointInRoom(room, fx - halfFt, fy)
-          && pointInRoom(room, fx + halfFt, fy);
+          && pointInRoom(room, fx + halfFt, fy)
+          && pointInRoom(room, fx, fy - halfHeight)
+          && pointInRoom(room, fx, fy + halfHeight);
         const cost = (fx, fy) => {
           const px = P.X(fx), py = P.Y(fy);
           let sum = 0;
-          for (const b of labelBlockers) sum += overlap(px, py, w, h, b);
+          for (const b of labelBlockers) {
+            const amount = overlap(px, py, w, h, b);
+            if (autoSize && size > 1 && !b.rect && amount) return Infinity;
+            sum += amount;
+          }
           return sum;
         };
 
@@ -4637,8 +4849,18 @@
             consider(centre[0] + dx, centre[1] + dy);
           }
         }
-        if (best) at = best.at;
+        return best && Number.isFinite(best.cost) ? best.at : null;
+      };
+      let at = room.chip_at || place(scale);
+      // A bigger badge must never cover a switch. If a room is too
+      // crowded, try an intermediate size and then the designed size.
+      if (autoSize && !at && scale > 1) {
+        scale = (1 + scale) / 2;
+        at = place(scale);
+        if (!at) { scale = 1; at = place(scale); }
       }
+      at = at || centre;
+      const wCount = baseCount * scale, w = baseWidth * scale, h = 18 * scale;
       const cx = P.X(at[0]), cy = P.Y(at[1]);
 
       const rot = room.chip_rotate ? `rotate(${room.chip_rotate} ${cx} ${cy})` : undefined;
@@ -4675,12 +4897,23 @@
         }),
       });
       if (count) {
+        /* The lamp colour alone often has poor contrast against white.
+         * Use it as a status field behind the count, with the label ink
+         * carrying the numbers in both states. */
+        if (chipCfg.style === 'pill') layers.labels.push({
+          tag: 'rect', roomId: room.id, attrs: {
+            x: cx + w / 2 - wCount - 4 * scale, y: cy - h / 2 + 2 * scale,
+            width: wCount + 2 * scale, height: h - 4 * scale, rx: h / 2 - 2 * scale,
+            fill: lvl.on ? theme.lampRim : theme.chipBorder, opacity: lvl.on ? 0.47 : 0.3,
+            'pointer-events': 'none', transform: rot,
+          },
+        });
         layers.labels.push({
           tag: 'text', text: count, roomId: room.id,
           attrs: {
-            x: cx + w / 2 - wCount / 2 - 6 * scale, y: cy + 4 * scale, 'font-size': 10.5 * scale, 'font-weight': 700,
+            x: cx + w / 2 - wCount / 2 - 3 * scale, y: cy + 4 * scale, 'font-size': 10.5 * scale, 'font-weight': 700,
             'text-anchor': 'middle', 'pointer-events': 'none', transform: rot,
-            fill: lvl.on ? theme.lampRim : (chipCfg.style === 'pill' ? theme.glyphOff : theme.roomLabel),
+            fill: chipCfg.style === 'pill' ? theme.chipInk : (lvl.on ? theme.lampRim : theme.roomLabel),
           },
         });
       }
@@ -4928,6 +5161,7 @@
      * room and before everything else: a tap on the label is a tap on the
      * label rather than on the floor under it, and a marker still wins over
      * both. Optional because the editor hit-tests without a scene in hand. */
+    const chipIndex = out.length, decor = [];
     for (const c of chips || []) {
       out.push({
         target: 'chip', id: c.roomId, tag: 'rect',
@@ -4979,7 +5213,10 @@
         const fx = P.X(item.at[0]), fy = P.Y(item.at[1]);
         const fw = P.S(w), fh = P.S(h);
         const frot = num(p.rot, num(d.rot, 0));
-        items.push({ target: 'item', id: item.id, tag: 'rect', area: fw * fh, attrs: {
+        // The dashboard may put a name on top of a rug or table. Leave
+        // the editor's selection order alone and keep bound devices above.
+        const targets = opts?.furnitureBelowChips && !item.entity ? decor : items;
+        targets.push({ target: 'item', id: item.id, tag: 'rect', area: fw * fh, attrs: {
           x: fx, y: fy, width: fw, height: fh,
           /* Furniture turns about its middle, and its target has to turn with
            * it — a rotated sofa was hit by its unrotated bounding box. */
@@ -5060,6 +5297,11 @@
     }
     /* Biggest first, so the smallest thing under the finger is on top and wins.
      * Ties keep their declaration order, which keeps the output stable. */
+    if (decor.length) {
+      decor.sort((a, b) => b.area - a.area);
+      for (const it of decor) delete it.area;
+      out.splice(chipIndex, 0, ...decor);
+    }
     items.sort((a, b) => b.area - a.area);
     for (const it of items) { delete it.area; out.push(it); }
     return out;
@@ -5234,7 +5476,7 @@
     build, planFrame, toSvg, nodeToSvg, patchChildren, STYLE_ONLY, lightItems, resolveType, specLine, hitTargets,
     openingEdgeOf, pointOn, edgeIsExterior,
     makeProjector, roomPoints, roomBBox, roomCentroid, pointInRoom, roomAt, roomEdges,
-    primaryRoom, colour, stateOf, lampColour, openingIsOpen, openingState, openingTransmission, coneNodes, MOTION_CSS,
+    primaryRoom, colour, stateOf, plugBound, lampColour, openingIsOpen, openingState, openingTransmission, coneNodes, MOTION_CSS,
     variantOf, schemeOf, markerRadius, markerExtent, labelText, thresholdColour, labelMetrics,
     coveringOpenness, coveringTransmission, insetPolygon, polygonArea,
     WALL_NORMAL, outwardDeg, WALL_TOL, wallFaceAt,

@@ -95,11 +95,9 @@ Then, as applicable:
 - **Added or changed an app option?** Add it to `floorplan_studio/config.yaml`'s `schema:` *and* to
   `floorplan_studio/translations/en.yaml`. A test checks that every schema key is translated,
   because an untranslated option shows the user a raw key.
-- **Version policy:** keep the development version at `0.0.2`. Do not bump it
-  unless the maintainer explicitly asks. User testing precedes the alpha
-  release; current development commits may be replaced by a clean initial
-  release commit. When a version change is authorized, keep config.yaml,
-  package.json, store.js, Dockerfile and the current README badges in sync.
+- **Version policy** — Bump the version only for an authorized release. Keep
+  `config.yaml`, `package.json`, `store.js`, `Dockerfile`, both READMEs and
+  `CHANGELOG.md` in sync. Regenerate the help site and demo after a bump.
 - **Touched the icon or logo?** Edit `branding/*.svg`, never the PNGs — those
   are generated. Re-export with `node tools/serve-static.js` and commit both
   the SVG and the regenerated PNG. See `floorplan_studio/DOCS.md`, section "Branding".

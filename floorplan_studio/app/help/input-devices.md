@@ -55,14 +55,10 @@ Turn it off to go back to one-at-a-time.
 
 ## The shortcut bar — **S** in the top bar
 
-Every command in this editor has a key. A tablet has no keys, so the same
-commands are buttons: undo and redo, duplicate and delete, turn left and right,
-bigger and smaller, nudge in four directions, the five tools, finish an outline,
-and Esc.
-
-It is off by default where there is a keyboard, on by default where the pointer
-is coarse, and remembered per browser either way. Press **S**, or use the button
-in the top bar.
+The shortcut bar has buttons for drawing, selection, undo and redo, and editing
+the selection. On small screens swipe the bar horizontally to reach the full
+set. Press **S** or use the button in the top bar to show or hide the bar.
+Touch screens show it by default. This browser remembers your preference.
 
 Buttons go dim when they would do nothing — Undo with nothing to undo, Delete
 with nothing selected — so the bar always says what is available rather than
@@ -73,7 +69,9 @@ leaving you to find out by pressing.
 Below about 900 pixels the tool rail and the properties inspector stop being
 columns and become drawers, so the plan gets the whole window:
 
-- **☰** opens the tools and the device library. Choosing either closes it.
+- **☰** opens the tools, **Library** and **On plan**. Choosing a tool or
+  library item closes the drawer. Choosing a result in **On plan** opens
+  its inspector.
 - **▤** opens the inspector for what is selected. Double-tapping something on
   the plan opens it too.
 - **⋯** holds the rest of the top bar — the **File** and **View** menus laid

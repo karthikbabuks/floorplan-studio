@@ -14,7 +14,7 @@ const fsp = fs.promises;
 const path = require('path');
 const { upgradeProject } = require('./project-upgrade');
 
-const VERSION = '0.0.2';
+const VERSION = '0.1.0';
 const DEFAULTS_DIR = path.join(__dirname, '..', 'defaults');
 const DATA_DIR = process.env.FPS_DATA_DIR || path.join(__dirname, '..', 'data');
 const registryListeners = new Set();
@@ -188,6 +188,18 @@ function upgradeDoc(key, doc) {
     if (bike && bike.label === 'Bike / scooter') { bike.label = 'Bicycle'; added.push('furniture.bike.label'); }
     added.push(...migrateStockFurnitureShapes(doc));
     added.push(...migrateStockFanDefaults(doc, fresh));
+    // Migrate the old shared bulb once. The top-level merge below adds
+    // the version so selecting a bulb explicitly later still works.
+    if (!doc.fixtureIconsVersion) {
+      for (const name of ['fan_light', 'string', 'step_light', 'flood', 'pool_light', 'emergency']) {
+        const id = 'fixture.' + name;
+        const render = doc.types?.[id]?.render;
+        if (render?.shape === 'disc' && !render.family && render.icon === 'bulb') {
+          render.icon = fresh.types[id].render.icon;
+          added.push(id + '.render.icon');
+        }
+      }
+    }
   }
   for (const k of Object.keys(fresh)) {
     if (doc[k] === undefined) { doc[k] = fresh[k]; added.push(k); }
@@ -611,17 +623,23 @@ function assertProjectShape(project) {
  * turns a note whose target an edit just deleted into a plain pin — validating
  * first reports that note as a dangling target, and the warning is already
  * untrue by the time the caller reads it. */
-async function commitProject(file, project, validate) {
+async function commitProject(file, project, previousRevision, { validate, dryRun } = {}) {
   if ((project.floors || []).some(f => f.annotations?.length)) {
     let previous;
     try { previous = JSON.parse(await fsp.readFile(file, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (previous?.id === project.id) require('./annotations').reconcile(previous, project, await readDoc('library'));
   }
   if (validate) await validate(project);
+  // A rehearsal uses the same note reconciliation and validation but must
+  // leave no backup, timestamp, editor notification or document change.
+  if (dryRun) return project;
   await snapshotProject();
   const installedAt = await deploymentTime(project.id);
   if (installedAt) project.dashboard = { ...project.dashboard, installedAt };
-  project.savedAt = new Date().toISOString();
+  // savedAt also serves as the optimistic concurrency token. Writes in
+  // the same clock tick must still advance it, including MCP edits.
+  const previousMs = Date.parse(previousRevision);
+  project.savedAt = new Date(Math.max(Date.now(), Number.isFinite(previousMs) ? previousMs + 1 : 0)).toISOString();
   project.schemaVersion = project.schemaVersion || 1;
   return rawWriteAtomic(file, project);
 }
@@ -734,15 +752,13 @@ module.exports = {
      * in server.js for why. A caller with no base replaces as before. */
     const base = opts && opts.base;
     const saved = await enqueue(file, async () => {
-      if (base) {
-        const current = await readProjectInSlot(file);
-        if (current.savedAt && current.savedAt !== base) {
-          const err = new Error('The plan changed elsewhere after this copy of it was loaded.');
-          err.code = 'STALE_PROJECT';
-          throw err;
-        }
+      const current = await readProjectInSlot(file);
+      if (base && current.savedAt && current.savedAt !== base) {
+        const err = new Error('The plan changed elsewhere after this copy of it was loaded.');
+        err.code = 'STALE_PROJECT';
+        throw err;
       }
-      return commitProject(file, project);
+      return commitProject(file, project, current.savedAt);
     });
     notifyProjectChange(saved, opts && opts.origin);
     return saved;
@@ -764,22 +780,23 @@ module.exports = {
    * Either may throw, and a throw writes NOTHING: no snapshot, no rename, the
    * document on disk untouched. Same contract as `editRegistry`, which has
    * composed concurrent registry patches this way since it was written. */
-  async editProject(edit, opts) {
+  async editProject(edit, opts = {}) {
     if (typeof edit !== 'function') throw new Error('editProject needs an edit function');
     /* Outside the slot on purpose: seeding a missing project.json goes through
      * `writeAtomic`, which queues on this same file. */
     const file = await ensureFile('project');
     const saved = await enqueue(file, async () => {
       const project = await readProjectInSlot(file);
+      const previousRevision = project.savedAt;
       /* Overlay the deployment receipt exactly as `readProject` does, so an
        * edit callback sees the same document `get_project` would have shown it. */
       const installedAt = await deploymentTime(project.id);
       if (installedAt) project.dashboard = { ...project.dashboard, installedAt };
       await edit(project);
       assertProjectShape(project);
-      return commitProject(file, project, opts && opts.validate);
+      return commitProject(file, project, previousRevision, opts);
     });
-    notifyProjectChange(saved, opts && opts.origin);
+    if (!opts.dryRun) notifyProjectChange(saved, opts.origin);
     return saved;
   },
   onProjectChange,

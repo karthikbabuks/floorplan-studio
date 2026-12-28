@@ -12,6 +12,16 @@ order: 60
 Installing builds a Lovelace dashboard from your project: **one tab per floor**,
 with the plan in the middle and summary cards either side.
 
+## Make more room for the plan
+
+The house bubble starts expanded. Tap the dotted house name or the date
+to hide the counts, readings, scene buttons and people. Tap again to show
+them. With a keyboard, focus the name and press Enter or Space.
+
+The weather stays visible and opens its details. The bubble stays folded
+through live updates and opens again on a fresh page load. Folding changes
+only your view.
+
 ## What is written, and what is not
 
 This app writes **Lovelace configuration only** — the dashboard's views and one
@@ -23,9 +33,8 @@ it may replace and what somebody else put there.
 
 ## Preview first
 
-The preview runs the same bytes the installer would send, against stub states.
-It is a real check rather than an approximation — if it looks right there, it
-will look right on the dashboard.
+The preview uses the generated card with a read-only snapshot of available
+Home Assistant states. Tapping a control in preview sends no device command.
 
 It also checks that a room's popup can be **read** in the colours it will be
 drawn in. With **Follow Home Assistant** that means asking Home Assistant which
@@ -53,15 +62,17 @@ anybody reads documentation, and it would be dead weight on every load.
 
 ## Drawing quality
 
-How finely the plan card draws its light and daylight. **Auto** (the default)
+How much detail the plan card draws. **Auto** (the default)
 starts from what each device says about itself — a phone or wall tablet with
 two GB of memory or four cores, or with Save-Data on, starts at **Low**; eight
 cores and eight GB start at **High**; everything else at **Balanced** — and
 steps down one level on a device where drawing the light runs over budget,
 judged over several renders you could see; the step holds there for a day, or
-until you generate the dashboard again, and then it tries one level up. **Low** draws the light coarser, holds the plan
-still (no spinning fans) and refreshes the sun every five minutes; **High**
-draws it at the screen's full resolution. A card can set its own with
+until you generate the dashboard again, and then it tries one level up. **Low** simplifies grass, gravel and speckled surfaces, skips decorative
+shadows and upholstery shading, and draws the lighting at a lower resolution.
+It keeps the controls and live readings, stops the fans spinning and checks
+the sun every five minutes. **High** draws more finely within the device pixel
+budget. A card can set its own with
 `quality: low` (or `balanced`, `high`, `auto`) in its YAML, which wins over
 this. The editor has its own, under **View → Drawing quality**.
 

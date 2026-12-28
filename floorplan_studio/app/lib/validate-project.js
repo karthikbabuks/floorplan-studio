@@ -185,6 +185,12 @@ function validate(project, library) {
         err(`${ipath}.type`, `"${item.kind}.${item.type}" is not in the library — call list_library to find a valid type key`);
       }
       if (!isPoint(item.at)) err(`${ipath}.at`, 'at must be an [x, y] pair');
+      if (item.props?.smartPlug === true) {
+        if (!/^switch\.[a-z0-9_]+$/.test(item.entity)) err(`${ipath}.entity`, 'a smart plug requires a switch entity');
+        if (library && !resolveType(library, item.kind, item.type)?.render?.smartPlug) {
+          err(`${ipath}.props.smartPlug`, 'this type does not support smart plug control');
+        }
+      }
       if (item.room != null && !roomIds.has(item.room)) {
         warn(`${ipath}.room`, `references room "${item.room}", which does not exist on floor "${floor.id}" — the item keeps its own position either way`);
       }

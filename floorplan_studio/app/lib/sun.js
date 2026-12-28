@@ -302,15 +302,16 @@
       for (const [k, v] of Object.entries(layer)) {
         if (v === undefined || v === null) continue;
         if (typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object' && out[k] !== null && !Array.isArray(out[k])) {
-          out[k] = Object.assign({}, out[k], v);
+          const inherited = out[k];
+          out[k] = Object.assign({}, inherited, v);
           // one more level, for weather.factors
           for (const [k2, v2] of Object.entries(v)) {
             /* `typeof null` is "object". Treating a deliberately empty entity
              * id as a nested object turned it into `{}`, which is truthy and
              * then looked like a real binding to the dashboard. */
             if (v2 !== null && typeof v2 === 'object' && !Array.isArray(v2)
-              && out[k][k2] !== null && typeof out[k][k2] === 'object') {
-              out[k][k2] = Object.assign({}, out[k][k2], v2);
+              && inherited[k2] !== null && typeof inherited[k2] === 'object') {
+              out[k][k2] = Object.assign({}, inherited[k2], v2);
             }
           }
         } else out[k] = v;
@@ -342,11 +343,18 @@
     const s = cfg.solarSensor;
     if (!s.entity || !states || !states[s.entity]) return null;
     if (elev < s.minElevation) return null;
-    const raw = parseFloat(states[s.entity].state);
+    const sensor = states[s.entity];
+    const raw = parseFloat(sensor.state);
     if (!isFinite(raw)) return null;
+    /* The editor asks for the array's peak in watts. Home Assistant also
+     * reports power in kW. An energy total in kWh cannot tell us how sunny
+     * it is right now. Keep unitless readings in watts for older projects. */
+    const unit = String((sensor.attributes || {}).unit_of_measurement || '').trim();
+    const watts = unit === 'kW' ? raw * 1000 : unit === 'MW' ? raw * 1e6
+      : unit === 'W' || !unit ? raw : NaN;
     const peak = num(s.peakW, 0);
-    if (peak <= 0) return null;
-    return clamp(raw / peak, 0, 1);
+    if (peak <= 0 || !isFinite(watts)) return null;
+    return clamp(watts / peak, 0, 1);
   }
 
   /* Resolve "what is the sun doing right now" for a scope (house or floor). */
@@ -419,6 +427,11 @@
     const dir = sunTravel(sc);
     const tanE = Math.tan(num(sc.elevation, 0) * RAD);
     const lowest = num(cfg.beam.minElevation, 4);
+    /* Cloud scatters direct light into the sky. Attenuate the sharp patch
+     * more quickly than diffuse light, using the sky at this same elevation
+     * as the clear reference. A low clear sun still casts a distinct patch. */
+    const clearShare = sc.sky > 0 ? clamp(sc.day / sc.sky, 0, 1) : 1;
+    const direct = sc.day * clearShare * clearShare;
 
     for (const op of openings) {
       const trans = clamp(num(op.transmission, 1), 0, 1);
@@ -439,7 +452,10 @@
         if (facing > 0.08) {
           const sill = Math.max(0, num(op.sillFt, 0));
           const head = Math.max(sill, num(op.headFt, cfg.beam.headFt));
-          const nearFt = sill / tanE;
+          /* The lowest ray that clears the courtyard wall may cross the
+           * window above its sill. The wall distance follows the sun ray. */
+          const wall = op.obstruction;
+          const nearFt = wall ? Math.max(sill / tanE, wall.heightFt / tanE - wall.distFt) : sill / tanE;
           const farFt = Math.min(cfg.beam.maxFt, head / tanE);
           if (farFt - nearFt > 0.05) {
             beams.push({
@@ -449,7 +465,7 @@
                * sharp: frames, curtains and the sky's own spread soften it.
                * `spreadDeg` is that softness as an angle seen from the glass. */
               fadeFt: Math.min(0.5 * (farFt - nearFt), 2 * farFt * Math.tan(clamp(num(cfg.beam.spreadDeg, 6), 0, 45) * RAD)),
-              strength: clamp(sc.day * trans * facing, 0, 1),
+              strength: clamp(direct * trans * facing, 0, 1),
             });
           }
         }
@@ -520,8 +536,12 @@
     const depthRatio = Math.max(0.1, num(c.ambient.depth, 1.2));
     const pass = clamp(num(op.transmission, 1), 0, 1) * clamp(num(op.view, 1), 0, 1);
     const height = Math.max(0.5, num(op.height, 7));
+    /* Saturate the aperture response smoothly before applying sky strength.
+     * A hard clamp after multiplying by daylight made a half-drawn blind
+     * and a clear window equally bright even on an overcast afternoon. */
+    const exposure = (1 - c.ambient.scatter) * pass / (depthRatio * reference);
     return {
-      strength: clamp(sc.day * (1 - c.ambient.scatter) * pass / (depthRatio * reference), 0, 1),
+      strength: clamp(sc.day * (1 - Math.exp(-exposure)), 0, 1),
       depthFt: depthRatio * height,
     };
   }

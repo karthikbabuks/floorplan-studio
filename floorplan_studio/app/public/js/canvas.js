@@ -209,6 +209,7 @@ window.Canvas = (function () {
   }
 
   function sceneOpts() {
+    const q = quality();
     return {
       annotations: true, annotationScale: 1 / S.view.zoom,
       grid: { show: S.view.showGrid, size: S.view.gridSize < 1 ? 1 : S.view.gridSize },
@@ -226,7 +227,7 @@ window.Canvas = (function () {
       /* Neutral light to work by (main.js), unless an hour is being
        * previewed on the time slider, which shows that hour's real light. */
       lightMode: S.lightPref === 'neutral' && !S.when ? 'neutral' : undefined,
-      lampStops: quality().stops,
+      lampStops: q.stops, lowDetail: q.tier === 'low',
       /* An hour other than now is being shown: sun.sun cannot say where the
        * sun is then, so the house's location answers (sun.js `scene`). */
       sunPreview: !!S.when,
@@ -2392,7 +2393,7 @@ window.Canvas = (function () {
      * on the keyboard. */
     const typingNow = () => /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '');
     window.addEventListener('keydown', (ev) => {
-      if (ev.code !== 'Space' || ev.repeat || typingNow()) return;
+      if (ev.code !== 'Space' || ev.repeat || typingNow() || ev.target.closest?.('button, summary')) return;
       ev.preventDefault();
       spaceHeld = true;
       svg.classList.add('space-pan');

@@ -154,7 +154,21 @@ module.exports = function (ok) {
   {
     const Sun = require(path.join(APP, 'lib', 'sun'));
     const cfg = Sun.mergeConfig({ enabled: true, source: 'entity', location: { lat: 13.08, lon: 80.27 } });
-    const states = { 'sun.sun': { state: 'above_horizon', attributes: { elevation: 50, azimuth: 120 } } };
+    /* Exercise the same redacted state map as the editor. An already
+     * prepared map used to hide the loss of both angles on the way in. */
+    const states = JSON.parse(execFileSync(process.execPath, ['-e', `
+      const attributes = { elevation: 50, azimuth: 120, latitude: 123, longitude: 234 };
+      global.fetch = async () => ({ ok: true, json: async () => [
+        { entity_id: 'sun.sun', state: 'above_horizon', attributes },
+        { entity_id: 'sensor.other', state: '1', attributes },
+      ] });
+      require(${JSON.stringify(path.join(APP, 'lib', 'ha'))}).stateMap(0)
+        .then((map) => process.stdout.write(JSON.stringify(map)));
+    `], { env: { HA_URL: 'http://ha.invalid', HA_TOKEN: 't' } }).toString());
+    const angles = states['sun.sun'].attributes;
+    ok('only sun.sun passes its solar angles to the editor, without coordinates',
+      Object.keys(angles).sort().join() === 'azimuth,elevation' && angles.azimuth === 120 && angles.elevation === 50
+        && !Object.keys(states['sensor.other'].attributes).length);
     const at = new Date(Date.UTC(2026, 8, 21, 12, 30));     // 18:00 in Chennai
     const now = Sun.scene(cfg, states, at), prev = Sun.scene(cfg, states, at, { preview: true });
     const truth = Sun.position(13.08, 80.27, at);

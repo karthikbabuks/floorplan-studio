@@ -426,6 +426,7 @@ window.Panels = (function () {
       const W = w * scale, H = h * scale;
       const X = (VB - W) / 2, Y = (VB - H) / 2;
       const c = {
+        furnitureType: typeKey?.replace(/^furniture\./, ''),
         x: 0, y: 0, w, h, p: defs, t: theme,
         P: { X: (wx) => X + wx * scale, Y: (wy) => Y + wy * scale, S: (len) => len * scale },
         X, Y, W, H,
@@ -435,7 +436,7 @@ window.Panels = (function () {
       nodes.push(...(Shapes.furniture(r.shape || 'rect', c) || []));
     } else if (r.family && Shapes.MARKERS[r.family]) {
       nodes.push(...Shapes.marker(r.family, defs.variant, {
-        cx, cy, R,
+        cx, cy, R, device: t.kind === 'device' ? typeKey : undefined,
         fill, line: rim, glyph: glyphColour, accent,
         facing: 0, on, pct: 60, spin: false, p: defs,
       }));
@@ -470,13 +471,18 @@ window.Panels = (function () {
    * private window simply starts without them. */
   const LIB_RECENT_KEY = 'fps.libRecent', LIB_FAV_KEY = 'fps.libFavourites', LIB_FOLD_KEY = 'fps.libFolded';
   const LIB_RECENT_MAX = 6;
-  function readList(key) {
+  const sessionLists = new Map();
+  function readList(key, fallback = []) {
+    if (sessionLists.has(key)) return sessionLists.get(key);
     try {
-      const v = JSON.parse(window.localStorage.getItem(key) || '[]');
+      const raw = window.localStorage.getItem(key);
+      if (raw == null) return fallback;
+      const v = JSON.parse(raw);
       return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-    } catch (e) { return []; }
+    } catch (e) { return fallback; }
   }
   function writeList(key, list) {
+    sessionLists.set(key, list);
     try { window.localStorage.setItem(key, JSON.stringify(list)); } catch (e) { /* this session only */ }
   }
   /* Picking a type — by click or by drag — is what "used" means here. The
@@ -490,8 +496,13 @@ window.Panels = (function () {
     writeList(LIB_FAV_KEY, favs.includes(key) ? favs.filter((k) => k !== key) : favs.concat(key));
     renderLibrary();
   }
+  /* Start with lighting and the category index. A fresh tablet need not
+   * construct hundreds of SVG thumbnails before the first interaction. */
+  function foldedCategories() {
+    return readList(LIB_FOLD_KEY, (S.library.categories || []).slice(1).map(c => 'cat:' + c.id));
+  }
   function toggleFolded(id) {
-    const folded = readList(LIB_FOLD_KEY);
+    const folded = foldedCategories();
     writeList(LIB_FOLD_KEY, folded.includes(id) ? folded.filter((k) => k !== id) : folded.concat(id));
     renderLibrary();
   }
@@ -518,10 +529,11 @@ window.Panels = (function () {
    * Recently used at the top save you from scrolling for.
    *
    * A folded category draws nothing at all, not hidden rows: this list is
-   * rebuilt every time a type is armed, and each row is a real `Shapes`
+   * rebuilt on search, and each row is a real `Shapes`
    * drawing. A search unfolds everything it matches, because a hit you have
    * to go and open is a hit you did not find. */
   function renderLibrary() {
+    if (!$('planList').hidden) return renderPlanList();
     const box = $('libraryList');
     const q = ($('libSearch').value || '').trim().toLowerCase();
     box.replaceChildren();
@@ -530,15 +542,20 @@ window.Panels = (function () {
     const catLabel = Object.fromEntries(cats.map((c) => [c.id, c.label]));
     const favs = readList(LIB_FAV_KEY).filter((k) => types[k]);
     const recent = readList(LIB_RECENT_KEY).filter((k) => types[k]);
-    const folded = new Set(readList(LIB_FOLD_KEY));
-    const matches = (k, t) => !q || k.toLowerCase().includes(q) || (t.label || '').toLowerCase().includes(q)
-      || (catLabel[t.category] || '').toLowerCase().includes(q);
+    const folded = new Set(foldedCategories());
+    $('btnFoldAll').disabled = !!q;
+    $('btnFoldAll').textContent = cats.every(c => folded.has('cat:' + c.id)) ? 'Expand all' : 'Collapse all';
+    const words = terms();
+    const matches = (k, t) => {
+      const text = [k, t.label, catLabel[t.category]].join(' ').toLowerCase();
+      return words.every(w => text.includes(w));
+    };
 
     const row = (key, t) => {
       const fav = favs.includes(key);
       const btn = h('button', {
         class: 'lib-item', title: `${t.label} — ${t.kind}\nClick the plan to place one, or drag this onto it.`,
-        draggable: 'true',
+        draggable: 'true', 'data-type-key': key,
         'aria-pressed': String(!!(S.armed && S.armed.typeKey === key)),
         onclick: () => {
           const arming = !(S.armed && S.armed.typeKey === key);
@@ -579,7 +596,7 @@ window.Panels = (function () {
         : h('h3', { class: 'lib-head' }, label, h('span', { class: 'lib-count' }, String(shown.length)));
       const list = h('div', { class: 'lib-list' });
       if (open) for (const k of shown) list.appendChild(row(k, types[k]));
-      box.appendChild(h('div', { class: 'lib-cat' }, head, open ? list : null));
+      box.appendChild(h('div', { class: 'lib-cat', 'data-category': id }, head, open ? list : null));
     };
 
     section('fav', [starIcon(true), ' Favourites'], favs, false);
@@ -589,9 +606,138 @@ window.Panels = (function () {
         .sort((a, b) => (types[a].label || a).localeCompare(types[b].label || b)), true);
     }
     if (!box.children.length) box.appendChild(h('p', { class: 'empty' }, `Nothing in the library matches "${q}".`));
-    $('placeHint').textContent = S.armed
-      ? `Placing ${S.library.types[S.armed.typeKey].label}. Click the plan; Esc to stop.`
-      : 'Pick a type and click the plan, or drag it straight onto the plan.';
+    // Rebuild at most six recent previews on a tool switch. Keep all the
+    // other SVGs, scroll position and focused library button intact.
+    syncLibrary = () => {
+      const latest = readList(LIB_RECENT_KEY).filter(k => types[k]);
+      if (latest.join() !== recent.join()) {
+        box.querySelector('[data-category="recent"]')?.remove();
+        section('recent', 'Recently used', latest, false);
+        const el = box.querySelector('[data-category="recent"]');
+        if (el) box.insertBefore(el, box.querySelector('div[data-category^="cat:"]'));
+        recent.splice(0, recent.length, ...latest);
+      }
+      for (const btn of box.querySelectorAll('.lib-item')) {
+        btn.setAttribute('aria-pressed', String(S.armed?.typeKey === btn.dataset.typeKey));
+      }
+    };
+  }
+  let syncLibrary = () => {};
+
+  /* Search placed objects separately from the catalogue. Each index entry
+   * holds only display text and a stable reference. Reuse the card's binding
+   * walker so a gang, a blind motor or a fan's lamp can locate its owner. */
+  let planRows = [];
+  const terms = () => $('libSearch').value.toLowerCase().trim().split(/\s+/);
+  const filters = { library: '', floor: '' };
+
+  function showBrowser(floorMode) {
+    const input = $('libSearch');
+    const previous = $('planList').hidden ? 'library' : 'floor';
+    filters[previous] = input.value;
+    input.value = filters[floorMode ? 'floor' : 'library'];
+    input.placeholder = floorMode ? 'Search this floor…' : 'Search library…';
+    input.setAttribute('aria-label', floorMode ? 'Find on this floor' : 'Search device library');
+    $('btnLibrary').setAttribute('aria-pressed', String(!floorMode));
+    $('btnOnPlan').setAttribute('aria-pressed', String(floorMode));
+    $('libraryList').hidden = $('libraryActions').hidden = floorMode;
+    $('planList').hidden = $('planActions').hidden = !floorMode;
+    if (floorMode) renderPlanList();
+    else renderLibrary();
+    $('rail').scrollTop = 0;
+  }
+
+  function renderPlanList(filterOnly) {
+    const list = $('planList');
+    if (list.hidden) return;
+    const floor = Store.floor() || {};
+    if (!filterOnly) {
+      planRows = [];
+      const rooms = new Map((floor.rooms || []).map(r => [r.id, r.name || r.id]));
+      for (const [kind, key, group] of [['room', 'rooms', 'Rooms'], ['item', 'items', 'Items'], ['opening', 'openings', 'Openings']]) {
+        for (const obj of floor[key] || []) {
+          const type = kind === 'item' ? PlanScene.resolveType(S.library, obj) : S.boundaries?.openingTypes?.[obj.type];
+          const label = obj.name || type?.label || obj.type || obj.id;
+          const room = kind === 'item' && !obj.room ? PlanScene.roomAt(floor, ...obj.at)?.name : rooms.get(obj.room);
+          const ids = EntityBindings.floor({}, { [key]: [obj] }, null, { sun: false });
+          const unbound = kind === 'item' && (obj.kind !== 'furniture' || type?.render?.bindable) && !ids.length;
+          const detail = [room, ids.length ? ids.join(', ') : unbound ? 'Unbound' : obj.id].filter(Boolean).join(' · ');
+          const search = [label, group, detail, obj.kind, obj.id, obj.type, type?.label].join(' ').toLowerCase();
+          planRows.push({ kind, group, id: obj.id, label, detail, search, unbound });
+        }
+      }
+    }
+    const words = terms();
+    const unbound = $('btnUnbound').getAttribute('aria-pressed') === 'true';
+    const shown = planRows.filter(row => (!unbound || row.unbound) && words.every(word => row.search.includes(word)));
+    $('planCount').textContent = shown.length + ' of ' + planRows.length;
+    $('btnUnbound').textContent = 'Unbound (' + planRows.filter(r => r.unbound).length + ')';
+    const frag = document.createDocumentFragment();
+    let lastGroup;
+    for (const row of shown) {
+      if (lastGroup !== row.group) {
+        lastGroup = row.group;
+        frag.append(h('h3', { class: 'lib-head' }, row.group));
+      }
+      frag.append(h('button', {
+        type: 'button', class: 'plan-object', 'data-kind': row.kind, 'data-id': row.id,
+        title: row.label + ' · ' + row.id + '\n' + row.detail,
+        onclick: () => {
+          Canvas.cancelPoly();
+          Store.setTool('select');
+          Store.select(row.kind, row.id);
+          const at = Annotations.anchor(floor, row, S.library);
+          if (at) Canvas.locate(at);
+          Canvas.inspect();
+        },
+      }, h('span', {}, row.label), h('small', {}, row.detail)));
+    }
+    if (!shown.length) frag.append(h('p', { class: 'empty' }, planRows.length ? 'No matching objects.' : 'This floor is empty.'));
+    list.replaceChildren(frag);
+    syncPlanSelection();
+  }
+
+  function syncPlanSelection() {
+    if ($('planList').hidden) return;
+    const picked = new Set(S.multi.map(m => m.kind + ':' + m.id));
+    for (const btn of $('planList').querySelectorAll('.plan-object')) {
+      btn.setAttribute('aria-pressed', String(picked.has(btn.dataset.kind + ':' + btn.dataset.id)));
+    }
+  }
+
+  function bindBrowser() {
+    $('btnLibrary').addEventListener('click', () => showBrowser(false));
+    $('btnOnPlan').addEventListener('click', () => showBrowser(true));
+    $('btnUnbound').addEventListener('click', e => {
+      const btn = e.currentTarget;
+      btn.setAttribute('aria-pressed', String(btn.getAttribute('aria-pressed') !== 'true'));
+      renderPlanList(true);
+      $('rail').scrollTop = 0;
+    });
+    $('btnFoldAll').addEventListener('click', () => {
+      const ids = (S.library.categories || []).map(c => 'cat:' + c.id);
+      const folded = foldedCategories();
+      writeList(LIB_FOLD_KEY, ids.every(id => folded.includes(id)) ? [] : ids);
+      renderLibrary();
+      $('rail').scrollTop = 0;
+    });
+    $('libSearch').addEventListener('input', () => {
+      if ($('planList').hidden) renderLibrary();
+      else renderPlanList(true);
+      $('rail').scrollTop = 0;
+    });
+    $('libSearch').addEventListener('keydown', ev => {
+      if (ev.key === 'Escape' && ev.target.value) {
+        ev.preventDefault(); ev.stopPropagation();
+        ev.target.value = '';
+        ev.target.dispatchEvent(new Event('input'));
+      }
+      if (ev.key === 'Enter' && !ev.isComposing) {
+        const selector = $('planList').hidden ? '#libraryList .lib-item' : '#planList .plan-object';
+        const first = document.querySelector(selector);
+        if (first) { ev.preventDefault(); ev.stopPropagation(); ev.target.blur(); first.click(); }
+      }
+    });
   }
 
   /* ---------- inspector ---------- */
@@ -659,11 +805,51 @@ window.Panels = (function () {
   function advNote(box) {
     if (S.advanced || !hiddenAdvanced) return;
     box.appendChild(h('p', { class: 'hint adv-note' },
-      `${hiddenAdvanced} more setting${hiddenAdvanced === 1 ? '' : 's'} here — tick Advanced in the top bar.`));
+      `${hiddenAdvanced} more setting${hiddenAdvanced === 1 ? '' : 's'} here. Choose Advanced to see them.`));
   }
 
+  /* Build navigation from the visible sections. A type with no aim or lamp
+   * controls should never offer them in a menu. Only reset the scroll offset
+   * when changing object, so a property edit stays where the user put it. */
+  let lastSelection;
   function renderInspector() {
     const box = $('inspector');
+    const next = JSON.stringify([Store.floor()?.id, S.selection?.kind, S.selection?.id]);
+    const scroll = lastSelection === next ? box.scrollTop : 0;
+    lastSelection = next;
+    renderProperties(box);
+    const targets = [...box.children].filter(node =>
+      node.matches('.panel-title.sub, .settings-group, .subhead') && node.textContent.trim());
+    if (targets.length >= 2) {
+      const jump = h('select', { 'aria-label': 'Jump to properties section' },
+        h('option', { value: '' }, 'Jump to…'), h('option', { value: 'top' }, 'Back to top'),
+        ...targets.map((node, i) => h('option', { value: String(i) },
+          (node.querySelector('h3') || node).textContent.trim())));
+      const bar = h('div', { class: 'inspector-nav' }, jump);
+      if (S.selection && S.selection.kind !== 'annotation') {
+        bar.append(h('button', {
+          class: 'btn tiny', 'aria-pressed': String(S.advanced), title: 'Toggle advanced settings in all panels',
+          onclick: () => {
+            Store.setAdvanced(!S.advanced);
+            box.querySelector('.inspector-nav button')?.focus({ preventScroll: true });
+          },
+        }, 'Advanced'));
+      }
+      jump.addEventListener('change', () => {
+        if (!jump.value) return;
+        const node = targets[Number(jump.value)];
+        jump.value = '';
+        if (!node) { box.scrollTop = 0; return; }
+        node.tabIndex = -1;
+        node.focus({ preventScroll: true });
+        box.scrollTop += node.getBoundingClientRect().top - bar.getBoundingClientRect().bottom;
+      });
+      box.prepend(bar);
+    }
+    box.scrollTop = scroll;
+  }
+
+  function renderProperties(box) {
     box.replaceChildren();
     hiddenAdvanced = 0;
     const floor = Store.floor();
@@ -1062,6 +1248,37 @@ window.Panels = (function () {
     try { window.localStorage.setItem(RECENT_COLOURS_KEY, JSON.stringify(list)); } catch (e) { /* this session only */ }
   }
 
+  const isSwitch = (id) => /^switch\.[a-z0-9_]+$/.test(id);
+
+  function applianceSelector(box, item, t) {
+    const choices = Object.entries(S.library.types)
+      .filter(([key, type]) => key.startsWith('device.') && type.kind === 'device'
+        && (key === 'device.plug' || type.render?.smartPlug === true))
+      .map(([key, type]) => ({ name: key.slice('device.'.length), type }))
+      .sort((a, b) => (a.type.label || a.name).localeCompare(b.type.label || b.name));
+    const select = h('select', {
+      disabled: !isSwitch(item.entity),
+      onchange: (e) => {
+        const next = choices.find(c => c.name === e.target.value);
+        if (!isSwitch(item.entity) || !next || next.type === t) return;
+        Store.mutate(() => {
+          // Preserve the current geometry even when it came from type defaults.
+          item.props ||= {};
+          item.props.rot ??= t.defaults?.rot ?? 0;
+          item.props.size ??= t.defaults?.size ?? t.render.size;
+          item.type = next.name;
+          // Keep a shared custom look (e.g. rectangular_heater) in either direction.
+          const looks = Shapes.variantsOf(next.type.render.family);
+          if (item.props.variant === t.render.variant || !looks.includes(item.props.variant)) delete item.props.variant;
+          delete item.props.d;
+          if (next.name === 'plug') delete item.props.smartPlug;
+          else item.props.smartPlug = true;
+        }, 'show as appliance');
+      },
+    }, choices.map(({ name, type }) => h('option', { value: name, selected: type === t }, type.label || name)));
+    box.appendChild(field('Show as appliance', select, select.disabled ? 'Pick a switch entity first.' : null));
+  }
+
   function renderItemPanel(box, floor, item) {
     const t = PlanScene.resolveType(S.library, item) || {};
     /* The item panel asks for its own TYPE alongside the panel, so a camera's
@@ -1142,17 +1359,31 @@ window.Panels = (function () {
     if (item.kind !== 'furniture' || (t.render || {}).bindable) {
       box.appendChild(locationTitle('section:item.entity'));
       const cur = item.entity || '(not bound)';
+      const supportsPlug = t.render?.smartPlug === true;
+      const viaPlug = supportsPlug && item.props?.smartPlug && isSwitch(item.entity);
+      const bind = (id, plug = false) => Store.mutate(() => {
+        item.entity = id;
+        if (plug) (item.props ||= {}).smartPlug = true;
+        else delete item.props?.smartPlug;
+      }, id ? 'bind' : 'unbind');
       box.appendChild(h('div', { class: 'field' },
         h('label', {}, 'Entity'),
-        h('div', { class: 'entity-pick' },
-          h('span', { class: 'cur mono', title: cur }, cur),
-          h('button', { class: 'btn tiny', onclick: () => pickEntity(t, (id) => Store.mutate(() => { item.entity = id; }, 'bind')) }, 'Pick…'),
-          item.entity && h('button', { class: 'btn tiny', title: 'Clear', onclick: () => Store.mutate(() => { item.entity = null; }, 'unbind') }, '✕'),
+        h('div', { class: 'entity-pick', style: supportsPlug ? 'flex-wrap:wrap' : null },
+          h('span', { class: 'cur mono', title: cur, style: supportsPlug ? 'flex-basis:100%' : null }, cur),
+          !(supportsPlug && item.kind === 'furniture') &&
+            h('button', { class: 'btn tiny', onclick: () => pickEntity(t, bind) }, 'Pick…'),
+          supportsPlug && h('button', { class: 'btn tiny', onclick: () => pickEntity(
+            { domains: ['switch'] }, id => bind(id, true), id => isSwitch(id) ? null : 'Enter a switch entity such as switch.outlet.',
+          ) }, 'Smart plug'),
+          item.entity && h('button', { class: 'btn tiny', title: 'Clear', onclick: () => bind(null) }, '✕'),
         ),
       ));
       if (item.entity && S.states[item.entity]) {
         box.appendChild(h('p', { class: 'hint' }, `currently: ${S.states[item.entity].state}`));
       }
+      if (viaPlug) box.appendChild(h('p', { class: 'hint' },
+        'The smart plug reports outlet power. The appliance may be idle even when the outlet is on.'));
+      if (item.kind === 'device' && (t === S.library.types['device.plug'] || viaPlug)) applianceSelector(box, item, t);
 
       /* What a LONG PRESS opens. Holding a camera should show you who it saw,
        * not the camera again, and that is a different entity. Left blank the
@@ -1193,23 +1424,24 @@ window.Panels = (function () {
       const grid = h('div', { class: 'variant-grid' });
       const current = item.props.variant || (t.defaults || {}).variant || Shapes.MARKER_DEFAULT[family];
       for (const v of markerVariants) {
+        const caption = v === 'rectangular_heater' ? 'Rectangular heater' : v;
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         svg.setAttribute('viewBox', '0 0 40 40');
         svg.setAttribute('width', '36');
         svg.setAttribute('height', '36');
         const nodes = Shapes.marker(family, v, {
-          cx: 20, cy: 20, R: 12,
+          cx: 20, cy: 20, R: 12, device: t.kind === 'device' ? item.type : undefined,
           fill: 'none', line: 'currentColor', glyph: 'currentColor', accent: 'currentColor',
           facing: 0, on: false, pct: 60, spin: false, p: {},
         });
         for (const n of nodes) svg.appendChild(Canvas.nodeToEl(n));
         const btn = h('button', {
           class: 'variant' + (v === current ? ' on' : ''),
-          title: v,
+          title: caption,
           onclick: () => Store.mutate(() => { item.props.variant = v; }, 'look'),
         });
         btn.appendChild(svg);
-        btn.appendChild(h('span', {}, v));
+        btn.appendChild(h('span', {}, caption));
         grid.appendChild(btn);
       }
       box.appendChild(grid);
@@ -1231,6 +1463,7 @@ window.Panels = (function () {
         const fs = 32 / Math.max(fw, fh, 0.1);
         const fW = fw * fs, fH = fh * fs, fX = (40 - fW) / 2, fY = (40 - fH) / 2;
         const nodes = Shapes.furniture(furnitureShape, {
+          furnitureType: item.type?.replace(/^furniture\./, ''),
           x: 0, y: 0, w: fw, h: fh, X: fX, Y: fY, W: fW, H: fH,
           P: { X: (x) => fX + x * fs, Y: (y) => fY + y * fs, S: (len) => len * fs },
           fill: 'currentColor', line: 'currentColor',
@@ -1562,7 +1795,7 @@ window.Panels = (function () {
       const noun = chanProp.noun || heading.replace(/s$/, '').toLowerCase();
       const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
       box.appendChild(h('div', { class: 'subhead' }, heading));
-      const chans = item.props.channels || (item.props.channels = []);
+      const chans = item.props.channels || [];
       chans.forEach((c, i) => {
         box.appendChild(h('div', { class: 'chanrow' },
           h('input', { type: 'text', value: c.label || '', placeholder: 'label', onchange: (e) => Store.mutate(() => { c.label = e.target.value; }, 'channel label') }),
@@ -1573,6 +1806,7 @@ window.Panels = (function () {
       box.appendChild(h('button', {
         class: 'btn tiny',
         onclick: () => Store.mutate(() => {
+          item.props.channels = chans;
           chans.push({ entity: null, label: `${Noun} ${chans.length + 1}` });
           /* Binding a gang the plate does not draw is a trap. Adding one grows
            * `gangs` to match, up to the cap the renderer draws to. */
@@ -1593,7 +1827,7 @@ window.Panels = (function () {
 
   /* ---------- entity picker ---------- */
 
-  function pickEntity(type, done) {
+  function pickEntity(type, done, validate) {
     const domains = (type && type.domains) || null;
     /* People are not in the entity list at all — it drops `person` wholesale
      * because their state is location data — so a picker that asks for them
@@ -1603,6 +1837,13 @@ window.Panels = (function () {
     const list = pool.filter((e) => !domains || domains.includes(e.domain));
     const search = h('input', { type: 'search', placeholder: `Search ${list.length} entities…`, style: 'width:100%;margin-bottom:8px' });
     const rows = h('div', { class: 'entity-list' });
+
+    function choose(id) {
+      const error = validate?.(id);
+      if (error) return toast(error, true);
+      done(id);
+      closeModal();
+    }
 
     function draw() {
       const q = search.value.trim().toLowerCase();
@@ -1615,7 +1856,7 @@ window.Panels = (function () {
       }
       for (const e of shown) {
         rows.appendChild(h('div', {
-          class: 'entity-row', onclick: () => { done(e.entity_id); closeModal(); },
+          class: 'entity-row', onclick: () => choose(e.entity_id),
         }, h('div', { style: 'flex:1;min-width:0' },
           h('div', { class: 'en' }, e.name),
           h('div', { class: 'eid' }, e.entity_id)),
@@ -1627,7 +1868,7 @@ window.Panels = (function () {
 
     const manual = h('input', { type: 'text', placeholder: 'or type an entity id…', style: 'width:100%;margin-top:8px' });
     manual.addEventListener('keydown', (ev) => {
-      if (ev.key === 'Enter' && manual.value.trim()) { done(manual.value.trim()); closeModal(); }
+      if (ev.key === 'Enter' && manual.value.trim()) choose(manual.value.trim());
     });
 
     modal(domains ? `Pick a ${domains.join(' / ')} entity` : 'Pick an entity',
@@ -1961,6 +2202,7 @@ window.Panels = (function () {
   }
 
   return {
+    bindBrowser, syncLibrary: () => syncLibrary(), renderPlanList, syncPlanSelection,
     renderAll, renderFloors, renderLibrary, renderInspector, renderThemePicker, addFloor,
     toast, modal, closeModal, applyUiTheme, shortcutsDialog,
     editLibrary, editTheme, importDialog, exportDialog, flashAperture, pickEntity, helpDialog,

@@ -26,7 +26,8 @@ like:
 
 Click a palette item, then click the plan — it stays armed, so ten downlights do
 not need ten trips back to the palette. Or drag a palette item straight onto the
-plan to place it there directly. **Esc** disarms.
+plan to place it there directly. Choose **Done** above the plan or press
+**Esc** to stop placing.
 
 While armed you can still grab and adjust the item you just placed; clicking
 anywhere else places another.
@@ -35,6 +36,22 @@ anywhere else places another.
 
 Types are grouped by where they belong in a house rather than alphabetically,
 because "what goes in a bathroom" is the question people actually have.
+
+The first category opens by default. Search across all categories with words
+in any order, such as `sofa furniture`. Press **Enter** to pick the first
+result. Clear the search to return to your preferred groups. This browser
+remembers folded groups, favourites and recently used items.
+
+## Find an object already on the plan
+
+Choose **On plan** above the library search to browse this floor's rooms,
+items and openings. Search for a name, object id, room or Home Assistant
+entity, including a channel on a switch or the motor on a blind. Choose a
+result to select it, bring it into view and open its properties.
+
+**Unbound** shows items that can take a Home Assistant entity and have no
+entity assigned. Choose it again to remove the filter. Switching back to
+**Library** restores your last library search.
 
 ## Adding your own
 

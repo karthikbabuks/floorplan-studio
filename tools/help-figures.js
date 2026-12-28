@@ -276,8 +276,7 @@ function renderAria(fig, cell) {
   return { svg: frame(scene.toSvg(lean), [P.X(x), P.Y(y), P.S(w), P.S(h)]), w: P.S(w), h: P.S(h) };
 }
 
-/* One small scene of its own: a floor, a room or two, whatever the cell puts
- * in it. No sun and no lamps — these picture a SHAPE. */
+/* Small synthetic scenes can supply a state snapshot to show a control. */
 function renderMini(fig, cell) {
   const spec = fig.mini(cell);
   const floor = Object.assign({ id: 'figure', name: 'Figure', openings: [], boundaries: [], items: [] }, spec.floor);
@@ -286,11 +285,14 @@ function renderMini(fig, cell) {
     sun: { enabled: false }, lighting: { enabled: false }, coverage: { enabled: true },
     chips: { show: false, counts: false },
   }, spec.project || {});
-  const built = checked(scene.build(project, floor, library, THEME, { states: {}, boundaries, flooring, motion: false }),
+  const built = checked(scene.build(project, floor, library, THEME, {
+    states: spec.states || {}, boundaries, flooring, motion: false, when: NIGHT.when,
+  }),
     `figure ${fig.id} (${cell.label})`);
   return { svg: scene.toSvg(built), w: built.width, h: built.height };
 }
 
+const openSides = () => ['n', 'e', 's', 'w'].map(wall => ({ room: 'r', wall, type: 'open_edge' }));
 const miniRoom = (w, h, flooringKey, outdoor) => ({
   id: 'r', name: '', shape: 'rect', rect: [0, 0, w, h], flooring: flooringKey, outdoor: !!outdoor, noLabel: true,
 });
@@ -313,6 +315,80 @@ const boundary = (floor, id) => floor.boundaries.find((b) => b.id === id);
 /* --------------------------------------------------------------- figures */
 
 const FIGURES = [
+  {
+    id: 'fixture-states', topic: 'concept-artificial-light', after: 'Reading fixture symbols', min: '12rem',
+    caption: 'Read each panel from left to right to compare on, off and unavailable.',
+    cells: ['string', 'flood', 'pool_light', 'fan_light', 'step_light', 'emergency']
+      .map(type => ({ type, label: library.types['fixture.' + type].label })),
+    mini({ type }) {
+      const states = {};
+      const items = ['on', 'off', 'unavailable'].map((state, i) => {
+        const entity = 'light.demo_' + type + '_' + i;
+        states[entity] = { state, attributes: { brightness: 255, rgb_color: [255, 188, 75] } };
+        return { id: 'lamp' + i, kind: 'fixture', type, room: 'r', entity,
+          at: [2 + i * 4, 2], props: { size: 27 } };
+      });
+      return {
+        states,
+        floor: { extent: { w: 12, h: 4 }, boundaries: openSides(), rooms: [miniRoom(12, 4, 'plain')], items },
+      };
+    },
+  },
+  {
+    id: 'outlet-state', topic: 'panel-item', after: 'Appliances on smart plugs', min: '9rem',
+    caption: 'Read the badge on the washer. The switch reports power at the outlet. It cannot tell you whether a wash cycle has started.',
+    cells: [
+      { label: 'Outlet off', state: 'off' },
+      { label: 'Outlet on', state: 'on' },
+      { label: 'State unavailable', state: 'unavailable' },
+    ],
+    mini({ state }) {
+      const entity = 'switch.demo_laundry';
+      return {
+        states: { [entity]: { state, attributes: {} } },
+        floor: {
+          extent: { w: 5, h: 4 }, boundaries: openSides(), rooms: [miniRoom(5, 4, 'porcelain_ivory')],
+          items: [{ id: 'washer', type: 'washer', kind: 'device', room: 'r', at: [2.5, 2],
+            entity, props: { smartPlug: true, variant: 'frontload', w: 2.4, h: 2.4 } }],
+        },
+      };
+    },
+  },
+  {
+    id: 'fixture-group', topic: 'room-controls', after: 'Fixture groups', min: '10rem',
+    caption: 'Three downlights on separate switches. Tap the group once to light the remaining two. Tap again after confirmation to turn all three off.',
+    cells: [
+      { label: 'Start · 1 of 3 on', count: 1 },
+      { label: 'First tap · 3 of 3 on', count: 3 },
+      { label: 'Second tap · all off', count: 0 },
+    ],
+    mini({ count }) {
+      const states = {};
+      const items = [3, 8, 13].map((x, i) => {
+        const entity = 'light.demo_spot_' + i;
+        states[entity] = { state: i < count ? 'on' : 'off', attributes: {} };
+        return { id: 'spot' + i, type: 'spot', kind: 'fixture', at: [x, 3.5], room: 'r',
+          entity, props: { watt: 7, size: 12, kelvin: 2700 } };
+      });
+      return {
+        states, project: { sun: aria.project.sun, compass: { show: false }, lighting: { enabled: true } },
+        floor: { extent: { w: 16, h: 7 }, rooms: [miniRoom(16, 7, 'porcelain_ivory')], items },
+      };
+    },
+  },
+  {
+    id: 'basin-looks', topic: 'panel-item', after: 'Look', min: '8rem',
+    caption: 'Four wash basins at the same scale. A dashed rim marks a bowl under the counter. A pedestal or wall bracket leaves more floor visible.',
+    cells: Shapes.furnitureVariantsOf('basin').map(look => ({ label: words(look), look })),
+    mini({ look }) {
+      const [w, h] = lookSize('furniture.basin', look);
+      return { floor: {
+        extent: { w: 4, h: 3 }, boundaries: openSides(), rooms: [miniRoom(4, 3, 'porcelain_ivory')],
+        items: [{ id: 'sink', type: 'basin', kind: 'furniture', room: 'r',
+          at: [(4 - w) / 2, (3 - h) / 2], scheme: 'quartz_white', props: { variant: look, w, h } }],
+      } };
+    },
+  },
   /* The two live ones: the real cards in a frame, on the stand-in Home
    * Assistant (see demo-page.js). `demo` is the query the frame opens with. */
   {
@@ -350,8 +426,8 @@ const FIGURES = [
     cells: [
       { label: '09:00 — sun in the east, faint slants by the sliders', state: { when: at('09:00') } },
       { label: '12:00 — high sun, short patches by the sliders', state: { when: at('12:00') } },
-      { label: '15:00 — lower, the west window lights the floor a few feet in', state: { when: at('15:00') } },
-      { label: '16:45 — low, the west patch starts well in and runs across', state: { when: at('16:45') } },
+      { label: '15:00 — sunlight from the west window reaches the sofa', state: { when: at('15:00') } },
+      { label: '16:45 — low sunlight reaches across the room', state: { when: at('16:45') } },
     ],
   },
   {

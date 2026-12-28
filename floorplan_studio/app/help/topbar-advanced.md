@@ -47,9 +47,10 @@ Most panels hide their less-used settings behind the **Advanced** tick in the
 off, a panel carries what a plan actually needs; with it on, everything the type
 declares.
 
-When settings are hidden, the panel says how many — so a control you remember is
-never simply missing, and you are never left hunting for something that is one
-tick away.
+In a long inspector, use **Jump to…** to go straight to a section such as
+**Walls & railings** or **Home Assistant**. The list follows the selected
+object and includes only visible sections. The **Advanced** button beside
+it changes the same preference as **View → Advanced**.
 
 ## Zoom to fit
 

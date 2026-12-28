@@ -25,6 +25,18 @@ module.exports = function (ok) {
 
   console.log('\n== light as data ==');
 
+  {
+    const Lighting = require(path.join(APP, 'lib', 'lighting'));
+    const mix = (red, blue) => Lighting.roomLight([
+      { colour: '#ff0000', on: true, output: { lumens: red } },
+      { colour: '#0000ff', on: true, output: { lumens: blue } },
+    ], 100);
+    ok('the room mixes lamp colours in linear light, weighted by lumens',
+      mix(100, 100).colour === 'rgb(188,0,188)' && mix(150, 50).colour === 'rgb(225,0,137)'
+        && mix(100, 0).colour === 'rgb(255,0,0)' && mix(0, 0).colour === null
+        && mix(100, 100).fc === mix(150, 50).fc);
+  }
+
   const showcase = (hm, compositing, light, lampsOn) => {
     const when = new Date(`2026-09-21T${hm}:00Z`);
     const states = S.statesFor(Object.assign({}, S.STILL, { when }, lampsOn ? { lampsOn } : {}));
@@ -124,6 +136,51 @@ module.exports = function (ok) {
     ok('just one even wash, the same at every hour', at.every((s) => PS.toSvg(s) === PS.toSvg(at[0]) || s.layers.daylight.map(PS.nodeToSvg).join() === at[0].layers.daylight.map(PS.nodeToSvg).join())
       && at[0].layers.daylight.length === 1);
     ok('and lamps that are on still tint their rooms', at[2].light.tints.length > 0 && at[2].layers.lampWash.length > 0);
+  }
+
+  /* Repeated renders of the same dashboard. Change states in place so that
+   * accidentally comparing the HA objects by reference fails this test. */
+  {
+    const floor = structuredClone(S.floor);
+    const window = floor.openings.find(o => o.type === 'window');
+    window.covering = { type: 'blackout', entity: 'cover.shade' };
+    const project = { ...S.project, floors: [floor], sun: { ...S.project.sun,
+      weather: { entity: 'weather.outside' } } };
+    const states = {
+      'cover.shade': { state: 'open', attributes: { current_position: 100 } },
+      'weather.outside': { state: 'sunny', attributes: {} },
+      'light.demo_living': { state: 'off', attributes: { brightness: 180 } },
+    };
+    const options = { boundaries, flooring, states, light: 'both', compositing: 'flat',
+      when: new Date('2026-09-21T15:30:00Z') };
+    const build = (reuse) => PS.build(project, floor, lib, theme, { ...options, reuse });
+    const matchesFresh = scene => {
+      const fresh = PS.build(project, floor, lib, theme, options);
+      return PS.toSvg(scene) === PS.toSvg(fresh)
+        && JSON.stringify(scene.light) === JSON.stringify(fresh.light);
+    };
+    const mask = s => s.layers.defs.find(n => n.attrs?.id === 'fpsZone-' + window.room);
+    const off = build(null);
+    states['light.demo_living'].state = 'on';
+    const on = build(off);
+    ok('a lamp update reuses daylight and zone masks while updating lamp fields',
+      on.layers.daylight.length && on.layers.daylight.every((n, i) => n === off.layers.daylight[i])
+        && mask(on) && mask(off) === mask(on) && on.light.tints.length > off.light.tints.length && matchesFresh(on));
+    states['cover.shade'].attributes.current_position = 27;
+    const shaded = build(on);
+    ok('partial shade travel recalculates daylight and the light passing through the opening',
+      mask(shaded) !== mask(on) && shaded.layers.daylight[0] !== on.layers.daylight[0] && matchesFresh(shaded));
+    states['weather.outside'].state = 'rainy';
+    const wet = build(shaded);
+    ok('a change in sky strength refreshes daylight without rebuilding the walls of light zones',
+      mask(wet) === mask(shaded) && wet.layers.daylight[0] !== shaded.layers.daylight[0] && matchesFresh(wet));
+    options.lighting = { zones: { spillFt: 3 } };
+    const spill = build(wet);
+    ok('a new spill distance updates zone masks even with unchanged openings',
+      mask(spill) !== mask(wet) && matchesFresh(spill));
+    options.when = night;
+    const late = build(spill);
+    ok('a night render clears the previous sun patches', !late.light.day && matchesFresh(late));
   }
 
   /* ---- the export's daylight blur ----

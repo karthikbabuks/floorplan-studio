@@ -335,7 +335,7 @@ function encode() {
    * inline (860 px, 10 fps, 128 dithered colours) was 4.9 MB and banded the
    * night; the WebP at 1100 px and 15 fps is 2.7 MB in full colour. */
   run(['-i', MASTER, '-vf', 'fps=15,scale=1100:-1:flags=lanczos', '-c:v', 'libwebp_anim', '-lossless', '0',
-    '-q:v', '75', '-compression_level', '6', '-loop', '0', webp]);
+    '-q:v', '75', '-compression_level', '4', '-loop', '0', webp]);
   /* What the help site's video shows before it plays: the lamp being tapped. */
   const poster = path.join(DOCS, 'hero-poster.webp');
   run(['-ss', '10.95', '-i', MASTER, '-frames:v', '1', '-vf', 'scale=1600:-2:flags=lanczos', '-c:v', 'libwebp', '-quality', '82', poster]);

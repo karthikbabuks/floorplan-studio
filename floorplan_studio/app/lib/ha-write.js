@@ -222,10 +222,17 @@ function legacyMarker() {
 
 /* ------------------------------------------------------------ dashboards */
 
-async function ensureDashboard(session, { urlPath, title, icon }) {
+async function findDashboard(session, urlPath) {
+  provenance.assertPath(urlPath);
   const list = await session.send({ type: 'lovelace/dashboards/list' });
-  const found = (list || []).find((d) => d.url_path === urlPath);
-  if (found) return { action: 'existing', dashboard: found, others: (list || []).filter((d) => d.url_path !== urlPath) };
+  if (!Array.isArray(list)) throw new Error('Home Assistant did not return a dashboard list');
+  return { dashboard: list.find((d) => d.url_path === urlPath), others: list.filter((d) => d.url_path !== urlPath) };
+}
+
+async function ensureDashboard(session, { urlPath, title, icon, allowCreate = true }) {
+  const { dashboard, others } = await findDashboard(session, urlPath);
+  if (dashboard) return { action: 'existing', dashboard, others };
+  if (!allowCreate) throw new Error('Dashboard preview is stale. Run preview_dashboard again before creating a dashboard.');
   const created = await session.send({
     type: 'lovelace/dashboards/create',
     url_path: urlPath,
@@ -235,7 +242,7 @@ async function ensureDashboard(session, { urlPath, title, icon }) {
     require_admin: false,
     show_in_sidebar: true,
   });
-  return { action: 'created', dashboard: created, others: list || [] };
+  return { action: 'created', dashboard: created, others };
 }
 
 async function readConfig(session, urlPath) {
@@ -261,6 +268,15 @@ async function saveConfig(session, urlPath, config, owned, ownership = {}) {
   const got = (back && back.views && back.views.length) || 0;
   const want = (config.views || []).length;
   if (got !== want) throw new Error(`read-back showed ${got} views, expected ${want}`);
+  // An old dashboard with the same number of views used to count as a
+  // successful deployment. Compare the wire representation so undefined
+  // properties omitted by JSON do not cause false mismatches.
+  const intended = JSON.parse(JSON.stringify(config));
+  const { isDeepStrictEqual } = require('util');
+  if (!isDeepStrictEqual(back?.views, intended.views)
+      || !isDeepStrictEqual(provenance.readStamp(back), provenance.readStamp(intended))) {
+    throw new Error('dashboard write returned success but the views or ownership stamp differ on read-back');
+  }
   return back;
 }
 
@@ -342,7 +358,7 @@ async function readThemes(opts) {
 }
 
 module.exports = {
-  connect, installResource, resourceMarker, ensureDashboard, readConfig, saveConfig,
+  connect, installResource, resourceMarker, findDashboard, ensureDashboard, readConfig, saveConfig,
   discover, loadProject, readThemes,
   assertOwnPath, resourceUrl, wsUrl,
   legacyMarker, isOurResource, resourceBody, bannerFor, resourceFamilyMarker, BANNER,

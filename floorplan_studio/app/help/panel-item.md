@@ -40,6 +40,19 @@ fitting nothing automates.
 A **read-only** binding shows state without offering to change it, which is the
 right setting for a sensor and the wrong one for a lamp.
 
+## Appliances on smart plugs
+
+Select an appliance and choose **Smart plug** under **Entity**. Pick its
+Home Assistant switch. The appliance keeps its drawing and tap target.
+If you already placed a plug, select it and use **Show as appliance**.
+The same switch stays connected. Choose **Rectangular heater** under
+**Look** for a wall-mounted water heater.
+
+The small plug badge reports power at the outlet. The appliance can still
+be idle. The default tap switches the outlet and a long press opens its
+details. Use **Clear** to remove the binding or **Pick…** to use a native
+device entity where available.
+
 ## When a reading stays blank
 
 Some things ARE their reading — a solar array, an energy meter, a tank level.

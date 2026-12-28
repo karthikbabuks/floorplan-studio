@@ -100,7 +100,7 @@ module.exports = `
    right-hand edge for as long as the animation held. */
 .fps-anchor-bottom .fps-panel { left: 0; right: 0; bottom: 0; margin: 0 auto; border-radius: 24px 24px 0 0; box-shadow: 0 -10px 30px rgba(16,22,38,.26); }
 
-/* The bottom sheet is the old AK card's: fixed to the bottom of the SCREEN,
+/* The sheet is fixed to the bottom of the screen,
    over a veil across the whole page, never inside the plan card — there it
    covered the very room it was about, and a sheet taller than the card lost
    its own header above the card's top edge. One sheet, centred, however wide
@@ -218,7 +218,11 @@ module.exports = `
    other tile uses, a presence sensor's "on" was grey on blue and unreadable. */
 .fps-tile.on.fps-tile-device .fps-tile-value { color: inherit; opacity: .82; }
 .fps-tile.dead { opacity: .45; border-style: dashed; }
-.fps-tile-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fps-tile-label { min-width: 0; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.fps-inline .fps-tile-label { white-space: nowrap; }
+.fps-panel button { touch-action: manipulation; }
+.fps-btn[aria-busy="true"] { border-style: dashed; }
+.fps-btn:disabled { opacity: .55; cursor: default; }
 .fps-tile-value { margin-left: auto; color: var(--fps-ink-soft, var(--secondary-text-color, #666)); font-variant-numeric: tabular-nums; }
 /* The ring is the THEME's soft ink, not Home Assistant's divider: a glass HA
    theme sets that divider to a faint near-white (Frosted Glass Light is
@@ -286,17 +290,25 @@ module.exports = `
 }
 .fps-house.no-people { grid-template-columns: minmax(0, 1fr); }
 .fps-house-shell { min-width: 0; padding: 9px 14px 12px; border-radius: 26px; overflow: visible; }
+.fps-house-line { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.fps-house.collapsed { grid-template-columns: minmax(0, 1fr); }
+.fps-house.collapsed .fps-house-shell { padding-block: 4px; }
+.fps-house.collapsed .fps-house-line { width: 100%; }
+.fps-house.collapsed .fps-counts, .fps-house.collapsed .fps-chips, .fps-house.collapsed .fps-people { display: none; }
 .fps-house-head {
-  appearance: none; display: flex; align-items: center; gap: 8px; width: 100%;
+  appearance: none; display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; min-height: 36px;
   margin: 0 0 3px; padding: 5px 6px; border: 0; border-radius: 13px;
   background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
   -webkit-tap-highlight-color: transparent; transition: background 140ms ease;
 }
-.fps-house-head:hover { background: var(--fps-glass-hover, rgba(255,255,255,.42)); }
+.fps-house-head:disabled { cursor: default; }
+.fps-house-head:enabled .fps-house-title { text-decoration: underline dotted; text-decoration-color: var(--secondary-text-color, #888); text-underline-offset: 4px; }
+.fps-house-head:enabled:hover, .fps-house-wx:hover { background: var(--fps-glass-hover, rgba(255,255,255,.42)); }
 .fps-house-head:active { background: var(--fps-glass-press, rgba(255,255,255,.62)); }
-.fps-house-title { font-size: 15px; font-weight: 800; letter-spacing: .1px; white-space: nowrap; }
+.fps-house-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-bottom: 4px; margin-bottom: -4px; font-size: 15px; font-weight: 800; letter-spacing: .1px; white-space: nowrap; }
 .fps-house-date { font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); white-space: nowrap; }
-.fps-house-wx { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); text-transform: capitalize; }
+.fps-house-wx { appearance: none; border: 0; cursor: pointer; border-radius: 13px; min-height: 36px; margin: 0 0 3px; padding: 5px 6px;
+  font: inherit; background: transparent; display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--secondary-text-color, #666); text-transform: capitalize; }
 .fps-house-wx .fps-glyph { font-size: 17px; line-height: 1; }
 .fps-wx-temp { font-variant-numeric: tabular-nums; color: var(--primary-text-color, #222); }
 .fps-glyph { font-size: 12px; line-height: 1; flex: 0 0 auto; }
@@ -418,7 +430,7 @@ module.exports = `
 @media (min-width: 1000px) {
   .fps-house { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
   .fps-house-shell { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 8px 14px; }
-  .fps-house-head { width: auto; margin: 0; flex: 0 0 auto; }
+  .fps-house-head, .fps-house-wx { margin: 0; }
   .fps-counts { padding: 0; }
   .fps-chips { margin-top: 0; }
   .fps-people { grid-template-rows: 1fr; grid-template-columns: repeat(3, auto); gap: 7px; }
@@ -427,9 +439,9 @@ module.exports = `
   .fps-presence { width: 11px; height: 11px; }
 }
 
-/* Phone: the people become one row of three under the bar, because the height
+/* Narrow screens: the people become one row of three under the bar, because the height
    of this card decides how much of the plan is visible without scrolling. */
-@media (max-width: 700px) {
+@media (max-width: 999px) {
   .fps-house { grid-template-columns: minmax(0, 1fr); gap: 6px; }
   .fps-house-shell { border-radius: 22px; padding: 7px 11px 10px; }
   .fps-house-title { font-size: 14px; }
@@ -516,7 +528,23 @@ module.exports = `
   .fps-grid { grid-template-columns: repeat(var(--fps-cols, 3), minmax(0, 1fr)); }
 }
 
+/* Room actions often differ only in their last few words. Let those
+   labels wrap, and use the available desktop width for the stock sheet.
+   The width of a custom design remains the designer's choice. */
+.fps-panel:not(.fps-inline) .fps-grid.fps-long-labels {
+  grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr));
+}
+@media (min-width: 900px) {
+  .fps-surface-sheet.fps-default-width .fps-panel { width: min(760px, 92vw); max-height: min(var(--fps-maxh), 78vh); }
+  .fps-panel:not(.fps-inline) .fps-grid.fps-long-labels {
+    grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  }
+  .fps-surface-sheet .fps-tile { font-size: 13px; min-height: 36px; }
+  .fps-surface-sheet .fps-btn { min-height: 34px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .fps-surface-sheet .fps-anim-slide-up, .fps-opening .fps-backdrop { animation: none; }
   .fps-floor-fill, .fps-chip, .fps-person, .fps-house-head { transition: none; }
   .fps-chip:active, .fps-person:hover, .fps-person:active { transform: none; }
 }

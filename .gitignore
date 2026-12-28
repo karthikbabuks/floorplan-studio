@@ -1,16 +1,16 @@
 # Runtime/user state. Home Assistant mounts this separately in production.
 /floorplan_studio/app/data/
 
-# The optional developer fixture is one real household: 179 entity ids naming
-# its rooms, device models, and coordinates. The public suite defaults to the
-# invented test/house/ and only adds this private fixture when it is present.
-# It is useful locally and not publishable. See README, "Running the suite".
+# Private local projects and independent test fixtures. Only the synthetic
+# test/house/ belongs in the public suite.
 /fixtures/
+# Exported plans and Home Assistant backups may contain private home data.
+/*.project.json
+/*.dashboard.json
+/backups/
+/exports/
 
-# Working notes and internal design documents. Kept on disk as context for
-# future work (including AI assistants) and deliberately not published: they
-# describe unreleased state, and REPLICATION.md compares against a separate
-# private system in the parent workspace.
+# Private working notes and design documents.
 /repo-memory/
 
 # Intermediate render frames. `make-gif.js` writes these on the way to

@@ -68,6 +68,10 @@ Left alone, the label finds its own clear spot — the room's centre when nothin
 is there, and the nearest clear place when something is, which is usually the
 ceiling fan sitting exactly where the centre is.
 
+On narrower dashboards an automatically positioned badge at 100% grows
+when the room has enough space around its markers. A custom size, rotation
+or position keeps your chosen layout. Zooming moves the badge with the plan.
+
 Nudging it writes a position, and a position set by hand is a decision: nothing
 second-guesses it afterwards. **Auto** hands the choice back. The name can also
 be rotated, which is what a long, narrow corridor usually wants.

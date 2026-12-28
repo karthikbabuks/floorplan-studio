@@ -66,7 +66,7 @@ input.bad, textarea.bad { border-color: var(--danger, #d9534f); outline-color: v
 .brand { display: flex; align-items: center; gap: 8px; color: var(--accent); flex: 0 0 auto; }
 .brand .app-icon { display: block; flex: 0 0 auto; object-fit: contain; }
 .project-name {
-  font: 600 15px/1.2 inherit; color: var(--ink);
+  font: inherit; font-weight: 650; color: var(--ink); text-overflow: ellipsis;
   background: transparent; border: 1px solid transparent; border-radius: 6px;
   padding: 4px 6px; width: 15ch;
 }
@@ -123,6 +123,7 @@ input.bad, textarea.bad { border-color: var(--danger, #d9534f); outline-color: v
 .menu-pop {
   display: none; position: absolute; top: calc(100% + 6px); left: 0; z-index: 45;
   flex-direction: column; align-items: stretch; gap: 1px; min-width: 236px; padding: 6px;
+  max-height: calc(100vh - 76px); overflow-y: auto;
   background: var(--panelBg); border: 1px solid var(--panelBorder);
   border-radius: var(--radius); box-shadow: 0 12px 34px rgba(12, 18, 30, .22);
 }
@@ -176,12 +177,12 @@ select, input[type=text], input[type=number], input[type=search] {
 }
 .inspector { border-right: 0; border-left: 1px solid var(--panelBorder); }
 
-.tools { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 14px; }
+.tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin-bottom: 8px; }
 .tool {
   display: flex; flex-direction: column; align-items: center; gap: 3px;
-  padding: 8px 4px; border-radius: 8px; cursor: pointer;
+  padding: 7px 0; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--panelBorder); background: var(--panelBg); color: var(--inkSoft);
-  font: inherit; font-size: 11px;
+  font: inherit; font-size: 10.5px;
 }
 .tool span { font-size: 16px; line-height: 1; }
 /* The tool glyphs are drawn SVG. Sized here rather than on each element so all
@@ -190,12 +191,42 @@ select, input[type=text], input[type=number], input[type=search] {
 .tool span svg { width: 19px; height: 19px; display: block; }
 .tool[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panelBg)); font-weight: 600; }
 
-.rail-section { margin-top: 6px; }
-.rail-head { display: flex; align-items: baseline; justify-content: space-between; }
-.rail-head h2, .inspector h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--inkSoft); margin: 6px 0; }
-.search { width: 100%; margin-bottom: 8px; }
-
+.rail-head, .inspector-nav {
+  position: sticky; top: -10px; z-index: 2; padding: 10px 0 6px;
+  border-bottom: 1px solid var(--panelBorder); background: var(--railBg);
+}
+.rail-modes, .rail-actions, .inspector-nav { display: flex; align-items: center; gap: 6px; }
+.rail-modes { border-radius: 9px; padding: 3px; gap: 2px; background: var(--panelBorder); margin-bottom: 8px; }
+.rail-modes button {
+  flex: 1; border: 0; border-radius: 6px; padding: 6px 2px; background: transparent;
+  color: var(--ink); font: 600 12px/1.5 system-ui, sans-serif; cursor: pointer;
+}
+.rail-modes button[aria-pressed="true"] { background: var(--panelBg); box-shadow: 0 1px 3px #0e142422; }
+.rail-actions { justify-content: space-between; color: var(--inkSoft); font-size: 11px; }
+.rail-actions .link { font-size: 11.5px; min-height: 24px; }
+.rail-actions .link:disabled { opacity: .6; cursor: default; }
+.rail-actions .link:not(:disabled):hover { text-decoration: underline; }
+#btnUnbound { border-radius: 6px; padding: 3px 5px; }
+#btnEditLibrary { text-transform: capitalize; }
+#btnUnbound[aria-pressed="true"], .inspector-nav button[aria-pressed="true"], #btnQuickBar[aria-pressed="true"] {
+  color: var(--accentInk); border-color: var(--accent); background: var(--accent);
+}
+.inspector-nav { margin-bottom: 8px; }
+.inspector-nav select { flex: 1; min-width: 0; }
+.inspector h2 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--inkSoft); margin: 6px 0; }
+.search { width: 100%; margin-bottom: 5px; min-width: 0; }
+.rail, .inspector { scroll-padding-top: 64px; }
+.rail { scroll-padding-top: 128px; }
 .library { display: flex; flex-direction: column; gap: 6px; }
+.library[hidden], .rail-actions[hidden], .placement[hidden], #openingOpts[hidden] { display: none; }
+.plan-object {
+  display: grid; gap: 2px; width: 100%; padding: 6px; font: inherit; font-size: 12.5px;
+  text-align: left; color: var(--ink); border: 1px solid transparent; border-radius: 7px;
+  background: transparent; cursor: pointer; overflow-wrap: anywhere;
+}
+.plan-object small { color: var(--inkSoft); font-size: 11px; }
+.plan-object:hover, .plan-object[aria-pressed="true"] { border-color: var(--accent); background: var(--panelBg); }
+.plan-object[aria-pressed="true"] span { color: var(--accent); font-weight: 600; }
 /* `.lib-items` is still the two-column tile grid other pickers use (a room's
    popup buttons); the device library itself is a one-column `.lib-list`. */
 .lib-items { display: grid; grid-template-columns: repeat(2, 1fr); gap: 5px; }
@@ -320,7 +351,9 @@ select, input[type=text], input[type=number], input[type=search] {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 6px 12px;
   border-top: 1px solid var(--panelBorder); background: var(--panelBg); font-size: 12px; color: var(--inkSoft);
 }
-.zoombox { display: inline-flex; align-items: center; gap: 5px; }
+.light-controls, .gridbox { display: contents; }
+#roomReadout { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoombox { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; }
 .sunbox { display: inline-flex; align-items: center; gap: 7px; }
 .sunbox[hidden] { display: none; }
 .sunbox input[type=range] { width: 120px; }
@@ -481,9 +514,16 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   body.toast-on .rail, body.toast-on .inspector { padding-bottom: calc(var(--toast-h, 48px) + 24px); }
 }
 
-.tool-opts { padding: 8px 10px; border-bottom: 1px solid var(--line); display: grid; gap: 6px; }
-.tool-opts select { width: 100%; }
-.tool-opts[hidden] { display: none; }
+.placement {
+  display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+  border-bottom: 1px solid var(--panelBorder); background: var(--panelBg);
+  color: var(--accent); font-size: 13px; font-weight: 600;
+}
+#openingOpts { flex: 1; min-width: 0; white-space: nowrap; }
+#openingType { min-width: 0; max-width: min(48vw, 260px); }
+#placeHint { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#placeHint:empty { display: none; }
+#btnStopPlacing { margin-left: auto; }
 
 /* Compass shortcuts beside the facing number. */
 .dial { display: flex; gap: 2px; margin-bottom: 4px; }
@@ -668,14 +708,13 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
    catalogue the keys are bound from, so it cannot offer something no key does
    or miss something they do. */
 .quickbar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
-  padding: 6px 12px; flex: 0 0 auto;
+  display: flex; align-items: center; gap: 10px; overflow-x: auto; scrollbar-width: thin;
+  padding: 6px 10px; flex: 0 0 auto;
   background: var(--panelBg); border-bottom: 1px solid var(--panelBorder);
 }
 .quickbar[hidden] { display: none; }
-/* `flex: 0 0 auto` so a group WRAPS to the next line instead of being squeezed
-   narrower than its own buttons, which on a 768 px tablet quietly clipped the
-   last three of them off the right-hand edge. */
+/* A single scrollable strip. Even one selection group can exceed the width
+   of a phone. Wrapping groups used to clip Delete and cost half the canvas. */
 .quick-group {
   display: flex; align-items: center; gap: 4px; flex: 0 0 auto;
   padding-right: 10px; border-right: 1px solid var(--panelBorder);
@@ -718,7 +757,7 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
      everything `position: fixed` — a toast, a dialog — is then placed
      against that wider page, partly or wholly off the screen. Clipping the
      workspace keeps the page exactly as wide as the screen. */
-  .workspace { grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .workspace { grid-template-columns: minmax(0, 1fr); overflow: hidden; overflow: clip; }
   .drawer-btn { display: inline-flex; align-items: center; }
   /* `visibility` keeps a closed drawer out of the tab order instead of leaving
      it focusable just off screen. It is switched at 0s — instantly on the way
@@ -742,7 +781,8 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   .topbar-more {
     display: none; position: absolute; top: calc(100% + 4px); right: 8px; z-index: 45;
     flex-direction: column; align-items: stretch; gap: 8px; padding: 12px;
-    min-width: 232px; max-height: 72vh; overflow-y: auto;
+    width: min(320px, calc(100vw - 16px)); max-height: calc(100vh - 128px);
+    max-height: calc(100dvh - 128px); overflow-y: auto;
     background: var(--panelBg); border: 1px solid var(--panelBorder);
     border-radius: var(--radius); box-shadow: 0 12px 34px rgba(12, 18, 30, .26);
   }
@@ -752,6 +792,7 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
      contents lie open under a heading, so the panel is one list of File, View
      and House — the same elements as the wide bar, rearranged. */
   .topbar-more .menu-btn { display: none; }
+  .topbar-more .menu-pop { overflow: visible; max-height: none; }
   .topbar-more .menu-title {
     display: block; margin: 6px 2px 2px; font-size: 11px; font-weight: 600;
     text-transform: uppercase; letter-spacing: .06em; color: var(--inkSoft);
@@ -760,14 +801,23 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
     display: flex; flex-direction: column; align-items: stretch; gap: 4px;
     position: static; min-width: 0; padding: 0; border: 0; box-shadow: none; background: none;
   }
+  .topbar-more .tb-group {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+  }
+  .topbar-more .tb-group .menu-title { grid-column: 1 / -1; }
   .topbar-more .tb-group .btn, .topbar-more #btnDashboard { justify-content: flex-start; border-color: var(--panelBorder); }
   .topbar-more .menu-sep { display: none; }
   .topbar-more .menu-field { padding: 4px 2px; }
 
   /* The project name gives up its width first: it is the one control here
      whose value you can read in the browser tab. */
-  .project-name { width: 8ch; }
-  .save-state { max-width: 14ch; }
+  .project-name { width: 12ch; }
+  .save-state { max-width: 15ch; }
+  .brand, .floors { min-width: 0; }
+  .floors { flex: 0 1 auto; }
+  #floorSelect { min-width: 0; }
+  .topbar-actions { flex-shrink: 0; }
+  .topbar { gap: 7px; }
   .statusbar { gap: 6px 10px; }
 }
 
@@ -776,6 +826,9 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
 @media (max-width: 540px) {
   .topbar { flex-wrap: wrap; row-gap: 6px; }
   .topbar-actions { flex: 1 1 100%; }
+  .floors { flex: 1; }
+  #floorSelect { flex: 1; max-width: none; }
+  .brand .app-icon { display: none; }
 }
 
 @media (max-width: 620px) {
@@ -796,8 +849,12 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
 @media (pointer: coarse) {
   .btn { padding: 9px 13px; font-size: 14px; }
   .btn.tiny { padding: 7px 11px; font-size: 13px; }
+  .rail-modes button { min-height: 40px; }
+  .rail-actions .link { min-height: 36px; }
+  .plan-object { min-height: 44px; }
+  .topbar .tb-group .btn { min-height: 38px; }
   .quick-btn { min-width: 46px; height: 46px; }
-  .tool { padding: 11px 4px; font-size: 12px; }
+  .tool { padding: 9px 0; font-size: 11px; }
   .tool span svg { width: 22px; height: 22px; }
   .lib-item { padding: 9px 8px; font-size: 13px; min-height: 44px; }
   .lib-star { width: 44px; height: 44px; opacity: .6; }
@@ -811,6 +868,63 @@ table.grid th { color: var(--inkSoft); font-weight: 600; font-size: 11px; text-t
   .variant-grid .variant { padding: 9px 2px 7px; }
   .colour-chip { padding: 8px 0; }
   .chip { padding: 6px 11px; font-size: 12px; }
+}
+
+/* The narrowest desktop canvas is only 451px wide beside the panels.
+   Keep whole controls on each line and anchor the zoom controls to the end. */
+@media (max-width: 700px), (max-height: 500px), (min-width: 901px) and (max-width: 1160px) {
+  .statusbar { gap: 4px 8px; padding: 4px 8px; padding-bottom: max(4px, env(safe-area-inset-bottom)); }
+  .gridbox, .light-controls { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .sunbox:not([hidden]) { display: contents; }
+  .statusbar .btn.tiny { padding: 6px 8px; min-width: 32px; min-height: 34px; }
+  .statusbar select { padding: 5px; }
+  .zoombox { gap: 3px; }
+  #coordReadout, #roomReadout, .gridbox .spacer, .grid-title { display: none; }
+  #sunReadout { min-width: 0; font-size: 11px; }
+  .sunbox input[type=range] { width: 84px; }
+  .sunbox .time-title { display: none; }
+}
+@media (max-width: 650px), (min-width: 901px) and (max-width: 1110px) {
+  .gridbox, .light-controls { flex: 1 0 100%; justify-content: space-between; }
+  .light-controls label { flex: 1; min-width: 48px; }
+  .sunbox input[type=range] { min-width: 0; width: 100%; margin: 0; }
+}
+@media (max-width: 355px) {
+  .gridbox, .light-controls { gap: 4px; }
+  .statusbar label.inline:has(> input[type=checkbox]) { gap: 4px; }
+  #sunReadout { font-size: 10px; }
+}
+@media (max-width: 700px) {
+  .topbar { padding: 5px 8px; }
+  .topbar-actions { gap: 4px; }
+  .topbar-actions > .btn { white-space: nowrap; }
+  .save-state { max-width: none; }
+  .project-name { width: min(28vw, 15ch); }
+}
+@media (max-width: 355px), (min-width: 541px) and (max-width: 700px), (min-width: 901px) and (max-width: 1030px) {
+  .save-state { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+}
+@media (min-width: 541px) and (max-width: 700px) {
+  .project-name { width: 8ch; }
+}
+@media (min-width: 700px) and (max-height: 500px) {
+  .statusbar, .gridbox, .light-controls { gap: 6px; }
+  .statusbar label.inline:has(> input[type=checkbox]) { gap: 4px; }
+  .light-controls { flex: 1; min-width: 207px; }
+  .light-controls label { flex: 1; min-width: 40px; }
+  .sunbox input[type=range] { width: 100%; min-width: 0; margin: 0; }
+  #sunReadout { font-size: 0; }
+  #sunReadout::before { content: attr(data-daylight); font-size: 11px; }
+}
+@media (max-height: 500px) {
+  .topbar { min-height: 44px; padding: 3px 8px; }
+  .quickbar { padding: 4px 8px; }
+  .quick-btn { min-width: 40px; height: 40px; }
+  .rail-head { position: static; }
+  .rail { scroll-padding-top: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail, .inspector, body.rail-open .rail, body.insp-open .inspector { transition: none; }
 }
 
 /* A tap must not be read as a possible double-tap-to-zoom, which is where the

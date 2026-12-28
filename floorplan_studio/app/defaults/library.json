@@ -1,5 +1,6 @@
 {
   "schemaVersion": 3,
+  "fixtureIconsVersion": 1,
   "_comment": "Device library. Every marker the editor can place is defined HERE, not in code. Keys are <kind>.<name> without exception — device.camera, fixture.spot, furniture.bed — so the naming rule is one rule and an item that records its kind always resolves on the first lookup. `aliases` maps the older bare names back. Colours are \"@token\" references resolved against the active theme. A device icon names a DRAWN PATH in lib/shapes.js, never a Unicode character: inside an <svg>, glyphs like the power symbol render as tofu boxes on Windows and Android. Furniture names a shape in the same file, so a bed draws as a bed rather than a rectangle. `render.cone` gives a device a coverage wedge drawn from its own fov/range/rot, and a fixture's `defaults.watt` is what lights its room — see lib/lighting.js.",
   "categories": [
     {
@@ -529,7 +530,7 @@
         "shape": "disc",
         "size": 8.5,
         "tap": 18,
-        "icon": "bulb",
+        "icon": "fan_light",
         "iconScale": 0.75,
         "glow": {
           "enabled": true,
@@ -741,7 +742,7 @@
         "shape": "disc",
         "size": 8.5,
         "tap": 16,
-        "icon": "bulb",
+        "icon": "string",
         "iconScale": 0.75,
         "glow": {
           "enabled": true,
@@ -838,7 +839,7 @@
         "shape": "disc",
         "size": 6,
         "tap": 16,
-        "icon": "bulb",
+        "icon": "step_light",
         "iconScale": 0.55,
         "glow": {
           "enabled": true,
@@ -935,7 +936,7 @@
         "shape": "disc",
         "size": 9.5,
         "tap": 18,
-        "icon": "bulb",
+        "icon": "flood",
         "iconScale": 0.8,
         "glow": {
           "enabled": true,
@@ -1505,7 +1506,8 @@
           "unit": "ft",
           "min": 1,
           "max": 12
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -1641,7 +1643,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -1762,7 +1765,8 @@
           "min": 1.5,
           "max": 26,
           "aspect": 0.525
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -1989,7 +1993,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2022,7 +2027,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -2091,7 +2097,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2124,7 +2131,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -2264,7 +2272,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2355,7 +2364,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2460,7 +2470,8 @@
           "min": 1.5,
           "max": 26,
           "aspect": 0.26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2595,7 +2606,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2693,7 +2705,8 @@
           "min": 1.5,
           "max": 26,
           "aspect": 1.05
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2805,7 +2818,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -2887,7 +2901,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -4504,7 +4519,8 @@
             "puck",
             "square",
             "usb",
-            "slab"
+            "slab",
+            "rectangular_heater"
           ],
           "variantFamily": "plug",
           "hint": "A round puck, a rounded square, or a square with USB ports — the shapes smart plugs are actually sold in. The socket and 3-pin looks are the generic wall outlet."
@@ -5261,7 +5277,8 @@
             "puck",
             "square",
             "usb",
-            "slab"
+            "slab",
+            "rectangular_heater"
           ],
           "variantFamily": "plug"
         },
@@ -5425,7 +5442,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -5596,7 +5614,8 @@
           "unit": "ft",
           "min": 0.5,
           "max": 20
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -5682,7 +5701,8 @@
           "unit": "ft",
           "min": 0.5,
           "max": 20
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -5768,7 +5788,8 @@
           "unit": "ft",
           "min": 0.5,
           "max": 20
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -5854,7 +5875,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -7433,7 +7455,9 @@
       "kind": "furniture",
       "group": "Living",
       "render": {
-        "shape": "screen"
+        "shape": "screen",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 4.5,
@@ -7477,6 +7501,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.bookshelf": {
@@ -8119,7 +8146,9 @@
       "kind": "furniture",
       "group": "Kitchen",
       "render": {
-        "shape": "oven"
+        "shape": "oven",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 2,
@@ -8151,6 +8180,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.microwave": {
@@ -8159,7 +8191,9 @@
       "kind": "furniture",
       "group": "Kitchen",
       "render": {
-        "shape": "microwave"
+        "shape": "microwave",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 1.8,
@@ -8191,6 +8225,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.fridge": {
@@ -8199,7 +8236,9 @@
       "kind": "furniture",
       "group": "Kitchen",
       "render": {
-        "shape": "fridge"
+        "shape": "fridge",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 2.8,
@@ -8247,6 +8286,9 @@
           "max": 0.9,
           "step": 0.02
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.sink": {
@@ -8295,7 +8337,9 @@
       "kind": "furniture",
       "group": "Kitchen",
       "render": {
-        "shape": "appliance"
+        "shape": "appliance",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 2.5,
@@ -8327,6 +8371,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.washer_unit": {
@@ -8335,7 +8382,9 @@
       "kind": "furniture",
       "group": "Kitchen",
       "render": {
-        "shape": "washer"
+        "shape": "washer",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 2.2,
@@ -8367,6 +8416,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.wc": {
@@ -9649,7 +9701,9 @@
       "kind": "furniture",
       "group": "Structure",
       "render": {
-        "shape": "appliance"
+        "shape": "appliance",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 2.5,
@@ -9681,6 +9735,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.rect": {
@@ -10224,7 +10281,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -10320,7 +10378,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -10415,7 +10474,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -10835,7 +10895,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -10913,7 +10974,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -11582,7 +11644,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -11665,7 +11728,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -11749,7 +11813,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -11833,7 +11898,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -11926,7 +11992,8 @@
           "min": 1.5,
           "max": 26,
           "aspect": 0.7
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12294,7 +12361,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -12344,7 +12412,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12377,7 +12446,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -12423,7 +12493,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12456,7 +12527,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -12542,7 +12614,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -12596,7 +12669,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12695,7 +12769,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12809,6 +12884,14 @@
           "unit": "px",
           "min": 5,
           "max": 26
+        },
+        "smartPlug": true,
+        "resize2": {
+          "prop": "hoodDepth",
+          "unit": "ft",
+          "min": 0.25,
+          "max": 4,
+          "aspect": 0.48
         }
       },
       "states": {
@@ -12891,6 +12974,16 @@
           "max": 26,
           "step": 0.5,
           "advanced": true
+        },
+        {
+          "key": "hoodDepth",
+          "label": "Hood depth (ft)",
+          "type": "number",
+          "min": 0.25,
+          "max": 4,
+          "step": 0.125,
+          "advanced": true,
+          "hint": "Set the projection of the wall-mounted canopy independently of its width. The straight rear edge sits against the wall."
         }
       ],
       "defaults": {
@@ -12919,7 +13012,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -12953,7 +13047,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13006,7 +13101,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13039,7 +13135,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13092,7 +13189,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13125,7 +13223,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13178,7 +13277,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13210,7 +13310,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13263,7 +13364,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13295,7 +13397,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13348,7 +13451,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13380,7 +13484,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13433,7 +13538,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13465,7 +13571,8 @@
             "convector",
             "oven",
             "boiler",
-            "element"
+            "element",
+            "rectangular_heater"
           ],
           "variantFamily": "heat"
         },
@@ -13518,7 +13625,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13613,7 +13721,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13699,7 +13808,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -13784,7 +13894,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -15057,7 +15168,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -15474,7 +15586,8 @@
           "unit": "px",
           "min": 5,
           "max": 26
-        }
+        },
+        "smartPlug": true
       },
       "states": {
         "on": {
@@ -15543,7 +15656,7 @@
         "shape": "disc",
         "size": 8.5,
         "tap": 17,
-        "icon": "bulb",
+        "icon": "pool_light",
         "iconScale": 0.8,
         "resize": {
           "prop": "size",
@@ -16437,7 +16550,7 @@
         "shape": "disc",
         "size": 8.5,
         "tap": 17,
-        "icon": "bulb",
+        "icon": "emergency",
         "iconScale": 0.8,
         "resize": {
           "prop": "size",
@@ -16762,7 +16875,9 @@
       "kind": "furniture",
       "group": "Outdoors",
       "render": {
-        "shape": "fountain"
+        "shape": "fountain",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 4,
@@ -16795,6 +16910,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.gazebo": {
@@ -17665,7 +17783,9 @@
       "kind": "furniture",
       "group": "Gym & play",
       "render": {
-        "shape": "treadmill"
+        "shape": "treadmill",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 6,
@@ -17698,6 +17818,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.gym_bench": {
@@ -18353,7 +18476,9 @@
       "kind": "furniture",
       "group": "Living",
       "render": {
-        "shape": "aquarium"
+        "shape": "aquarium",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 4,
@@ -18386,6 +18511,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "furniture.server_rack": {
@@ -18964,7 +19092,9 @@
       "kind": "furniture",
       "group": "Living",
       "render": {
-        "shape": "screen"
+        "shape": "screen",
+        "smartPlug": true,
+        "bindable": true
       },
       "defaults": {
         "w": 8,
@@ -19008,6 +19138,9 @@
           "max": 359,
           "step": 5
         }
+      ],
+      "domains": [
+        "switch"
       ]
     },
     "device.projector_screen": {

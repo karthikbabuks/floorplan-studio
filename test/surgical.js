@@ -110,6 +110,19 @@ module.exports = function (ok) {
         assert.equal(capped.total, 5);
         assert.equal(capped.truncated, true);
       });
+      await t('find_objects pages the nearest matches across floors before trimming the result', async () => {
+        const args = { collection: 'items', near: [16, 5], withinFt: 30, limit: 1, fields: ['distanceFt'] };
+        const page = await call('find_objects', args);
+        assert.equal(page.objects[0].id, 'f3');
+        assert.equal(page.objects[0].distanceFt, 0);
+        assert.equal(page.revision, outline.revision);
+        assert.equal(page.nextOffset, 1);
+        const rest = await call('find_objects', { ...args, offset: page.nextOffset, limit: 500 });
+        assert.deepEqual(rest.objects.map(row => row.id), ['d1', 'f2', 'f4', 'f1']);
+        assert.equal(rest.nextOffset, undefined);
+        const wrongKind = await call('find_objects', { collection: 'items', type: 'furniture.spot' });
+        assert.equal(wrongKind.total, 0);
+      });
 
       /* Discoverability. The guide tells an agent to check whether a type is
        * bindable and whether it takes a surface finish; until it was asked to,
@@ -152,6 +165,25 @@ module.exports = function (ok) {
 
       let saves = 0;
       store.onProjectChange(() => { saves++; });
+      await t('a dry run validates the proposed result without a save, backup or refresh', async () => {
+        const backups = () => require('node:fs').readdirSync(store.dataDir() + '/backups');
+        const before = await store.readProject(), kept = backups();
+        const edit = { collection: 'items', op: 'update', floorId: 'g', id: 'f1', value: { props: { watt: 12 } } };
+        const trial = await call('edit_batch', { dryRun: true, edits: [edit] });
+        assert.equal(trial.dryRun, true);
+        assert.equal(trial.results[0].item.props.watt, 12);
+        assert.equal(trial.revision, (await call('get_project', { outline: true })).revision);
+        await call('edit_settings', { path: 'name', value: 'Temporary', dryRun: true });
+        await assert.rejects(() => call('edit_collection', { ...edit, value: { at: [1] }, dryRun: true }));
+        await assert.rejects(() => call('edit_batch', { edits: [{ ...edit, dryRun: true }] }));
+        await assert.rejects(() => call('edit_collection', { ...edit, dryRun: 'false' }));
+        await assert.rejects(() => call('edit_collection', { ...edit, dry_run: true }), /Unknown/);
+        await assert.rejects(() => call('edit_registry', { name: 'library', path: ['types', 'fixture.spot', 'label'], value: 'Unexpected', dryRun: true }), /Unknown/);
+        await assert.rejects(() => call('edit_collection', { ...edit, value: { props: { constructor: {} } } }));
+        assert.deepEqual(await store.readProject(), before);
+        assert.deepEqual(backups(), kept);
+        assert.equal(saves, 0);
+      });
       await t('a batch of three edits is one save and one editor refresh', async () => {
         await call('edit_batch', { edits: [
           { collection: 'items', op: 'update', floorId: 'g', id: 'f3', value: { entity: 'light.demo_h1' } },
@@ -206,6 +238,18 @@ module.exports = function (ok) {
         assert.equal(after.floors[0].items[0].entity, 'light.agent_one');
         assert.equal(after.floors[0].items[1].entity, 'light.agent_two');
       });
+      await t('two writers guarding the same revision cannot both commit', async () => {
+        const before = saves;
+        const { revision } = await call('find_objects', { collection: 'items', ids: ['f2'] });
+        const race = await Promise.allSettled(['A', 'B'].map(value =>
+          call('edit_settings', { path: 'name', value, ifRevision: revision })));
+        assert.equal(race.filter(r => r.status === 'fulfilled').length, 1);
+        assert.match(race.find(r => r.status === 'rejected').reason.message, /project changed/);
+        const after = await call('get_project', { outline: true });
+        assert.equal(after.revision, race.find(r => r.status === 'fulfilled').value.revision);
+        assert.notEqual(after.revision, revision);
+        assert.equal(saves, before + 1);
+      });
 
       await t('a settings write and a plan edit at the same moment do not erase each other', async () => {
         await Promise.all([
@@ -243,6 +287,7 @@ module.exports = function (ok) {
         assert.ok(big.length < all.length / 4, big.length + ' vs ' + all.length);
       });
 
+      await require('./test/mcp-dashboard')(t);
       console.log('RESULTS' + JSON.stringify(results));
     })().catch((e) => { console.error(e); process.exitCode = 1; });
   `;

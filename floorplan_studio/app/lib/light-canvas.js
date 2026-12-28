@@ -553,13 +553,25 @@
       c.style.left = pct(v.x0, L.width); c.style.top = pct(v.y0, L.height);
       c.style.width = pct(v.sw, L.width); c.style.height = pct(v.sh, L.height);
     };
-    const release = (c) => { if (c.width || c.height) { c.width = 0; c.height = 0; } show(c, false); };
+    /* A hidden layer can still hold several screenfuls of scratch pixels.
+     * Give them back together when zoom or lighting drops the layer. */
+    const release = (key) => {
+      const c = els[key], p = pools[key];
+      if (c.width || c.height) { c.width = 0; c.height = 0; }
+      show(c, false);
+      if (day) { p.mask.trim(0); p.low.trim(0); }
+      else p.trim(0);
+    };
     const api = {
       elements: Object.values(els),
       canvases: els,
       paint(L, o) {
         opt = o || {};
-        if (!L || (day && !L.day)) { api.clear(); return 'kept'; }
+        const tinted = !day && L && (L.spill.length || L.tints.length);
+        if (!L || (day ? !L.day : !tinted && !(L.night && L.night.strength > 0))) {
+          api.clear();
+          return 'kept';
+        }
         const blend = L.compositing === 'blend';
         const want = viewFor({ sceneW: L.width, sceneH: L.height, unitPx: o.unitPx, fraction: o.fraction,
           maxPx: o.maxPx, visible: o.visible });
@@ -575,12 +587,12 @@
             /* Blended, daylight screens the plan below, as the SVG does. */
             if (day && els.main.style) els.main.style.mixBlendMode = blend ? 'screen' : '';
             show(els.main, true);
-            if (day) { /* no tint canvas */ } else if (blend) {
+            if (day) { /* no tint canvas */ } else if (blend && tinted) {
               place(els.tint, v, L);
               drawNight(els.tint, L, v, pools.tint, 'light');
               if (els.tint.style) els.tint.style.mixBlendMode = 'multiply';
               show(els.tint, true);
-            } else release(els.tint);
+            } else release('tint');
             view = v;
           }
           const windowed = view.sw < L.width - 1e-6 || view.sh < L.height - 1e-6;
@@ -605,7 +617,7 @@
               els.base.style.webkitClipPath = clip;
             }
             show(els.base, true);
-          } else if (baseView) { release(els.base); baseView = null; baseSig = null; }
+          } else if (baseView || els.base.width) { release('base'); baseView = null; baseSig = null; }
           const drew = s !== sig || !holds || o.force;
           sig = s;
           return drew ? 'drawn' : 'kept';
@@ -619,8 +631,7 @@
       clear() { api.release(); },
       /* Gone for good (a floor switched, a failure): every pixel given back. */
       release() {
-        for (const c of Object.values(els)) release(c);
-        for (const p of Object.values(pools)) for (const q of (p.trim ? [p] : Object.values(p))) q.trim(0);
+        for (const k of Object.keys(els)) release(k);
         sig = null; baseSig = null; view = null; baseView = null;
       },
       /* Drawn again in full next time (a fresh shell, a new size). */

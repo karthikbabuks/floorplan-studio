@@ -19,14 +19,14 @@
          columns: 190 + 260 px of permanent chrome leaves a tablet in portrait
          about 300 px to draw a house in. Both buttons are hidden by CSS at any
          width that can afford the columns. -->
-    <button id="btnRail" class="btn tiny drawer-btn" title="Tools and device library" aria-label="Tools and device library" aria-expanded="false">☰</button>
+    <button id="btnRail" aria-controls="rail" class="btn tiny drawer-btn" title="Tools and device library" aria-label="Tools and device library" aria-expanded="false">☰</button>
     <img class="app-icon" src="icon.svg" width="28" height="28" alt="Floorplan Studio" title="Floorplan Studio">
     <input id="projectName" class="project-name" aria-label="Project name" spellcheck="false">
   </div>
 
   <nav class="floors" aria-label="Floors">
-    <select id="floorSelect" title="Switch floor"></select>
-    <button id="btnAddFloor" class="btn tiny" title="Add a floor">+</button>
+    <select id="floorSelect" aria-label="Switch floor" title="Switch floor"></select>
+    <button id="btnAddFloor" aria-label="Add a floor" class="btn tiny" title="Add a floor">+</button>
   </nav>
 
   <div class="topbar-actions">
@@ -99,14 +99,14 @@
          and gives way (ellipsis) before anything else does, so it can no
          longer slide under the floor picker. -->
     <span id="saveState" class="save-state" role="status" aria-live="polite">saved</span>
-    <button id="btnMore" class="btn tiny drawer-btn" title="File, View, Sun, Light, Logic, Notes and Dashboard" aria-label="More" aria-expanded="false">⋯</button>
+    <button id="btnMore" aria-controls="topbarMore" class="btn tiny drawer-btn" title="File, View, Sun, Light, Logic, Notes and Dashboard" aria-label="More" aria-expanded="false">⋯</button>
     <!-- The keyboard's own actions, as buttons, and the only control this bar
          gains on a desktop. A tablet has no [ ] to turn a fan with and no
          Ctrl+Z to take it back; this is where those live, off by default
          wherever there is a keyboard to press instead. -->
-    <button id="btnQuickBar" class="btn tiny" title="Shortcut buttons — undo, redo, nudge, turn, resize  (S)" aria-label="Shortcut buttons" aria-expanded="false">S</button>
+    <button id="btnQuickBar" class="btn tiny" aria-controls="quickBar" title="Shortcut buttons — undo, redo, nudge, turn, resize  (S)" aria-label="Shortcut buttons" aria-expanded="false">S</button>
     <button id="btnHelp" class="btn tiny" title="Help — search everything, or browse by topic" aria-label="Help">?</button>
-    <button id="btnInspector" class="btn tiny drawer-btn" title="Properties of what is selected" aria-label="Properties" aria-expanded="false">▤</button>
+    <button id="btnInspector" aria-controls="inspector" class="btn tiny drawer-btn" title="Properties of what is selected" aria-label="Properties" aria-expanded="false">▤</button>
     <button id="btnSave" class="btn primary" title="Save  (Ctrl/Cmd+S)">Save</button>
   </div>
 </header>
@@ -117,7 +117,7 @@
 <div class="quickbar" id="quickBar" role="toolbar" aria-label="Shortcut buttons" hidden></div>
 
 <main class="workspace">
-  <aside class="rail" aria-label="Tools and library">
+  <aside id="rail" class="rail" aria-label="Tools and library">
     <div class="tools" id="tools" role="toolbar" aria-label="Drawing tools">
       <!-- Drawn paths, not Unicode. ▭ ⬠ ⌷ ✥ were tofu boxes on any machine whose
            font lacked those blocks — the same failure shapes.js documents for the
@@ -136,63 +136,77 @@
            sweeps. Bolder wall than leaf than arc, so the three read apart. -->
       <button class="tool" data-tool="aperture" title="Place a door, window or opening on a wall  (A)"><span><svg viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-linecap="round"><path d="M1.5 13.4 H6.1 M12.5 13.4 H16.5" stroke-width="2.6"/><path d="M6.1 13.4 V5.6" stroke-width="1.8"/><path d="M6.1 5.6 A7.8 7.8 0 0 1 13.9 13.4" stroke-width="1"/></g></svg></span>Opening</button>
       <button class="tool" data-tool="pan"      title="Pan the canvas  (space / middle-drag)"><span><svg viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.4 V15.6 M2.4 9 H15.6"/><path d="M6.9 4.5 L9 2.4 L11.1 4.5 M6.9 13.5 L9 15.6 L11.1 13.5 M4.5 6.9 L2.4 9 L4.5 11.1 M13.5 6.9 L15.6 9 L13.5 11.1"/></g></svg></span>Pan</button>
-    </div>
-
-    <!-- Which opening the Opening tool drops. Doors were always the default;
-         the picker is here because "how do I add a door" had no visible answer. -->
-    <div class="tool-opts" id="openingOpts" hidden>
-      <label class="inline">Place
-        <select id="openingType" aria-label="Opening type to place"></select>
-      </label>
-      <p class="hint">Click near a wall — an opening has to sit on one. Bind a contact sensor afterwards to make a door live.</p>
+      <button class="tool" id="btnMulti" title="Add to the selection (Shift+click)" aria-pressed="false"><span><svg viewBox="0 0 18 18" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2" y="2" width="10" height="10" rx="1.5" stroke-dasharray="2 1.5"/><rect x="7" y="7" width="9" height="9" rx="1.5" fill="var(--panelBg)"/></g></svg></span>Multi</button>
     </div>
 
     <div class="rail-section">
       <div class="rail-head">
-        <h2>Device library</h2>
-        <button id="btnEditLibrary" class="link" title="Edit how these draw">edit</button>
+        <div class="rail-modes" role="group" aria-label="Browse">
+          <button type="button" id="btnLibrary" aria-pressed="true" aria-controls="libraryList">Library</button>
+          <button type="button" id="btnOnPlan" aria-pressed="false" aria-controls="planList">On plan</button>
+        </div>
+        <input id="libSearch" class="search" type="search" placeholder="Search library…" aria-label="Search device library">
+        <div class="rail-actions" id="libraryActions">
+          <button id="btnFoldAll" type="button" class="link">Collapse all</button>
+          <button id="btnEditLibrary" class="link" title="Edit how these draw">edit</button>
+        </div>
+        <div class="rail-actions" id="planActions" hidden>
+          <span id="planCount" role="status"></span>
+          <button id="btnUnbound" type="button" class="link" aria-pressed="false" title="Only items that can be bound but have no entity">Unbound</button>
+        </div>
       </div>
-      <input id="libSearch" class="search" type="search" placeholder="Search library…" aria-label="Search device library">
       <div id="libraryList" class="library"></div>
-      <p class="hint" id="placeHint">Pick a type, then click the plan to place it.</p>
+      <div id="planList" class="library" hidden></div>
     </div>
   </aside>
 
   <section class="canvas-wrap" id="canvasWrap">
+    <!-- Remains available while the tool drawer is closed. -->
+    <div class="placement" id="placementBar" hidden>
+      <label class="inline" id="openingOpts" hidden>Place
+        <select id="openingType" aria-label="Opening type to place"></select> on a wall
+      </label>
+      <span id="placeHint" role="status"></span>
+      <button type="button" class="btn tiny" id="btnStopPlacing">Done</button>
+    </div>
     <div class="canvas-scroll" id="canvasScroll">
       <svg id="canvas" xmlns="http://www.w3.org/2000/svg"></svg>
     </div>
     <div class="statusbar">
-      <span id="coordReadout" class="mono">—</span>
-      <span id="roomReadout"></span>
-      <span class="spacer"></span>
-      <label class="inline" title="Drawing and dragging lock to the grid below"><input type="checkbox" id="snapToggle" checked> Snap</label>
-      <label class="inline" title="Snap spacing">Grid
-        <select id="gridSize">
-          <option value="0.25">3"</option>
-          <option value="0.5" selected>6"</option>
-          <option value="1">1'</option>
-          <option value="2">2'</option>
-        </select>
-      </label>
-      <label class="inline" title="Show the grid lines"><input type="checkbox" id="gridToggle" checked> Show grid</label>
-      <label class="inline" title="Distance-to-boundary tooltips while hovering, and a live size readout while resizing. Saved with the project."><input type="checkbox" id="guidesToggle" checked> Guides</label>
-      <label class="inline" title="Units the guides are shown in — the project itself always stores feet">
-        <select id="guidesUnits">
-          <option value="ft" selected>ft</option>
-          <option value="m">m</option>
-        </select>
-      </label>
-      <span class="sunbox" id="sunBox" hidden>
-        <label class="inline">Time
-          <input type="range" id="timeSlider" min="0" max="1439" step="5" value="720" aria-label="Time of day" title="Preview daylight at any hour">
+      <div class="gridbox">
+        <span id="coordReadout" class="mono">—</span>
+        <span id="roomReadout"></span>
+        <span class="spacer"></span>
+        <label class="inline" title="Drawing and dragging lock to the grid below"><input type="checkbox" id="snapToggle" checked> Snap</label>
+        <label class="inline" title="Snap spacing"><span class="grid-title">Grid</span>
+          <select id="gridSize" aria-label="Snap spacing">
+            <option value="0.25">3"</option>
+            <option value="0.5" selected>6"</option>
+            <option value="1">1'</option>
+            <option value="2">2'</option>
+          </select>
         </label>
-        <span id="timeLabel" class="mono">12:00</span>
-        <button id="timeNow" class="btn tiny" aria-pressed="true" title="Back to the chosen light: neutral, or the sun and the night as they are now">Now</button>
-        <select id="lightMode" class="tiny" aria-label="Editing light" title="Neutral: evenly lit to work on, at any hour. Live: the sun and the night as they are now. Either way, moving the time slider previews that hour">
-          <option value="neutral">Neutral</option>
-          <option value="live">Live</option>
-        </select>
+        <label class="inline" title="Show the grid lines"><input type="checkbox" id="gridToggle" checked> <span><span class="grid-title">Show </span>Grid</span></label>
+        <label class="inline" title="Distance-to-boundary tooltips while hovering, and a live size readout while resizing. Saved with the project."><input type="checkbox" id="guidesToggle" checked> Guides</label>
+        <label class="inline" title="Units the guides are shown in — the project itself always stores feet">
+          <select id="guidesUnits" aria-label="Guide units">
+            <option value="ft" selected>ft</option>
+            <option value="m">m</option>
+          </select>
+        </label>
+      </div>
+      <span class="sunbox" id="sunBox" hidden>
+        <span class="light-controls">
+          <label class="inline"><span class="time-title">Time</span>
+            <input type="range" id="timeSlider" min="0" max="1439" step="5" value="720" aria-label="Time of day" title="Preview daylight at any hour">
+          </label>
+          <span id="timeLabel" class="mono">12:00</span>
+          <button id="timeNow" class="btn tiny" aria-pressed="true" title="Back to the chosen light: neutral, or the sun and the night as they are now">Now</button>
+          <select id="lightMode" class="tiny" aria-label="Editing light" title="Neutral: evenly lit to work on, at any hour. Live: the sun and the night as they are now. Either way, moving the time slider previews that hour">
+            <option value="neutral">Neutral</option>
+            <option value="live">Live</option>
+          </select>
+        </span>
         <span id="sunReadout" class="mono"></span>
       </span>
       <span class="zoombox">
@@ -233,6 +247,7 @@
 <script src="js/light-canvas.js"></script>
 <script src="js/quality.js"></script>
 <script src="js/api.js"></script>
+<script src="js/entity-bindings.js"></script>
 <script src="js/annotations.js"></script>
 <script src="js/project-merge.js"></script>
 <script src="js/store.js"></script>

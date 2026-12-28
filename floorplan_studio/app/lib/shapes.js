@@ -45,9 +45,90 @@
 
   /* ------------------------------------------------------------- furniture */
 
-  /* Garden looks use crown geometry, not side elevations. Coordinates live in
-   * the footprint so narrow hedges and spreading crowns retain both dimensions.
-   * These are planting symbols, not claims about a species' mature size. */
+  /* Draw in a small integer coordinate system. One path per layer keeps
+   * groups of trees cheap even when their outlines are quite intricate.
+   * The seed comes from the item id so moving a tree preserves its crown. */
+  function canopy(c, variant) {
+    const rnd = c.random || (() => 0.5);
+    const n = [], pine = variant === 'pine';
+    const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+    const transform = `translate(${cx} ${cy}) scale(${c.W / 200} ${c.H / 200})`;
+    const path = (d, fill, opacity, extra) => n.push({ tag: 'path', attrs: { d, transform, fill, opacity, ...extra } });
+    const pt = (x, y, r, a) => `${Math.round(x + r * Math.cos(a))} ${Math.round(y + r * Math.sin(a))}`;
+    const spray = (x, y, r, lobes) => {
+      const turn = rnd() * 6.28, step = 2 * Math.PI / lobes;
+      const start = pt(x, y, r * 0.77, turn);
+      let d = 'M' + start;
+      for (let i = 0; i < lobes; i++) {
+        const a = turn + i * step;
+        const tip = pt(x, y, r * (0.89 + rnd() * 0.11), a + step * 0.56);
+        const next = i + 1 === lobes ? start : pt(x, y, r * (0.65 + rnd() * 0.2), a + step);
+        d += pine ? 'L' + tip + ' ' + next : 'Q' + tip + ' ' + next;
+      }
+      return d + 'Z';
+    };
+    const base = spray(0, 0, 100, pine ? 38 : 24);
+    if (c.relief) path(base, '#152816', 0.22, { transform: transform + ' translate(6 9)', stroke: '#152816', 'stroke-width': 6 });
+    path(base, c.fill, 1, { stroke: c.line, 'stroke-width': 2 });
+    path(base, c.relief ? 'url(#fpsCrown)' : c.line, c.relief ? 1 : 0.28);
+    if (pine) {
+      // Tiered, tapering shoots, with a narrow lit edge on each branch.
+      for (const [radius, count] of [[94, 16], [68, 13], [42, 9]]) {
+        let branches = '', edges = '';
+        for (let i = 0; i < count; i++) {
+          const a = (i + rnd() * 0.48) * 2 * Math.PI / count, len = radius * (0.82 + 0.18 * rnd());
+          const tip = pt(0, 0, len, a), left = pt(0, 0, len * 0.42, a - 0.45);
+          branches += 'M0 0L' + left + ' ' + tip + ' ' + pt(0, 0, len * 0.42, a + 0.45) + 'Z';
+          edges += 'M0 0L' + left + ' ' + tip + 'Z';
+        }
+        path(branches, c.line, 0.68);
+        path(edges, '#c8df9e', 0.42);
+      }
+      return n;
+    }
+    const count = { broadleaf: 8, spreading: 11, columnar: 5, fruit: 7, weeping: 9 }[variant] || 6;
+    let shade = '', tips = '', glints = '';
+    for (let i = 0; i < count; i++) {
+      const a = i * 2 * Math.PI / count + rnd() * 0.25;
+      const r = (variant === 'spreading' ? 29 : 37) + rnd() * 6;
+      const x = variant === 'columnar' ? 0 : Math.cos(a) * (94 - r);
+      const y = variant === 'columnar' ? i * 26 - 52 : Math.sin(a) * (94 - r);
+      shade += spray(x, y, r, 9);
+      tips += spray(x - 4, y - 6, r * 0.76, 9);
+      if (c.relief) for (let j = 0; j < 5; j++) {
+        const u = pt(x - 7, y - 9, rnd() * r * 0.68, rnd() * 6.28);
+        glints += 'M' + u + 'q1 -6 8 -5q-2 6 -8 5Z';
+      }
+    }
+    path(shade, c.fill, 0.85);
+    path(tips, '#dded8e', 0.22);
+    path(spray(-6, -9, 56, 16), c.fill, 1);
+    if (c.relief) {
+      path(base, 'url(#fpsCrown)', 0.94);
+      path(glints, '#fffbbc', 0.38);
+    }
+    if (variant === 'weeping') {
+      let tendrils = '';
+      for (let i = 0; i < 24; i++) {
+        const a = i * Math.PI / 12;
+        tendrils += 'M' + pt(0, 0, 18, a) + 'Q' + pt(0, 0, 62, a + 0.24) + ' ' + pt(0, 0, 87, a);
+      }
+      path(tendrils, 'none', 0.55, { stroke: c.line, 'stroke-width': 2 });
+    }
+    if (variant === 'fruit' || variant === 'flowering') {
+      const fruit = variant === 'fruit', value = c.p.fruitColor;
+      const color = schemeColour(typeof value === 'string' && value.startsWith('@') ? (c.t || {})[value.slice(1)] : value, '#e6a33a');
+      const r = Math.min(c.W, c.H) / 2;
+      for (let i = 0; i < (fruit ? 13 : 7); i++) {
+        const a = i * 2.4, rr = 0.24 + i % 3 * 0.2;
+        const x = cx + Math.cos(a) * rr * c.W / 2, y = cy + Math.sin(a) * rr * c.H / 2;
+        if (fruit) n.push({ tag: 'circle', attrs: { cx: x, cy: y, r: r * 0.055, fill: color, stroke: c.line, 'stroke-width': 0.7 } });
+        else blossom(n, x, y, r * 0.1, blossomColour(c));
+      }
+    }
+    return n;
+  }
+
   function gardenLook(c, tree) {
     const v = c.p.variant, n = [];
     const X = x => c.X + (x + 1) * c.W / 2;
@@ -72,33 +153,6 @@
       }
       path(d + ' Z', fill, opacity);
     };
-    if (tree && ['broadleaf', 'spreading', 'fruit', 'weeping', 'columnar'].includes(v)) {
-      crown(0, 0, 0.98, 0.98);
-      if (v === 'weeping') {
-        for (let i = 0; i < 24; i++) {
-          const a = i * Math.PI / 12;
-          path(`M ${X(Math.cos(a) * 0.18)} ${Y(Math.sin(a) * 0.18)} Q ${X(Math.cos(a + 0.24) * 0.62)} ${Y(Math.sin(a + 0.24) * 0.62)} ${X(Math.cos(a) * 0.87)} ${Y(Math.sin(a) * 0.87)}`, 'none', 0.65);
-        }
-      } else if (v === 'columnar') {
-        for (let i = 0; i < 5; i++) crown(0, -0.52 + i * 0.26, 0.63, 0.25, i, c.fill, 0.65);
-      } else {
-        const count = v === 'spreading' ? 9 : 5;
-        for (let i = 0; i < count; i++) {
-          const a = i * 2.4, r = v === 'spreading' ? 0.53 : 0.39;
-          crown(Math.cos(a) * r, Math.sin(a) * r, 0.34, 0.31, i, c.fill, 0.7);
-        }
-        if (v === 'fruit') {
-          const value = c.p.fruitColor;
-          const color = schemeColour(typeof value === 'string' && value.startsWith('@') ? (c.t || {})[value.slice(1)] : value, '#e6a33a');
-          for (let i = 0; i < 13; i++) {
-            const a = i * 2.4, rr = 0.27 + i % 3 * 0.2;
-            circle(Math.cos(a) * rr, Math.sin(a) * rr, 0.055, color);
-          }
-        }
-      }
-      circle(0, 0, 0.065, c.line, 0.65);
-      return n;
-    }
     if (tree && v === 'bare') {
       for (let i = 0; i < 9; i++) {
         const a = i * 2 * Math.PI / 9, dx = Math.cos(a), dy = Math.sin(a);
@@ -189,6 +243,103 @@
     return Object.assign({ x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }, extra || {});
   }
 
+  // The bowl tint sits over the chosen porcelain. Outline-only plans and
+  // thumbnails keep their simple symbols and need no gradient definitions.
+  const hasFinish = c => c.relief && c.fill && c.fill !== 'none' && c.fill !== 'transparent';
+  const chromeFinish = 'url(#fpsChrome)';
+  const bowlFinish = 'url(#fpsBowl)';
+
+  function bathTap(n, c, x, y, reach, r) {
+    n.push(
+      mk('circle', { cx: x, cy: y, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.6 }),
+      mk('rect', { x: x - r * 0.52, y: Math.min(y, y + reach) - r * 0.32,
+        width: r * 1.04, height: Math.abs(reach) + r * 0.64, rx: r * 0.3,
+        fill: chromeFinish, stroke: '#425667', 'stroke-width': r * 0.09 }),
+      mk('circle', { cx: x, cy: y, r: r * 0.59, fill: '#eff8ff', opacity: 0.75 })
+    );
+  }
+
+  function bathWaste(n, c, cx, cy, r) {
+    n.push(
+      mk('circle', { cx, cy, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.5 }),
+      mk('circle', { cx, cy, r: r * 0.51, fill: '#384b5a', opacity: 0.82 })
+    );
+  }
+
+  function bathScreen(n, c, d) {
+    const width = Math.min(c.W, c.H) * 0.042;
+    const edge = (stroke, weight, opacity) => mk('path', { d, fill: 'none', stroke,
+      'stroke-width': width * weight, 'stroke-linecap': 'round', opacity });
+    n.push(edge(c.line, 1.32, 0.8), edge('#78c7df', 1, 0.84), edge('#f6ffff', 0.38, 0.9));
+  }
+
+  function bathRose(n, c, cx, cy, r, wallX) {
+    n.push(
+      mk('line', { x1: wallX, y1: cy, x2: cx, y2: cy, stroke: '#849ba8', 'stroke-width': r * 0.52 }),
+      mk('circle', { cx, cy, r, fill: chromeFinish, stroke: c.line, 'stroke-width': 0.7 }),
+      mk('circle', { cx, cy, r: r * 0.75, fill: '#e7f2f6', opacity: 0.77 }),
+      mk('circle', { cx, cy, r: r * 0.51, fill: 'none', stroke: '#516978', 'stroke-width': r * 0.17,
+        'stroke-linecap': 'round', 'stroke-dasharray': [r * 0.04, r * 0.36].join(' ') })
+    );
+  }
+
+  const sofaSeats = c => Math.max(1, Math.min(32, Math.round(num(c.p.seats, (c.p.w || 6) / 2.2))));
+
+  // Position panels in fractions of the casing. Keep radii and stroke widths
+  // proportional to the short axis on shallow appliances.
+  function furniturePanel(c, x, y, w, h, fill, extra) {
+    const u = Math.min(c.W, c.H);
+    return mk('rect', { x: c.X + c.W * x, y: c.Y + c.H * y, width: c.W * w, height: c.H * h,
+      rx: u * 0.05, fill, stroke: c.line, 'stroke-width': Math.min(1, u * 0.04), ...extra });
+  }
+
+  function kitchenGlass(n, c, x, y, w, h) {
+    const glass = furniturePanel(c, x, y, w, h, hasFinish(c) ? '#263a47' : 'none');
+    n.push(glass);
+    if (hasFinish(c)) {
+      n.push(mk('rect', { ...glass.attrs, fill: 'url(#fpsLens)', stroke: 'none', opacity: 0.72 }));
+      const { x: left, y: top, width, height } = glass.attrs;
+      n.push(mk('path', { d: `M${left + width * 0.37} ${top}h${width * 0.22}l${-width * 0.32} ${height}h${-width * 0.2}Z`,
+        fill: '#eefbff', opacity: 0.13 }));
+    }
+  }
+
+  function kitchenBowl(n, c, x, y, width, height) {
+    const u = Math.min(width, height), cx = x + width / 2;
+    const rim = { x, y, width, height, rx: u * 0.16, stroke: c.line, 'stroke-width': Math.min(1, u * 0.045) };
+    if (!hasFinish(c)) {
+      n.push(mk('rect', { ...rim, fill: 'none' }), dot(c, cx, y + height * 0.57, u * 0.07, c.line),
+        mk('path', { d: `M${cx} ${y - u * 0.12}v${u * 0.34}`, stroke: c.line, 'stroke-width': u * 0.085, 'stroke-linecap': 'round' }));
+      return;
+    }
+    const bowl = { x: x + u * 0.05, y: y + u * 0.05, width: width - u * 0.1,
+      height: height - u * 0.1, rx: u * 0.12, stroke: 'none' };
+    n.push(mk('rect', { ...rim, fill: chromeFinish }),
+      mk('rect', { ...bowl, fill: '#e7f0f3' }), mk('rect', { ...bowl, fill: bowlFinish }));
+    bathWaste(n, c, cx, y + height * 0.59, u * 0.095);
+    bathTap(n, c, cx, y - u * 0.105, u * 0.36, u * 0.094);
+  }
+
+  // A percentage grid keeps the equipment's small fittings aligned when
+  // resized. Round details use the shorter side so balls stay circular.
+  function leisureParts(c, turn = false) {
+    const transform = turn
+      ? `translate(${c.X + c.W} ${c.Y}) rotate(90) scale(${c.H / 100} ${c.W / 100})`
+      : `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+    const path = (d, fill, stroke = 'none', width = 0, opacity = 1) => mk('path', {
+      d, transform, fill, stroke, 'stroke-width': width, opacity, 'stroke-linejoin': 'round', 'stroke-linecap': 'round',
+    });
+    const line = (d, stroke, width, opacity) => path(d, 'none', stroke, width, opacity);
+    const rect = (x, y, width, height, rx, fill, stroke = 'none') => mk('rect', {
+      x, y, width, height, rx, transform, fill, stroke, 'stroke-width': 1.6,
+    });
+    const circle = (x, y, radius, fill, stroke = 'none') => mk('circle', {
+      cx: c.X + c.W * (turn ? 100 - y : x) / 100, cy: c.Y + c.H * (turn ? x : y) / 100,
+      r: Math.min(c.W, c.H) * radius / 100, fill, stroke, 'stroke-width': 0.7,
+    });
+    return { path, line, rect, circle };
+  }
+
   const FURNITURE = {
     rect: (c) => [{ tag: 'rect', attrs: frame(c, { rx: num(c.p.radius, 0) }) }],
 
@@ -198,34 +349,29 @@
     bed(c) {
       const faces = c.p.faces || 's';
       const vertical = faces === 'n' || faces === 's';
-      const pillowDepth = c.P.S(1.35);
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 4 }) }];
-      let px = c.X, py = c.Y, pw = c.W, ph = pillowDepth;
-      if (faces === 's') py = c.Y + c.H - pillowDepth;
-      if (faces === 'e') { px = c.X + c.W - pillowDepth; pw = pillowDepth; ph = c.H; }
-      if (faces === 'w') { pw = pillowDepth; ph = c.H; }
-      // duvet fold: a line across the bed a third in from the foot
-      const foldAt = 0.42;
-      if (vertical) {
-        const fy = faces === 's' ? c.Y + c.H * foldAt : c.Y + c.H * (1 - foldAt);
-        n.push({ tag: 'line', attrs: { x1: c.X, y1: fy, x2: c.X + c.W, y2: fy, stroke: c.line, 'stroke-width': 1 } });
-      } else {
-        const fx = faces === 'e' ? c.X + c.W * foldAt : c.X + c.W * (1 - foldAt);
-        n.push({ tag: 'line', attrs: { x1: fx, y1: c.Y, x2: fx, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1 } });
+      const w = vertical ? c.W : c.H, h = vertical ? c.H : c.W;
+      const angle = { n: 0, w: -90, e: 90, s: 180 }[faces] || 0;
+      const transform = `translate(${c.X + c.W / 2} ${c.Y + c.H / 2}) rotate(${angle}) translate(${-w / 2} ${-h / 2})`;
+      const fabric = (x, y, width, height, fill, opacity) => n.push({ tag: 'rect', attrs: {
+        x, y, width, height, transform, rx: Math.min(width, height) * 0.15, fill, opacity,
+      } });
+      const pillows = w < c.P.S(4.2) ? 1 : 2;
+      const pw = w * 0.9 / pillows;
+      for (let i = 0; i < pillows; i++) {
+        const x = w * 0.05 + i * pw;
+        fabric(x, h * 0.06, pw * 0.96, h * 0.19, c.line, 0.46);
+        if (c.relief) {
+          fabric(x, h * 0.04, pw * 0.96, h * 0.19, '#fffdf7', 0.74);
+          fabric(x, h * 0.04, pw * 0.96, h * 0.19, 'url(#fpsCushion)', 0.9);
+        }
       }
-      // two pillows, unless it is a single bed
-      const single = (c.p.w || 6) < 4.2;
-      const inset = c.P.S(0.28);
-      if (single) {
-        n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: pw - inset * 2, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-      } else if (vertical) {
-        const half = (pw - inset * 3) / 2;
-        n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: half, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-        n.push({ tag: 'rect', attrs: { x: px + inset * 2 + half, y: py + inset, width: half, height: ph - inset * 2, rx: 3, fill: c.line, opacity: 0.4 } });
-      } else {
-        const half = (ph - inset * 3) / 2;
-        n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset, width: pw - inset * 2, height: half, rx: 3, fill: c.line, opacity: 0.4 } });
-        n.push({ tag: 'rect', attrs: { x: px + inset, y: py + inset * 2 + half, width: pw - inset * 2, height: half, rx: 3, fill: c.line, opacity: 0.4 } });
+      fabric(0, h * 0.27, w, h * 0.12, c.line, 0.36);
+      if (c.relief) {
+        fabric(0, h * 0.27, w, h * 0.73, 'url(#fpsCushion)', 0.7);
+        fabric(0, h * 0.26, w, h * 0.11, 'url(#fpsFold)', 0.95);
+        fabric(0, h * 0.72, w, h * 0.2, c.line, 0.54);
+        fabric(0, h * 0.72, w, h * 0.2, 'url(#fpsFold)', 0.68);
       }
       return n;
     },
@@ -262,14 +408,12 @@
      * `variant` is the SHAPE of the piece, never its size: a bench-seat sofa
      * has one continuous cushion where a straight one has divisions, a
      * chesterfield has rolled arms, a daybed has one arm because it is meant to
-     * stand against a wall, and a curved sofa's back is an arc. An item that
-     * names no look draws exactly what this function drew before looks existed,
-     * so nothing already on a plan is repainted. */
+     * stand against a wall, and a curved sofa's back is an arc. */
     sofa(c) {
       const v = c.p.variant || 'straight';
       const back = Math.min(c.H * 0.3, c.P.S(0.7));
       const arm = Math.min(c.W * 0.14, c.P.S(0.7));
-      const seats = Math.max(1, Math.round(num(c.p.seats, (c.p.w || 6) / 2.2)));
+      const seats = sofaSeats(c);
       const pad = (x, y, w, h, o, rx) => ({ tag: 'rect', attrs: { x, y, width: w, height: h, rx: rx === undefined ? 3 : rx, fill: c.line, opacity: o } });
 
       if (v === 'curved') {
@@ -348,11 +492,26 @@
     sectional(c) {
       const v = c.p.variant || 'l_left';
       const back = Math.min(c.H * 0.22, c.P.S(0.7));
-      const returnW = Math.max(c.W * 0.3, c.P.S(2));
+      const returnW = Math.min(c.W * 0.4, Math.max(c.W * 0.3, c.P.S(2)));
       const runY = c.Y + c.H * 0.48;
       const armW = Math.min(returnW * 0.28, back);
-      const seats = Math.max(2, Math.round(num(c.p.seats, 4)));
-      const pad = (x, y, w, h, o) => ({ tag: 'rect', attrs: { x, y, width: w, height: h, rx: 3, fill: c.line, opacity: o } });
+      const seats = Math.min(32, Math.max(2, Math.round(num(c.p.seats, 4))));
+      const detailed = hasFinish(c);
+      const pad = (x, y, w, h, o) => ({ tag: 'rect', attrs: { x, y, width: w, height: h,
+        rx: Math.min(w, h) * 0.23, fill: detailed ? 'url(#fpsFold)' : c.line, opacity: detailed ? 1 : o,
+        stroke: detailed ? c.line : 'none', 'stroke-width': 0.65 } });
+      const upholstered = n => {
+        if (!detailed) return n;
+        const modular = v === 'modular', left = !modular && v !== 'l_right', right = v === 'u_shaped' || v === 'l_right';
+        const cushion = (x, width, height) => n.push(mk('rect', { x, y: c.Y + back, width, height,
+          rx: Math.min(width, height) * 0.17, fill: 'url(#fpsCushion)', stroke: c.line, 'stroke-width': 0.65 }));
+        if (left && v !== 'chaise') cushion(c.X + armW, returnW - armW, c.H - back);
+        if (right) cushion(c.X + c.W - returnW, returnW - armW, c.H - back);
+        const count = Math.max(1, seats - Number(left) - Number(right));
+        const width = (c.W - (Number(left) + Number(right)) * returnW) / count;
+        for (let i = 0; i < count; i++) cushion(c.X + (left ? returnW : 0) + width * i, width, (modular ? c.H : runY - c.Y) - back);
+        return n;
+      };
       const seam = (x, y1, y2) => ({ tag: 'line', attrs: { x1: x, y1, x2: x, y2, stroke: c.line, 'stroke-width': 1 } });
       const shell = (d) => ({ tag: 'path', attrs: { d, fill: c.fill, stroke: c.line, 'stroke-width': 1.2, 'stroke-linejoin': 'round' } });
 
@@ -363,10 +522,10 @@
         const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
         for (let i = 0; i < seats; i++) {
           const x = c.X + (c.W * i) / seats;
-          n.push(pad(x + 1.5, c.Y + 1.5, Math.max(1, c.W / seats - 3), Math.max(1, back - 1.5), 0.3));
+          n.push(pad(x, c.Y, c.W / seats, back, 0.3));
           if (i) n.push(seam(x, c.Y, c.Y + c.H));
         }
-        return n;
+        return upholstered(n);
       }
 
       if (v === 'u_shaped') {
@@ -376,7 +535,7 @@
           seam(c.X + returnW, c.Y + back, runY), seam(c.X + c.W - returnW, c.Y + back, runY)];
         const middle = Math.max(1, seats - 2);
         for (let i = 1; i < middle; i++) n.push(seam(c.X + returnW + ((c.W - returnW * 2) * i) / middle, c.Y + back, runY));
-        return n;
+        return upholstered(n);
       }
 
       if (v === 'chaise') {
@@ -384,12 +543,12 @@
          * legs on, and it is the only thing that tells a chaise-end sofa from a
          * corner unit once both are flattened into plan. */
         const d = `M ${c.X} ${c.Y} H ${c.X + c.W} V ${runY} H ${c.X + returnW} V ${c.Y + c.H} H ${c.X} Z`;
-        const g = c.P.S(0.12);
+        const g = Math.min(c.P.S(0.12), returnW * 0.1, back * 0.2);
         const n = [shell(d), pad(c.X, c.Y, c.W, back, 0.3), pad(c.X + c.W - armW, c.Y, armW, runY - c.Y, 0.26),
-          { tag: 'rect', attrs: { x: c.X + g, y: c.Y + back + g, width: Math.max(1, returnW - g * 2), height: Math.max(1, c.H - back - g * 2), rx: 4, fill: 'none', stroke: c.line, 'stroke-width': 1 } }];
+          { tag: 'rect', attrs: { x: c.X + g, y: c.Y + back + g, width: returnW - g * 2, height: c.H - back - g * 2, rx: 4, fill: detailed ? 'url(#fpsCushion)' : 'none', stroke: c.line, 'stroke-width': 1 } }];
         const onArm = Math.max(1, seats - 1);
         for (let i = 1; i < onArm; i++) n.push(seam(c.X + returnW + ((c.W - returnW) * i) / onArm, c.Y + back, runY));
-        return n;
+        return upholstered(n);
       }
 
       /* `l_left` (the default) and its mirror. One set of coordinates read
@@ -412,7 +571,7 @@
        * the same picture. */
       const onArm = Math.max(1, seats - 1);
       for (let i = 1; i < onArm; i++) n.push(seam(fx(c.X + returnW + ((c.W - returnW) * i) / onArm), c.Y + back, runY));
-      return n;
+      return upholstered(n);
     },
 
     /* A recliner suite: one to three seats, with or without the drinks
@@ -453,13 +612,31 @@
     /* Table with chairs tucked around it — reads as "dining" instantly. */
     table_dining(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
-      const seat = c.P.S(num(c.p.seatSize, 1.15)), gap = c.P.S(0.18);
+      const seat = c.P.S(Math.max(0, num(c.p.seatSize, 1.15))), gap = c.P.S(0.18);
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+      if (detailed) {
+        const edge = u * 0.065;
+        n.push(mk('rect', { x: c.X + edge, y: c.Y + edge, width: c.W - edge * 2, height: c.H - edge * 2,
+          rx: edge * 0.48, fill: 'none', stroke: c.line, 'stroke-width': 0.85, opacity: 0.5 }));
+        for (const x of [0, 1]) for (const y of [0, 1]) n.push(mk('line', {
+          x1: c.X + x * c.W, y1: c.Y + y * c.H, x2: c.X + x * c.W + edge * (1 - 2 * x),
+          y2: c.Y + y * c.H + edge * (1 - 2 * y), stroke: c.line, opacity: 0.5 }));
+      }
       const along = (len) => Math.max(1, Math.floor(len / (seat + gap)));
       // seatsX/seatsY set the count per side explicitly; 0 means "no chairs on
       // that side", which is how a table pushed against a wall is drawn.
       const nx = c.p.seatsX !== undefined ? Math.max(0, num(c.p.seatsX, 0)) : along(c.W);
       const ny = c.p.seatsY !== undefined ? Math.max(0, num(c.p.seatsY, 0)) : along(c.H);
-      const chair = (x, y, w, hh) => n.push({ tag: 'rect', attrs: { x, y, width: w, height: hh, rx: 3, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+      const chair = (x, y, w, hh) => {
+        const shell = { x, y, width: w, height: hh, rx: seat * 0.16 };
+        n.push(mk('rect', { ...shell, fill: c.fill, stroke: c.line, 'stroke-width': 1 }));
+        if (detailed) {
+          n.push(mk('rect', { ...shell, fill: 'url(#fpsCushion)' }));
+          const side = w < hh;
+          n.push(mk('rect', { x: x + (side && x > c.X ? w * 0.7 : 0), y: y + (!side && y > c.Y ? hh * 0.7 : 0),
+            width: side ? w * 0.3 : w, height: side ? hh : hh * 0.3, rx: seat * 0.09, fill: c.line, opacity: 0.63 }));
+        }
+      };
       for (let i = 0; i < nx; i++) {
         const x = c.X + (c.W * (i + 0.5)) / nx - seat / 2;
         chair(x, c.Y - seat * 0.62, seat, seat * 0.55);
@@ -481,12 +658,23 @@
       for (let i = 0; i < seats; i++) {
         const a = (i / seats) * Math.PI * 2 - Math.PI / 2;
         const sx = cx + Math.cos(a) * (r + c.P.S(0.5)), sy = cy + Math.sin(a) * (r + c.P.S(0.5));
-        n.push({ tag: 'circle', attrs: { cx: sx, cy: sy, r: c.P.S(0.5), fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+        n.push({ tag: 'circle', attrs: { cx: sx, cy: sy, r: c.P.S(0.5), fill: c.fill, stroke: c.line, 'stroke-width': 1 } });
       }
       return n;
     },
 
     trampoline(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { circle } = leisureParts(c);
+        const r = Math.min(c.W, c.H) / 2;
+        return [
+          circle(50, 50, 50, c.fill, c.line), circle(50, 50, 50, 'url(#fpsCushion)'),
+          mk('circle', { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r: r * 0.84, fill: 'none',
+            stroke: c.line, 'stroke-width': r * 0.17, 'stroke-dasharray': `${r * 0.045} ${r * 0.12}` }),
+          circle(50, 50, 39, '#283442', c.line), circle(50, 50, 39, 'url(#fpsBowl)'),
+          circle(50, 50, 33, 'none', '#bbc5c9'), circle(50, 50, 5, 'none', '#efb47a'),
+        ];
+      }
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
       const n = [
         { tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 2.4 } },
@@ -500,6 +688,26 @@
     },
 
     fire_pit(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const r = Math.min(c.W, c.H) / 2, cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+        const transform = `translate(${cx} ${cy}) scale(${r / 100})`;
+        const disc = (r, fill, stroke = 'none', width = 0) => mk('circle', { transform, r, fill, stroke, 'stroke-width': width });
+        // Mortar joints, charred logs and the two colours of the flame.
+        let joints = '';
+        for (let i = 0; i < 14; i++) {
+          const a = i * Math.PI / 7;
+          joints += `M${Math.round(68 * Math.cos(a))} ${Math.round(68 * Math.sin(a))}L${Math.round(99 * Math.cos(a))} ${Math.round(99 * Math.sin(a))}`;
+        }
+        return [
+          disc(98, c.fill, c.line, 4), disc(98, 'url(#fpsCushion)'),
+          mk('path', { transform, d: joints, stroke: c.line, 'stroke-width': 4, opacity: 0.8 }),
+          disc(69, '#32282a', c.line, 4), disc(63, 'url(#fpsBowl)'),
+          mk('path', { transform, d: 'M-45 -28L45 28M-45 28L45 -28', stroke: '#241a18', 'stroke-width': 18 }),
+          mk('path', { transform, d: 'M-45 -31L45 25M-45 25L45 -31', stroke: '#a56640', 'stroke-width': 9 }),
+          mk('path', { transform, d: 'M-20 35Q-44 15 -24 -18Q-25 -1 -14 0Q1 -16 -6 -50Q15 -38 21 -8L31 -21Q50 32 8 39Z', fill: '#f16b2e' }),
+          mk('path', { transform, d: 'M-12 32Q-21 16 3 -13Q4 2 16 11Q22 28 5 36Z', fill: '#ffe28b' }),
+        ];
+      }
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
       const n = [{ tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.8 } }, { tag: 'circle', attrs: { cx, cy, r: r * 0.58, fill: c.line, opacity: 0.18, stroke: c.line, 'stroke-width': 1 } }];
       for (let i = 0; i < 8; i++) {
@@ -512,9 +720,17 @@
 
     parasol(c) {
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
-      const n = [{ tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.5 } }];
-      for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; n.push({ tag: 'line', attrs: { x1: cx, y1: cy, x2: cx + Math.cos(a) * r, y2: cy + Math.sin(a) * r, stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } }); }
-      n.push({ tag: 'circle', attrs: { cx, cy, r: Math.max(2, r * 0.08), fill: c.line } });
+      const panel = 'M0 0L-38 -92Q0 -82 38 -92Z';
+      const n = [];
+      for (let i = 0; i < 8; i++) {
+        const transform = `translate(${cx} ${cy}) rotate(${i * 45}) scale(${r / 100})`;
+        n.push(mk('path', { d: panel, transform, fill: c.fill, stroke: c.line, 'stroke-width': 1.8 }));
+        if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+          n.push(mk('path', { d: panel, transform, fill: i % 2 ? '#fff9ea' : 'url(#fpsFold)', opacity: i % 2 ? 0.64 : 0.84 }));
+          n.push(mk('path', { d: 'M0 0L-38 -92Q-32 -89 -26 -89Z', transform, fill: '#2b1f24', opacity: 0.14 }));
+        }
+      }
+      n.push(mk('circle', { cx, cy, r: r * 0.085, fill: c.relief ? 'url(#fpsChrome)' : c.line, stroke: c.line, 'stroke-width': 0.8 }));
       return n;
     },
 
@@ -528,6 +744,18 @@
     },
 
     bird_bath(c) {
+      if (c.relief) {
+        const r = Math.min(c.W, c.H) / 2, cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+        const transform = `translate(${cx} ${cy}) scale(${r / 100})`;
+        return [
+          mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1 }),
+          mk('circle', { cx, cy, r, fill: 'url(#fpsCushion)' }),
+          mk('circle', { cx, cy, r: r * 0.79, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1 }),
+          mk('circle', { cx, cy, r: r * 0.79, fill: 'url(#fpsWater)' }),
+          mk('path', { transform, d: 'M-62 2A62 62 0 0 1 -8 -62M-37 4q16 -12 32 0t32 0M-17 22q16 -12 32 0t32 0',
+            fill: 'none', stroke: '#fff', opacity: 0.84, 'stroke-width': 6, 'stroke-linecap': 'round' }),
+        ];
+      }
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
       return [
         { tag: 'circle', attrs: { cx, cy, r, fill: c.t.coolTint, stroke: c.line, 'stroke-width': 1.5 } },
@@ -547,6 +775,15 @@
         { tag: 'rect', attrs: { x: px, y: py, width: pw, height: ph, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
         { tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H + c.P.S(0.7), r: c.P.S(0.55), fill: 'none', stroke: c.line, 'stroke-width': 1 } },
       ];
+      if (hasFinish(c)) {
+        n.push(furniturePanel(c, 0, 0.91, 1, 0.09, 'url(#fpsFold)', { stroke: 'none' }),
+          mk('circle', { ...n[2].attrs, fill: c.fill }), mk('circle', { ...n[2].attrs, fill: 'url(#fpsCushion)' }));
+        for (let i = 0; i < drawers; i++) {
+          const w = pw / drawers;
+          n.push(mk('rect', { x: px + w * i, y: py, width: w, height: ph, fill: 'url(#fpsFold)' }),
+            mk('rect', { x: px + w * (i + 0.24), y: py + ph * 0.78, width: w * 0.52, height: ph * 0.07, fill: c.line }));
+        }
+      }
       for (let i = 1; i < drawers; i++) {
         const x = px + (pw * i) / drawers;
         n.push({ tag: 'line', attrs: { x1: x, y1: py, x2: x, y2: py + ph, stroke: c.line, 'stroke-width': 0.8, opacity: 0.75 } });
@@ -556,6 +793,16 @@
 
     ironing_board(c) {
       const cx = c.X + c.W / 2;
+      if (hasFinish(c)) {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 200} ${c.H / 80})`;
+        const path = (d, fill, extra) => mk('path', { d, fill, transform, ...extra });
+        return [path('M5 31Q29 0 73 0H184Q200 0 200 16V64Q200 80 184 80H73Q29 80 5 49Q-5 40 5 31Z',
+          c.fill, { stroke: c.line, 'stroke-width': 2 }),
+          path('M9 34Q31 5 73 5H161V75H73Q31 75 9 46Q3 40 9 34Z', 'url(#fpsCushion)',
+            { stroke: c.line, 'stroke-dasharray': '4 3' }),
+          furniturePanel(c, 0.83, 0.1, 0.14, 0.8, chromeFinish),
+          path('M177 18V62M183 18V62', 'none', { stroke: c.line, 'stroke-width': 3 })];
+      }
       return [
         { tag: 'path', attrs: { d: `M ${c.X + c.W * 0.14} ${c.Y} H ${c.X + c.W * 0.86} Q ${c.X + c.W} ${c.Y} ${c.X + c.W} ${c.Y + c.H * 0.16} V ${c.Y + c.H * 0.84} Q ${c.X + c.W} ${c.Y + c.H} ${c.X + c.W * 0.86} ${c.Y + c.H} H ${c.X + c.W * 0.14} L ${c.X} ${c.Y + c.H / 2} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
         { tag: 'line', attrs: { x1: cx - c.W * 0.22, y1: c.Y + c.H * 0.22, x2: cx + c.W * 0.22, y2: c.Y + c.H * 0.78, stroke: c.line, 'stroke-width': 1, opacity: 0.55 } },
@@ -564,24 +811,30 @@
     },
 
     chair(c) {
-      const variant = c.p.variant || 'dining';
+      const variant = c.p.variant || 'dining', detailed = hasFinish(c);
+      const u = Math.min(c.W, c.H), cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
       if (variant === 'stool') {
-        const r = Math.min(c.W, c.H) / 2;
-        return [{ tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } }, { tag: 'circle', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, r: r * 0.58, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } }];
+        return [mk('circle', { cx, cy, r: u / 2, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }),
+          mk('circle', { cx, cy, r: u * 0.42, fill: detailed ? 'url(#fpsCushion)' : 'none', stroke: c.line, 'stroke-width': 0.9 })];
       }
-      if (variant === 'office') {
-        const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) * 0.12;
-        const n = [
-          { tag: 'rect', attrs: frame(c, { rx: 5 }) },
-          { tag: 'rect', attrs: { x: c.X + c.W * 0.08, y: c.Y, width: c.W * 0.84, height: c.H * 0.28, rx: 3, fill: c.line, opacity: 0.3 } },
-        ];
-        for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * Math.PI * 2 / 5; n.push({ tag: 'line', attrs: { x1: cx, y1: cy, x2: cx + Math.cos(a) * c.W * 0.46, y2: cy + Math.sin(a) * c.H * 0.46, stroke: c.line, 'stroke-width': 0.9 } }); n.push({ tag: 'circle', attrs: { cx: cx + Math.cos(a) * c.W * 0.46, cy: cy + Math.sin(a) * c.H * 0.46, r, fill: c.line, opacity: 0.55 } }); }
-        return n;
+      const office = variant === 'office';
+      const n = [mk('rect', frame(c, { rx: u * 0.24 }))];
+      if (office) {
+        for (let i = 0; i < 5; i++) {
+          const a = -Math.PI / 2 + i * Math.PI * 2 / 5;
+          const x = cx + Math.cos(a) * c.W * 0.44, y = cy + Math.sin(a) * c.H * 0.44;
+          n.push(mk('line', { x1: cx, y1: cy, x2: x, y2: y, stroke: c.line, 'stroke-width': u * 0.05 }),
+            dot(c, x, y, u * 0.06, c.line));
+        }
       }
-      return [
-        { tag: 'rect', attrs: frame(c, { rx: 3 }) },
-        { tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H * 0.26, rx: 2, fill: c.line, opacity: 0.3 } },
-      ];
+      const seat = furniturePanel(c, 0.11, 0.2, 0.78, 0.69, c.fill, { rx: u * 0.18 });
+      n.push(seat);
+      if (detailed) n.push(mk('rect', { ...seat.attrs, fill: 'url(#fpsCushion)', stroke: 'none' }));
+      if (office) for (const x of [0, 0.88]) n.push(furniturePanel(c, x, 0.32, 0.12, 0.4, c.line));
+      const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+      n.push(mk('path', { transform, d: 'M4 24Q1 0 50 0T96 24Q95 34 87 30Q50 14 13 30Q5 34 4 24Z',
+        fill: detailed ? 'url(#fpsFold)' : c.line, stroke: c.line, 'stroke-width': 3, opacity: detailed ? 1 : 0.65 }));
+      return n;
     },
 
     /* Doors as leaf divisions plus handles. */
@@ -597,6 +850,11 @@
       // handles down the opening edge
       for (let i = 0; i < leaves; i++) {
         const t = (i + 0.85) / leaves;
+        if (hasFinish(c)) {
+          const a = (i + 0.08) / leaves, b = 0.84 / leaves;
+          n.push(vertical ? furniturePanel(c, 0.09, a, 0.82, b, 'url(#fpsFold)', { opacity: 0.68 })
+            : furniturePanel(c, a, 0.09, b, 0.82, 'url(#fpsFold)', { opacity: 0.68 }));
+        }
         if (vertical) n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.72, y1: c.Y + c.H * t, x2: c.X + c.W * 0.72, y2: c.Y + c.H * (t - 0.12), stroke: c.line, 'stroke-width': 1.8 } });
         else n.push({ tag: 'line', attrs: { x1: c.X + c.W * t, y1: c.Y + c.H * 0.72, x2: c.X + c.W * (t - 0.12), y2: c.Y + c.H * 0.72, stroke: c.line, 'stroke-width': 1.8 } });
       }
@@ -607,6 +865,28 @@
       const n = [{ tag: 'rect', attrs: frame(c) }];
       const vertical = c.H > c.W;
       const shelves = Math.max(1, Math.round(num(c.p.shelves, (vertical ? c.p.h || 4 : c.p.w || 4) / 1.1)));
+      if (hasFinish(c) && c.furnitureType === 'shoe_rack') {
+        for (let i = 0; i < shelves; i++) {
+          const transform = vertical
+            ? `translate(${c.X + c.W} ${c.Y + i * c.H / shelves}) rotate(90) scale(${c.H / shelves / 100} ${c.W / 100})`
+            : `translate(${c.X + i * c.W / shelves} ${c.Y}) scale(${c.W / shelves / 100} ${c.H / 100})`;
+          n.push(mk('path', { transform, fill: ['#774633', '#284354', '#a46645'][i % 3],
+            d: 'M14 68C14 45 1 13 26 10S44 44 44 68Q44 89 29 89T14 68ZM86 68C86 45 99 13 74 10S56 44 56 68Q56 89 71 89T86 68Z' }),
+            mk('path', { transform, fill: '#151923', d: 'M20 63Q29 47 38 63V72Q29 92 20 72ZM62 63Q71 47 80 63V72Q71 92 62 72Z' }),
+            mk('path', { transform, d: 'M18 37H38M20 46H38M62 37H82M62 46H80', stroke: '#fff5d9', 'stroke-width': 4 }));
+        }
+      } else if (hasFinish(c)) {
+        const colours = ['#994c38', '#2d5c6a', '#c09550', '#465543'];
+        const groups = colours.map(() => '');
+        for (let i = 0; i < shelves; i++) for (let j = 0; j < 4; j++) {
+          const a = (i + 0.07 + 0.21 * j) / shelves, b = 0.18 / shelves;
+          const length = 0.47 + ((i + 3 * j) % 5) * 0.072;
+          const x = c.X + c.W * (vertical ? 0.88 - length : a), y = c.Y + c.H * (vertical ? a : 0.88 - length);
+          const w = c.W * (vertical ? length : b), h = c.H * (vertical ? b : length);
+          groups[(i + j) % 4] += `M${x} ${y}h${w}v${h}h${-w}Z`;
+        }
+        groups.forEach((d, i) => n.push(mk('path', { d, fill: colours[i], opacity: 0.84 })));
+      }
       for (let i = 1; i < shelves; i++) {
         const t = i / shelves;
         if (vertical) n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * t, x2: c.X + c.W, y2: c.Y + c.H * t, stroke: c.line, 'stroke-width': 0.9 } });
@@ -617,50 +897,67 @@
 
     /* Two doors, freezer split, handle. */
     fridge(c) {
-      const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-      const split = num(c.p.freezerAt, 0.34);
-      n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * split, x2: c.X + c.W, y2: c.Y + c.H * split, stroke: c.line, 'stroke-width': 1.1 } });
-      if (c.p.doors !== 1) {
-        n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.5, y1: c.Y + c.H * split, x2: c.X + c.W * 0.5, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.1 } });
+      const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.065 }))];
+      const split = Math.max(0.05, Math.min(0.95, num(c.p.freezerAt, 0.34)));
+      const single = c.p.doors === 1;
+      const panel = (x, y, w, h) => n.push(furniturePanel(c, x, y, w, h,
+        detailed ? 'url(#fpsFold)' : 'none', { rx: u * 0.055, 'stroke-width': Math.min(0.85, u * 0.03) }));
+      panel(0, 0, 1, split);
+      panel(0, split, single ? 1 : 0.5, 1 - split);
+      if (!single) panel(0.5, split, 0.5, 1 - split);
+      const grip = detailed ? chromeFinish : c.line;
+      n.push(furniturePanel(c, 0.28, split * 0.63, 0.44, split * 0.17, grip));
+      for (const x of single ? [0.08] : [0.38, 0.55]) {
+        n.push(furniturePanel(c, x, split + (1 - split) * 0.14, 0.07, (1 - split) * 0.49, grip));
       }
-      n.push({ tag: 'rect', attrs: { x: c.X + c.W * 0.46, y: c.Y + c.H * (split + 0.08), width: c.W * 0.08, height: c.H * 0.2, rx: 1.5, fill: c.line, opacity: 0.5 } });
       return n;
     },
 
-    /* Four burners. */
     hob(c) {
-      const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-      const r = Math.min(c.W, c.H) * 0.17;
-      const burners = Math.max(1, Math.round(num(c.p.burners, 4)));
-      const layout = burners <= 2
-        ? [[0.5, 0.29], [0.5, 0.71]].slice(0, burners)
-        : [[0.29, 0.29], [0.71, 0.29], [0.29, 0.71], [0.71, 0.71], [0.5, 0.5], [0.5, 0.08]].slice(0, burners);
-      for (const [fx, fy] of layout) {
-        n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
-        n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: r * 0.4, fill: c.line, opacity: 0.35 } });
+      const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.07 }))];
+      const count = Math.min(6, Math.max(1, Math.round(num(c.p.burners, 4))));
+      const layouts = [
+        [[0.5, 0.5]],
+        [[0.5, 0.26], [0.5, 0.74]],
+        [[0.25, 0.26], [0.25, 0.74], [0.74, 0.5]],
+        [[0.26, 0.26], [0.74, 0.26], [0.26, 0.74], [0.74, 0.74]],
+        [[0.21, 0.24], [0.79, 0.24], [0.21, 0.76], [0.79, 0.76], [0.5, 0.5]],
+        [[0.18, 0.26], [0.5, 0.26], [0.82, 0.26], [0.18, 0.74], [0.5, 0.74], [0.82, 0.74]],
+      ];
+      if (detailed) n.push(furniturePanel(c, 0.025, 0.025, 0.95, 0.95, 'url(#fpsSurface)', { stroke: 'none' }));
+      let grate = '';
+      for (let [fx, fy] of layouts[count - 1]) {
+        if ((count === 2 && c.W > c.H) || (count === 6 && c.H > c.W)) [fx, fy] = [fy, fx];
+        const cx = c.X + c.W * fx, cy = c.Y + c.H * fy;
+        const r = u * (count === 1 ? 0.32 : count >= 5 ? 0.125 : 0.18);
+        n.push(mk('circle', { cx, cy, r, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': r * 0.16 }),
+          mk('circle', { cx, cy, r: r * 0.43, fill: detailed ? '#202936' : c.line,
+            stroke: detailed ? '#a5bbc6' : 'none', 'stroke-width': r * 0.12 }));
+        if (detailed) for (const a of [-1, 1]) {
+          grate += `M${cx + a * r * 0.68} ${cy}h${a * r * 0.46}M${cx} ${cy + a * r * 0.68}v${a * r * 0.46}`;
+        }
       }
+      if (detailed) n.push(mk('path', { d: grate, stroke: '#27323d', 'stroke-linecap': 'round', 'stroke-width': u * 0.033 }));
       return n;
     },
 
-    /* Counter run with an inset sink bowl and tap. */
     counter(c) {
-      const n = [{ tag: 'rect', attrs: frame(c) }];
+      const n = [mk('rect', frame(c))];
+      if (hasFinish(c)) n.push(furniturePanel(c, 0, 0.92, 1, 0.08, 'url(#fpsFold)', { rx: 0, stroke: 'none' }));
       if (c.p.sink !== false) {
         const sw = Math.min(c.W * 0.3, c.P.S(1.8)), sh = Math.min(c.H * 0.62, c.P.S(1.4));
-        const sx = c.X + c.W * num(c.p.sinkAt, 0.5) - sw / 2, sy = c.Y + (c.H - sh) / 2;
-        n.push({ tag: 'rect', attrs: { x: sx, y: sy, width: sw, height: sh, rx: 3, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-        n.push({ tag: 'circle', attrs: { cx: sx + sw / 2, cy: sy + sh * 0.5, r: 1.6, fill: c.line, opacity: 0.6 } });
+        const sx = Math.max(0, Math.min(c.W - sw, c.W * num(c.p.sinkAt, 0.5) - sw / 2));
+        kitchenBowl(n, c, c.X + sx, c.Y + (c.H - sh) / 2, sw, sh);
       }
       return n;
     },
 
     sink(c) {
-      const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-      return [
-        { tag: 'rect', attrs: frame(c, { rx: 4 }) },
-        { tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.08, rx: c.W * 0.34, ry: c.H * 0.3, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } },
-        { tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.16, r: 1.8, fill: c.line, opacity: 0.6 } },
-      ];
+      const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.11 }))];
+      kitchenBowl(n, c, c.X + c.W * 0.08, c.Y + c.H * 0.22, c.W * 0.84, c.H * 0.69);
+      return n;
     },
 
     /* ---- sanitaryware ----
@@ -681,6 +978,7 @@
     wc(c) {
       const variant = c.p.variant || 'close_coupled';
       const cx = c.X + c.W / 2;
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
       const n = [];
 
       /* A squat pan is flush with the floor: an oval trap between two foot
@@ -688,10 +986,13 @@
        * shrunken pedestal WC because that is what it is. */
       if (variant === 'squat') {
         n.push({ tag: 'rect', attrs: frame(c, { rx: 3 }) });
-        n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * 0.5, rx: c.W * 0.2, ry: c.H * 0.34, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+        n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * 0.5, rx: c.W * 0.2, ry: c.H * 0.34, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.2 } });
         n.push({ tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.5, r: Math.max(1.4, Math.min(c.W, c.H) * 0.07), fill: c.line, opacity: 0.55 } });
         for (const side of [0.16, 0.84]) {
           n.push({ tag: 'rect', attrs: { x: c.X + c.W * side - c.W * 0.09, y: c.Y + c.H * 0.28, width: c.W * 0.18, height: c.H * 0.44, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } });
+          if (detailed) n.push(mk('line', { x1: c.X + c.W * side, x2: c.X + c.W * side,
+            y1: c.Y + c.H * 0.33, y2: c.Y + c.H * 0.69, stroke: c.line, opacity: 0.74,
+            'stroke-width': c.W * 0.12, 'stroke-dasharray': [c.H * 0.022, c.H * 0.044].join(' ') }));
         }
         return n;
       }
@@ -707,25 +1008,61 @@
         n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.16, y1: c.Y + c.H * 0.08, x2: c.X + c.W * 0.84, y2: c.Y + c.H * 0.08, stroke: c.line, 'stroke-width': 1.6, 'stroke-linecap': 'round' } });
       }
       const bowlY = variant === 'close_coupled' ? 0.62 : 0.56;
-      n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * bowlY, rx: c.W * 0.38, ry: c.H * 0.32, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-      n.push({ tag: 'ellipse', attrs: { cx, cy: c.Y + c.H * bowlY, rx: c.W * 0.24, ry: c.H * 0.2, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } });
+      const cy = c.Y + c.H * bowlY;
+      if (detailed) {
+        const back = variant === 'close_coupled' ? 0.26 : variant === 'back_to_wall' ? 0.16 : 0.08;
+        if (variant === 'close_coupled') {
+          n.push(mk('ellipse', { cx, cy: c.Y + c.H * 0.13, rx: u * 0.105, ry: u * 0.069,
+            fill: chromeFinish, stroke: c.line, 'stroke-width': 0.55 }));
+        }
+        // The deck bridges the bracket (or cistern) to the seat hinges.
+        n.push(mk('rect', { x: cx - c.W * 0.32, y: c.Y + back * c.H,
+          width: c.W * 0.64, height: (bowlY - back) * c.H, rx: u * 0.067,
+          fill: c.fill, stroke: c.line, 'stroke-width': 0.9 }));
+        for (const side of [-1, 1]) {
+          n.push(mk('rect', { x: cx + side * c.W * 0.2 - u * 0.05, y: cy - c.H * 0.322,
+            width: u * 0.1, height: c.H * 0.092, rx: u * 0.026, fill: chromeFinish }));
+        }
+      }
+      const seat = { cx, cy, rx: c.W * 0.38, ry: c.H * 0.32 };
+      n.push(mk('ellipse', { ...seat, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
+      if (detailed) n.push(mk('ellipse', { ...seat, fill: 'url(#fpsLens)', opacity: 0.72 }));
+      n.push(mk('ellipse', { cx, cy, rx: c.W * 0.24, ry: c.H * 0.2,
+        fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 0.9 }));
+      if (detailed) n.push(mk('ellipse', { cx, cy: cy - c.H * 0.05,
+        rx: c.W * 0.135, ry: c.H * 0.088, fill: '#81cbe0', opacity: 0.36 }));
       return n;
     },
 
     bidet(c) {
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-      return [
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+      const n = [
         { tag: 'ellipse', attrs: { cx, cy, rx: c.W * 0.47, ry: c.H * 0.47, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
-        { tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.3, ry: c.H * 0.28, fill: 'none', stroke: c.line, 'stroke-width': 0.9 } },
-        { tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.13, r: Math.max(1.5, Math.min(c.W, c.H) * 0.06), fill: c.line } },
+        { tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.3, ry: c.H * 0.28, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 0.9 } },
       ];
+      if (detailed) {
+        bathTap(n, c, cx, c.Y + c.H * 0.15, c.H * 0.2, u * 0.08);
+        bathWaste(n, c, cx, cy + c.H * 0.04, u * 0.056);
+      } else n.push(mk('circle', { cx, cy: c.Y + c.H * 0.13, r: Math.max(1.5, u * 0.06), fill: c.line }));
+      return n;
     },
 
     basin(c) {
       const variant = c.p.variant || 'counter_top';
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
       const n = [];
-      const tap = { tag: 'circle', attrs: { cx, cy: c.Y + c.H * 0.18, r: 1.6, fill: c.line, opacity: 0.6 } };
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+      const finish = (centre, radius) => {
+        if (detailed) {
+          n.push(mk('ellipse', { cx, cy: centre, rx: c.W * radius, ry: c.H * 0.24,
+            fill: bowlFinish, stroke: c.line, 'stroke-width': 0.66 }));
+          bathWaste(n, c, cx, centre + c.H * 0.045, u * 0.061);
+          const tapY = c.Y + c.H * (variant === 'wall_hung' ? 0.274 : 0.167);
+          bathTap(n, c, cx, tapY, centre - tapY - c.H * 0.135, u * 0.078);
+        } else n.push(mk('circle', { cx, cy: c.Y + c.H * 0.18, r: 1.6, fill: c.line, opacity: 0.6 }));
+        return n;
+      };
 
       /* A pedestal basin has no counter round it, so drawing one is a lie about
        * how much of the wall it takes: the bowl is the outline, and the
@@ -733,15 +1070,13 @@
       if (variant === 'pedestal') {
         n.push({ tag: 'rect', attrs: { x: cx - c.W * 0.14, y: cy, width: c.W * 0.28, height: c.H * 0.5, rx: 2, fill: c.fill, stroke: c.line, 'stroke-width': 0.9, opacity: 0.75 } });
         n.push({ tag: 'ellipse', attrs: { cx, cy: cy - c.H * 0.04, rx: c.W * 0.46, ry: c.H * 0.4, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-        n.push(tap);
-        return n;
+        return finish(cy - c.H * 0.01, 0.356);
       }
       /* Wall-hung: the bowl and the bracket line it hangs off, nothing else. */
       if (variant === 'wall_hung') {
         n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.1, y1: c.Y + c.H * 0.1, x2: c.X + c.W * 0.9, y2: c.Y + c.H * 0.1, stroke: c.line, 'stroke-width': 1.6, 'stroke-linecap': 'round' } });
         n.push({ tag: 'ellipse', attrs: { cx, cy: cy + c.H * 0.06, rx: c.W * 0.44, ry: c.H * 0.38, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-        n.push(tap);
-        return n;
+        return finish(cy + c.H * 0.09, 0.343);
       }
       /* Counter-top and under-counter share a counter and differ only in
        * whether the bowl sits ON it or hangs BELOW — which a plan shows by
@@ -752,35 +1087,48 @@
       n.push({
         tag: 'ellipse',
         attrs: {
-          cx, cy: cy + c.H * 0.06, rx: c.W * 0.36, ry: c.H * 0.32, fill: 'none',
+          cx, cy: cy + c.H * 0.06, rx: c.W * 0.36, ry: c.H * 0.32, fill: detailed && !under ? c.fill : 'none',
           stroke: c.line, 'stroke-width': 1.1,
           'stroke-dasharray': under ? '3 2' : null,
           opacity: under ? 0.75 : 1,
         },
       });
-      n.push(tap);
-      return n;
+      return finish(cy + c.H * 0.06, under ? 0.325 : 0.302);
     },
 
     /* Tray, screen line, and a drain. */
     shower(c) {
       const variant = c.p.variant || 'square';
       const n = [];
-      const drainR = Math.min(c.W, c.H) * 0.11;
-      const drain = (dx, dy) => ({ tag: 'circle', attrs: { cx: dx, cy: dy, r: drainR, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+      const drainR = u * 0.11;
+      const x = f => c.X + f * c.W, y = f => c.Y + f * c.H;
+      const drain = (cx, cy) => {
+        if (!detailed) {
+          n.push(mk('circle', { cx, cy, r: drainR, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }));
+          return;
+        }
+        bathWaste(n, c, cx, cy, drainR * 0.72);
+        n.push(mk('circle', { cx, cy, r: drainR * 0.25, fill: '#c5d8df' }));
+      };
 
       /* A quadrant tray's whole point is the curved front that keeps it out of
        * the walking line; squaring it off loses the reason it was chosen. */
       if (variant === 'quadrant') {
         n.push({ tag: 'path', attrs: { d: `M ${c.X} ${c.Y} L ${c.X + c.W} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.25} A ${c.W * 0.75} ${c.H * 0.75} 0 0 1 ${c.X + c.W * 0.25} ${c.Y + c.H} L ${c.X} ${c.Y + c.H} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-        n.push(drain(c.X + c.W * 0.3, c.Y + c.H * 0.3));
+        if (detailed) {
+          n.push(mk('path', { d: n[0].attrs.d, fill: bowlFinish, opacity: 0.78 }));
+          bathScreen(n, c, `M ${x(0.96)} ${y(0.25)} A ${c.W * 0.71} ${c.H * 0.71} 0 0 1 ${x(0.25)} ${y(0.96)}`);
+          bathRose(n, c, x(0.18), y(0.62), u * 0.103, x(0));
+        }
+        drain(x(0.3), y(0.3));
         return n;
       }
       /* A wet room has no tray at all — the floor IS the tray. Only the drain
        * and the fall towards it are drawable, so that is all it draws. */
       if (variant === 'wet_room') {
         n.push({ tag: 'rect', attrs: frame(c, { rx: 2, fill: 'none', 'stroke-dasharray': '4 3', opacity: 0.6 }) });
-        n.push(drain(c.X + c.W / 2, c.Y + c.H / 2));
+        drain(x(0.5), y(0.5));
         for (const a of [0, 90, 180, 270]) {
           const r = a * Math.PI / 180;
           const ox = Math.cos(r), oy = Math.sin(r);
@@ -793,56 +1141,100 @@
        * point. */
       if (variant === 'walk_in') {
         n.push({ tag: 'path', attrs: { d: `M ${c.X + c.W} ${c.Y} L ${c.X} ${c.Y} L ${c.X} ${c.Y + c.H} L ${c.X + c.W} ${c.Y + c.H}`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-        n.push({ tag: 'line', attrs: { x1: c.X + c.W, y1: c.Y, x2: c.X + c.W, y2: c.Y + c.H * 0.55, stroke: c.line, 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 } });
-        n.push({ tag: 'rect', attrs: { x: c.X + c.W * 0.1, y: c.Y + c.H * 0.44, width: c.W * 0.8, height: c.H * 0.12, rx: 1.5, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
+        if (detailed) {
+          n.push(mk('path', { d: n[0].attrs.d, fill: bowlFinish, opacity: 0.55 }));
+          bathScreen(n, c, `M ${x(0.97)} ${y(0.03)} V ${y(0.55)}`);
+          bathRose(n, c, x(0.15), y(0.24), u * 0.104, x(0));
+        } else n.push(mk('line', { x1: x(1), y1: y(0), x2: x(1), y2: y(0.55), stroke: c.line,
+          'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 }));
+        n.push(mk('rect', { x: x(0.1), y: y(0.44), width: c.W * 0.8, height: c.H * 0.12, rx: 1.5,
+          fill: detailed ? chromeFinish : 'none', stroke: c.line, 'stroke-width': 1.2 }));
+        if (detailed) n.push(mk('line', { x1: x(0.125), y1: y(0.5), x2: x(0.875), y2: y(0.5),
+          stroke: '#465968', 'stroke-width': u * 0.057, 'stroke-dasharray': [u * 0.02, u * 0.024].join(' ') }));
         return n;
       }
       n.push({ tag: 'rect', attrs: frame(c, { rx: 2 }) });
+      if (detailed) n.push(mk('rect', { x: x(0.043), y: y(0.043), width: c.W * 0.914,
+        height: c.H * 0.914, rx: u * 0.08, fill: bowlFinish, opacity: 0.83 }));
       n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y, x2: c.X + c.W, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
       n.push({ tag: 'line', attrs: { x1: c.X + c.W, y1: c.Y, x2: c.X, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
-      n.push(drain(c.X + c.W / 2, c.Y + c.H / 2));
+      drain(x(0.5), y(0.5));
+      if (detailed) {
+        bathScreen(n, c, `M ${x(0.043)} ${y(0.96)} H ${x(0.957)}`);
+        bathRose(n, c, x(0.186), y(0.5), u * 0.106, x(0));
+      }
       return n;
     },
 
     bathtub(c) {
       const variant = c.p.variant || 'alcove';
-      const inset = Math.min(c.W, c.H) * 0.12;
+      const detailed = hasFinish(c), u = Math.min(c.W, c.H);
+      const inset = u * 0.12;
+      const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
       const n = [];
       /* The waste always sits at the tap end, which is what says which way the
        * tub is used and which wall carries the plumbing. */
-      const waste = (wx, wy) => ({ tag: 'circle', attrs: { cx: wx, cy: wy, r: 1.8, fill: c.line, opacity: 0.55 } });
+      const waste = (x, y) => {
+        if (detailed) bathWaste(n, c, x, y, u * 0.044);
+        else n.push(mk('circle', { cx: x, cy: y, r: 1.8, fill: c.line, opacity: 0.55 }));
+      };
 
       /* A corner tub is a quarter-round, not a rectangle. Drawn against the
        * top-left of its box, which is the corner it is pushed into. */
       if (variant === 'corner') {
         n.push({ tag: 'path', attrs: { d: `M ${c.X} ${c.Y + c.H} L ${c.X} ${c.Y} L ${c.X + c.W} ${c.Y} A ${c.W} ${c.H} 0 0 1 ${c.X} ${c.Y + c.H} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-        n.push({ tag: 'path', attrs: { d: `M ${c.X + inset} ${c.Y + c.H - inset} L ${c.X + inset} ${c.Y + inset} L ${c.X + c.W - inset} ${c.Y + inset} A ${c.W - inset * 2} ${c.H - inset * 2} 0 0 1 ${c.X + inset} ${c.Y + c.H - inset} Z`, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-        n.push(waste(c.X + c.W * 0.24, c.Y + c.H * 0.24));
+        n.push({ tag: 'path', attrs: { d: `M ${c.X + inset} ${c.Y + c.H - inset} L ${c.X + inset} ${c.Y + inset} L ${c.X + c.W - inset} ${c.Y + inset} A ${c.W - inset * 2} ${c.H - inset * 2} 0 0 1 ${c.X + inset} ${c.Y + c.H - inset} Z`, fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.1 } });
+        if (detailed) {
+          bathTap(n, c, c.X + c.W * 0.24, c.Y + inset / 2, u * 0.114, u * 0.046);
+        }
+        waste(c.X + c.W * 0.24, c.Y + c.H * 0.24);
         return n;
       }
       /* Freestanding: an oval standing clear of every wall, and the gap all
        * round is the point — it is why the room had to be big enough. */
       if (variant === 'freestanding') {
         n.push({ tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W * 0.46, ry: c.H * 0.46, fill: c.fill, stroke: c.line, 'stroke-width': 1.3 } });
-        n.push({ tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W * 0.37, ry: c.H * 0.36, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
-        n.push(waste(c.X + c.W * 0.5, c.Y + c.H * 0.74));
+        n.push(mk('ellipse', { cx, cy, rx: c.W * 0.37, ry: c.H * 0.36,
+          fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1 }));
+        if (detailed) {
+          n.push(mk('ellipse', { cx, cy, rx: c.W * 0.3, ry: c.H * 0.25,
+            fill: '#d8f6ff', opacity: 0.21, stroke: '#fff', 'stroke-width': u * 0.016 }));
+          bathTap(n, c, cx, c.Y + c.H * 0.91, -u * 0.11, u * 0.044);
+        }
+        waste(cx, c.Y + c.H * 0.74);
         return n;
       }
 
       n.push({ tag: 'rect', attrs: frame(c, { rx: 5 }) });
-      n.push({ tag: 'rect', attrs: { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2, height: c.H - inset * 2, rx: 6, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } });
-      n.push(waste(c.X + c.W * 0.5, c.Y + c.H * 0.82));
+      n.push(mk('rect', { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2,
+        height: c.H - inset * 2, rx: detailed ? u * 0.212 : 6,
+        fill: detailed ? bowlFinish : 'none', stroke: c.line, 'stroke-width': 1.1 }));
+      if (detailed) {
+        n.push(mk('rect', { x: c.X + inset * 2, y: c.Y + inset * 2, width: c.W - inset * 4,
+          height: c.H - inset * 4, rx: u * 0.19, fill: '#d8f6ff', opacity: 0.24,
+          stroke: '#fff', 'stroke-width': u * 0.016 }));
+        bathTap(n, c, cx, c.Y + c.H - inset / 2, -u * 0.114, u * 0.046);
+      }
+      waste(cx, c.Y + c.H - (detailed ? inset * 2.75 : c.H * 0.18));
 
       /* A jacuzzi is an alcove tub with jets; a shower-bath is one with a
        * screen across the tap end and a head above it. Both are the same
        * outline plus the thing that makes them different. */
       if (variant === 'jacuzzi') {
-        for (const t of [0.24, 0.5, 0.76]) {
+        // Leave a gap for the central spout.
+        for (const t of detailed ? [0.23, 0.41, 0.59, 0.77] : [0.24, 0.5, 0.76]) {
           for (const side of [inset * 1.7, c.H - inset * 1.7]) {
-            n.push({ tag: 'circle', attrs: { cx: c.X + c.W * t, cy: c.Y + side, r: 1.5, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 } });
+            if (detailed) bathWaste(n, c, c.X + c.W * t, c.Y + side, u * 0.031);
+            else n.push(mk('circle', { cx: c.X + c.W * t, cy: c.Y + side, r: 1.5, fill: 'none',
+              stroke: c.line, 'stroke-width': 0.9, opacity: 0.7 }));
           }
         }
       } else if (variant === 'shower_bath') {
+        if (detailed) {
+          bathScreen(n, c, `M ${c.X + c.W * 0.28} ${c.Y + inset} V ${c.Y + c.H - inset}`);
+          bathRose(n, c, c.X + c.W * 0.14, cy, u * 0.1, c.X + inset / 2);
+          return n;
+        }
         n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.28, y1: c.Y + inset, x2: c.X + c.W * 0.28, y2: c.Y + c.H - inset, stroke: c.line, 'stroke-width': 2.2, 'stroke-linecap': 'round', opacity: 0.8 } });
         n.push({ tag: 'circle', attrs: { cx: c.X + c.W * 0.14, cy: c.Y + c.H * 0.5, r: Math.min(c.W, c.H) * 0.1, fill: 'none', stroke: c.line, 'stroke-width': 1.2 } });
       }
@@ -864,7 +1256,7 @@
      * take the lamp colour. `sequence` says what that looks like: `together`,
      * which is what most step lighting does, or `progressive`, which climbs the
      * flight one step at a time the way a motion-triggered stair light does.
-     * A stair with no arrow is ambiguous, so every variant draws one.
+     * Every variant supports optional direction arrows and break lines.
      */
     stairs(c) {
       const variant = c.p.variant || 'straight';
@@ -912,13 +1304,66 @@
        * where a single cut flight fades what is no longer on it. */
       const fadePast = continues === 'cut';
       const n = [];
+      // Keep each layer in one compound path, even on a long flight. The
+      // scheme or tread finish shows through the warm highlights and shadows.
+      const faces = [], upper = [], shade = [], contact = [], nosing = [], rails = [];
+      const visible = i => !fadePast || i < cutIdx;
+      const inset = c.relief ? Math.min(c.P.S(0.13), Math.min(c.W, c.H) * 0.025) : 0;
+      const box = (x, y, w, h) => `M ${x} ${y} h ${w} v ${h} h ${-w} Z`;
+      // The lip catches light and the next riser shades the back of the
+      // same tread. Fractions work for both straight and tapered treads.
+      const bevel = (band, reversed) => {
+        nosing.push(reversed ? band(0.87, 1) : band(0, 0.13));
+        shade.push(reversed ? band(0, 0.29) : band(0.71, 1));
+        contact.push(reversed ? band(0, 0.12) : band(0.88, 1));
+      };
+      const finish = () => {
+        const layers = [];
+        const paint = (paths, fill, opacity) => {
+          if (paths.length) layers.push({ tag: 'path', attrs: { d: paths.join(' '), fill, opacity } });
+        };
+        // Leave the floor visible inside a turn and around a spiral. Keep
+        // the above-cut return recognisable even on a small, pale plan.
+        const stock = !c.surfacePaths && c.fill === c.t?.furnFill;
+        const ink = c.t?.roomLabel || c.line;
+        if (variant !== 'straight' || !c.relief) {
+          n[0] = { tag: 'path', attrs: { d: faces.concat(upper).join(' '), fill: c.fill,
+            ...(!c.relief ? { stroke: ink, 'stroke-opacity': 0.62, 'stroke-width': 1.2 } : {}) } };
+        }
+        if (!c.relief) {
+          if (stock && faces.length) n.splice(1, 0, { tag: 'path', attrs: {
+            d: faces.join(' '), fill: '#c28c58', opacity: 0.44 } });
+          return n;
+        }
+        if (upper.length) layers.push({ tag: 'path', attrs: { d: upper.join(' '),
+          fill: stock ? '#b98960' : c.fill, 'fill-opacity': 0.14, stroke: ink,
+          'stroke-opacity': 0.31, 'stroke-width': inset * 0.86, 'stroke-linejoin': 'round' } });
+        if (stock) paint(faces, '#c28c58', 0.57);
+        paint(faces, 'url(#fpsSurface)', 0.88);
+        paint(shade, '#362435', 0.13);
+        paint(contact, '#241820', 0.24);
+        paint(nosing, '#fff3d9', 0.48);
+        if (rails.length) {
+          const d = rails.join(' ');
+          const rail = (stroke, width, opacity) => layers.push({ tag: 'path', attrs: {
+            d, fill: 'none', stroke, 'stroke-width': inset * width, opacity, 'stroke-linejoin': 'round',
+          } });
+          rail('#221824', 2.9, 0.19);
+          rail(stock ? '#70472f' : c.line, 1.65, 0.88);
+          rail('#ffe6bf', 0.65, 0.74);
+        }
+        // The scene inserts the selected material immediately after the
+        // frame. Preserve all linework, lighting and annotations above it.
+        n.splice(1, 0, ...layers);
+        return n;
+      };
       // Collect physical horizontal surfaces from the same geometry as the linework.
       // Above-cut treads remain ghosted; wells and space outside the flights stay empty.
       const surface = (d, index) => {
+        (visible(index) ? faces : upper).push(d);
         if (c.surfacePaths) c.surfacePaths.push({ d, opacity: fadePast && index >= cutIdx ? 0.18 : 1 });
       };
-      const slab = (x, y, w, h, index) => surface(
-        `M ${x} ${y} h ${w} v ${h} h ${-w} Z`, index);
+      const slab = (x, y, w, h, index) => surface(box(x, y, w, h), index);
 
       /* One lit step. `i` is its index up the flight, so the chase delay can be
        * proportional and the light appears to climb rather than blink. */
@@ -957,7 +1402,7 @@
           tag: 'text', text,
           attrs: {
             x, y, 'font-size': size, 'font-weight': 600, 'text-anchor': 'middle',
-            'dominant-baseline': 'middle', fill: c.line, opacity: 0.85,
+            'dominant-baseline': 'middle', fill: c.t?.roomLabel || c.line, opacity: 0.95,
             'paint-order': 'stroke', stroke: c.fill, 'stroke-width': 2.6, 'stroke-linejoin': 'round',
           },
         });
@@ -1025,9 +1470,22 @@
        * flight, which is the sort of error that looks like a shading choice. */
       const flight = (x, y, w, h, count, axis, from, reverse) => {
         const stepAt = (slot) => from + (reverse ? count - 1 - slot : slot);
+        const ns = axis === 'ns', pitch = (ns ? h : w) / count;
+        if (c.relief && visible(from)) {
+          const length = pitch * (fadePast ? Math.min(count, cutIdx - from) : count);
+          const start = (ns ? y : x) + (reverse ? count * pitch - length : 0);
+          for (const side of [inset, (ns ? w : h) - inset]) {
+            rails.push(ns ? `M ${x + side} ${start} v ${length}` : `M ${start} ${y + side} h ${length}`);
+          }
+        }
         for (let i = 0; i < count; i++) {
           if (axis === 'ns') slab(x, y + h * i / count, w, h / count, stepAt(i));
           else slab(x + w * i / count, y, w / count, h, stepAt(i));
+          if (c.relief && visible(stepAt(i))) {
+            bevel((a, b) => ns
+              ? box(x, y + pitch * (i + a), w, pitch * (b - a))
+              : box(x + pitch * (i + a), y, pitch * (b - a), h), reverse === up);
+          }
         }
         for (let i = 1; i < count; i++) {
           const t = i / count;
@@ -1067,8 +1525,15 @@
           if (i >= steps) break;
           const b = (((i + 1) / steps) * sweep - 90) * Math.PI / 180;
           const sweepFlag = sweep >= 0 ? 1 : 0;
-          surface(`M ${x1} ${y1} L ${x2} ${y2} A ${rOut} ${rOut} 0 0 ${sweepFlag} ${cx + Math.cos(b)*rOut} ${cy + Math.sin(b)*rOut} L ${cx + Math.cos(b)*rIn} ${cy + Math.sin(b)*rIn} A ${rIn} ${rIn} 0 0 ${1-sweepFlag} ${x1} ${y1} Z`, i);
+          const point = (angle, r) => `${cx + Math.cos(angle) * r} ${cy + Math.sin(angle) * r}`;
+          const sector = (start, end) => `M ${point(start, rIn)} L ${point(start, rOut)} A ${rOut} ${rOut} 0 0 ${sweepFlag} ${point(end, rOut)} L ${point(end, rIn)} A ${rIn} ${rIn} 0 0 ${1 - sweepFlag} ${point(start, rIn)} Z`;
+          surface(sector(a, b), i);
           const far = fadePast && i >= cutIdx;
+          if (c.relief && !far) {
+            bevel((u, v) => sector(a + (b - a) * u, a + (b - a) * v), !up);
+            const r = rOut - inset;
+            rails.push(`M ${point(a, r)} A ${r} ${r} 0 0 ${sweepFlag} ${point(b, r)}`);
+          }
           n.push({ tag: 'line', attrs: { x1, y1, x2, y2, stroke: c.line, 'stroke-width': 1, opacity: far ? 0.38 : 1, 'stroke-dasharray': far ? '3 2.5' : null } });
           if (!far) stepLight(x1, y1, x2, y2, i);
           /* The break on a spiral runs along a radius, because that is where
@@ -1084,7 +1549,7 @@
         const aEnd = ((0.5 * sweep) - 90) * Math.PI / 180;
         arrow(cx + Math.cos(-Math.PI / 2) * rOut * 0.66, cy + Math.sin(-Math.PI / 2) * rOut * 0.66,
           cx + Math.cos(aEnd) * rOut * 0.66, cy + Math.sin(aEnd) * rOut * 0.66, travelLabel);
-        return n;
+        return finish();
       }
 
       if (variant === 'l_shaped' || variant === 'winder') {
@@ -1110,6 +1575,13 @@
         flight(c.X, c.Y, legA, armW, first, 'ew', 0, !up);
         flight(c.X + c.W - armW, c.Y + armW, armW, legB, second, 'ns', first + winders, !up);
         const kx = c.X + c.W - armW, ky = c.Y;
+        if (c.relief && visible(first)) {
+          const turn = winders && fadePast ? Math.min(1, (cutIdx - first) / winders) : 1;
+          const span = armW - inset;
+          const top = turn >= 0.5 ? span : span * Math.tan(turn * Math.PI / 2);
+          const side = turn > 0.5 ? span * (1 - Math.tan((1 - turn) * Math.PI / 2)) : 0;
+          rails.push(`M ${kx} ${ky + inset} h ${top} v ${side}`);
+        }
         if (winders) {
           // The tapered turn occupies the corner square; partition at its perimeter.
           const perimeter = t => {
@@ -1117,10 +1589,15 @@
             return t <= .5 ? [kx + Math.tan(a)*armW, ky]
               : [kx + armW, ky + armW - armW/Math.tan(a)];
           };
+          const wedge = (start, end) => {
+            const a = perimeter(start), b = perimeter(end);
+            const corner = start < .5 && end > .5 ? `L ${kx+armW} ${ky}` : '';
+            return `M ${kx} ${ky+armW} L ${a[0]} ${a[1]} ${corner} L ${b[0]} ${b[1]} Z`;
+          };
           for (let i=0; i<winders; i++) {
-            const a=perimeter(i/winders), b=perimeter((i+1)/winders);
-            const corner = i/winders < .5 && (i+1)/winders > .5 ? `L ${kx+armW} ${ky}` : '';
-            surface(`M ${kx} ${ky+armW} L ${a[0]} ${a[1]} ${corner} L ${b[0]} ${b[1]} Z`, first+i);
+            surface(wedge(i / winders, (i + 1) / winders), first + i);
+            // The perimeter always goes from the horizontal leg to the vertical one.
+            if (c.relief && visible(first + i)) bevel((a, b) => wedge((i + a) / winders, (i + b) / winders), false);
           }
           for (let i = 1; i < winders; i++) {
             const a = (i / winders) * (Math.PI / 2);
@@ -1142,7 +1619,7 @@
         if (indicatorsOn) n.push({ tag: 'line', attrs: { x1: tail[0], y1: tail[1], x2: midB, y2: midA, stroke: c.line, 'stroke-width': 1.6 } });
         arrow(midB, midA, head[0], head[1], null);
         label(tail[0] + (up ? 7 : 0), tail[1] + (up ? 0 : -7), travelLabel);
-        return n;
+        return finish();
       }
 
       if (variant === 'u_switchback') {
@@ -1245,7 +1722,7 @@
           const backTo = bothWays ? (up ? runY + 6 : runY + run - 6) : (up ? runY + run - 6 : runY + 6);
           arrow(backX, backFrom, backX, backTo, bothWays ? downWord : null);
         }
-        return n;
+        return finish();
       }
 
       /* straight — treads across the run, one travel arrow. */
@@ -1258,7 +1735,7 @@
         const y = c.Y + c.H / 2;
         travelArrow(up ? c.X + c.W * 0.85 : c.X + c.W * 0.15, y, up ? c.X + c.W * 0.15 : c.X + c.W * 0.85, y);
       }
-      return n;
+      return finish();
     },
 
     /* ---- lift ----
@@ -1307,6 +1784,13 @@
         return n;
       }
       /* traction / hydraulic: centre-opening doors on the long side. */
+      if (c.relief) {
+        n.push(mk('rect', { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2,
+          height: c.H - inset * 2, fill: 'url(#fpsChrome)', opacity: 0.56 }));
+        const x = c.X + c.W - inset / 2, u = inset / 4;
+        n.push(mk('path', { d: `M${x - u} ${cy - u}l${u} ${-u}l${u} ${u}M${x - u} ${cy + u}l${u} ${u}l${u} ${-u}`,
+          fill: 'none', stroke: c.t?.roomLabel || c.line, 'stroke-width': u * 0.65 }));
+      }
       n.push({ tag: 'line', attrs: { x1: cx, y1: c.Y + inset, x2: cx, y2: c.Y + c.H - inset, stroke: c.line, 'stroke-width': 1.1 } });
       return n;
     },
@@ -1314,6 +1798,32 @@
     /* Body, cabin taper, wheels. */
     car(c) {
       const variant = c.p.variant || 'sedan';
+      if (hasFinish(c)) {
+        const suv = variant === 'suv', truck = variant === 'pickup';
+        const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * (suv ? 0.16 : 0.25) }))];
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 200})`;
+        const paint = (d, fill, extra) => n.push(mk('path', { transform, d, fill, ...extra }));
+        const windshield = 'M10 53Q50 39 90 53L79 79Q50 71 21 79Z';
+        const rear = suv ? 'M19 148Q50 153 81 148L89 175Q50 182 11 175Z'
+          : 'M21 129Q50 135 79 129L89 154Q50 165 11 154Z';
+        const glass = windshield + (truck ? '' : rear);
+        paint(glass, '#203743');
+        paint(glass, 'url(#fpsLens)');
+        paint('M28 49L42 47L26 77L21 79L19 72ZM48 47L52 47L37 76H33Z', '#f2fcff', { opacity: 0.32 });
+        const end = truck ? 101 : suv ? 148 : 129;
+        paint(`M8 64L16 80V${end}L8 ${end + 10}ZM92 64L84 80V${end}L92 ${end + 10}Z`, '#263746');
+        paint(`M21 79Q50 71 79 79V${end}Q50 ${end + 7} 21 ${end}Z`, 'url(#fpsFold)');
+        paint('M14 43L22 14Q50 7 78 14L86 43Q50 33 14 43Z', 'url(#fpsSurface)', { stroke: c.line, opacity: 0.6 });
+        if (truck) {
+          paint('M9 113H91V187H9Z', '#283640');
+          paint('M20 119V181M32 119V181M44 119V181M56 119V181M68 119V181M80 119V181', 'none',
+            { stroke: '#90a0a4', 'stroke-width': 4, opacity: 0.55 });
+        }
+        paint('M6 21Q9 5 31 4L26 12ZM94 21Q91 5 69 4L74 12Z', '#fff7ca', { stroke: c.line });
+        paint('M8 181L31 190V196Q11 195 8 181ZM92 181L69 190V196Q89 195 92 181Z', '#b23737');
+        paint('M0 31H4V53H0ZM96 31H100V53H96ZM0 147H4V169H0ZM96 147H100V169H96Z', '#1d2530');
+        return n;
+      }
       const n = [];
       n.push({ tag: 'rect', attrs: frame(c, { rx: variant === 'suv' ? Math.min(c.W, c.H) * 0.12 : Math.min(c.W, c.H) * 0.22 }) });
       const inset = c.W * 0.16;
@@ -1451,21 +1961,6 @@
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
       const variant = c.p.variant || 'deciduous';
       const n = [];
-      if (variant === 'pine') {
-        // Radial needle sprays, not a side-view Christmas-tree star.
-        n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.72, fill: c.fill, stroke: c.line, 'stroke-width': 1, opacity: 0.35 } });
-        for (let i = 0; i < 18; i++) {
-          const a = i * 20 + (i % 2) * 4;
-          const len = r * (0.68 + (i % 4) * 0.08);
-          n.push({ tag: 'path', attrs: {
-            d: `M ${cx} ${cy} C ${cx - r * 0.07} ${cy - len * 0.3} ${cx - r * 0.06} ${cy - len * 0.72} ${cx} ${cy - len} C ${cx + r * 0.06} ${cy - len * 0.72} ${cx + r * 0.07} ${cy - len * 0.3} ${cx} ${cy} Z`,
-            fill: c.fill, stroke: c.line, 'stroke-width': 0.75, opacity: i % 2 ? 0.68 : 0.9,
-            transform: `rotate(${a} ${cx} ${cy})`, 'stroke-linejoin': 'round',
-          } });
-        }
-        n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.12, fill: c.line, opacity: 0.55 } });
-        return n;
-      }
       if (variant === 'palm') {
         const fronds = Math.max(6, Math.round(num(c.p.fronds, 8)));
         for (let i = 0; i < fronds; i++) {
@@ -1481,66 +1976,44 @@
         n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.17, fill: c.line, opacity: 0.55 } });
         return n;
       }
-      // Smooth, irregular crown. Quadratic joins avoid the gear/star outline
-      // of the previous polygon while retaining enough variation to read as a
-      // living canopy rather than a perfect green disc.
-      const radii = variant === 'flowering'
-        ? [0.86, 0.98, 0.9, 1, 0.88, 0.95, 0.84, 1, 0.9, 0.97, 0.87, 0.94]
-        : [0.9, 1, 0.86, 0.96, 0.89, 1, 0.85, 0.98, 0.91, 0.96, 0.87, 1];
-      const pts = radii.map((rr, i) => {
-        const a = (i / radii.length) * Math.PI * 2 - Math.PI / 2;
-        return [cx + Math.cos(a) * r * rr, cy + Math.sin(a) * r * rr];
-      });
-      let d = `M ${(pts[pts.length - 1][0] + pts[0][0]) / 2} ${(pts[pts.length - 1][1] + pts[0][1]) / 2}`;
-      for (let i = 0; i < pts.length; i++) {
-        const p = pts[i], q = pts[(i + 1) % pts.length];
-        d += ` Q ${p[0]} ${p[1]} ${(p[0] + q[0]) / 2} ${(p[1] + q[1]) / 2}`;
-      }
-      d += ' Z';
-      n.push({ tag: 'path', attrs: { d, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } });
-      /* Sub-crowns are contour lines of foliage height, the plan-view
-       * equivalent of shading. They keep a large tree from reading as one
-       * featureless green sticker. */
-      for (const [ox, oy, sx, sy] of [[-0.28, -0.18, 0.36, 0.3], [0.27, -0.12, 0.3, 0.28], [-0.05, 0.27, 0.4, 0.26]]) {
-        const x = cx + r * ox, y = cy + r * oy, rx = r * sx, ry = r * sy;
-        n.push({ tag: 'path', attrs: { d: `M ${x - rx} ${y} C ${x - rx * 0.84} ${y - ry * 0.86} ${x - rx * 0.15} ${y - ry * 1.12} ${x + rx * 0.24} ${y - ry * 0.9} C ${x + rx * 0.92} ${y - ry * 0.62} ${x + rx} ${y + ry * 0.28} ${x + rx * 0.55} ${y + ry * 0.72} C ${x + rx * 0.05} ${y + ry * 1.08} ${x - rx * 0.77} ${y + ry * 0.72} ${x - rx} ${y} Z`, fill: 'none', stroke: c.line, 'stroke-width': 0.75, opacity: 0.32 } });
-      }
-      for (let i = 0; i < 6; i++) {
-        const a = (i * 60 + 20) * Math.PI / 180;
-        const x = cx + Math.cos(a) * r * 0.42, y = cy + Math.sin(a) * r * 0.42;
-        n.push({ tag: 'path', attrs: { d: `M ${cx} ${cy} Q ${(cx + x) / 2 + Math.sin(a) * r * 0.08} ${(cy + y) / 2 - Math.cos(a) * r * 0.08} ${x} ${y}`, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.38, 'stroke-linecap': 'round' } });
-      }
-      if (variant === 'flowering') {
-        for (let i = 0; i < 7; i++) {
-          const a = (i * 137.5) * Math.PI / 180, rr = r * (0.25 + (i % 3) * 0.18);
-          blossom(n, cx + Math.cos(a) * rr, cy + Math.sin(a) * rr, r * 0.1, blossomColour(c));
-        }
-      }
-      n.push({ tag: 'circle', attrs: { cx, cy, r: r * 0.16, fill: c.line, opacity: 0.45 } });
-      return n;
+      return canopy(c, variant);
     },
 
     rug(c) {
+      const u = Math.min(c.W, c.H), inset = Math.min(4, u * 0.1);
+      if (hasFinish(c)) {
+        const border = (f, width, stroke, extra) => mk('rect', { x: c.X + f * u, y: c.Y + f * u,
+          width: c.W - 2 * f * u, height: c.H - 2 * f * u, fill: 'none', stroke, 'stroke-width': width * u, ...extra });
+        return [mk('rect', frame(c, { opacity: 0.85 })), border(0.068, 0.092, c.line, { opacity: 0.46 }),
+          border(0.068, 0.055, '#fff4d3', { 'stroke-dasharray': `${u * 0.024} ${u * 0.042}`, opacity: 0.65 }),
+          border(0.14, 0.013, c.line, { opacity: 0.67 })];
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 3, 'stroke-dasharray': '6 3', opacity: 0.75 }) },
-        { tag: 'rect', attrs: { x: c.X + 4, y: c.Y + 4, width: c.W - 8, height: c.H - 8, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.6 } },
+        { tag: 'rect', attrs: { x: c.X + inset, y: c.Y + inset, width: c.W - inset * 2, height: c.H - inset * 2, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.8, opacity: 0.6 } },
       ];
     },
 
-    /* Drum door, for a front-loader. */
+    /* The same front-loader as a bound appliance, at furniture scale. */
     washer(c) {
-      const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
-      return [
-        { tag: 'rect', attrs: frame(c, { rx: 2 }) },
-        { tag: 'circle', attrs: { cx, cy, r: Math.min(c.W, c.H) * 0.31, fill: 'none', stroke: c.line, 'stroke-width': 1.3 } },
-        { tag: 'circle', attrs: { cx, cy, r: Math.min(c.W, c.H) * 0.17, fill: c.line, opacity: 0.18 } },
-      ];
+      const shell = mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.09 }));
+      return [shell, ...washerFace({ ...c, glyph: c.line, cx: c.X + c.W / 2, cy: c.Y + c.H / 2 }, c.W, c.H, false)];
     },
 
     /* Keys along the front edge. */
     piano(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
-      const keys = Math.max(3, Math.round(num(c.p.keys, 14)));
+      const keys = Math.min(88, Math.max(3, Math.round(num(c.p.keys, 14))));
+      if (hasFinish(c)) {
+        n.push(furniturePanel(c, 0.04, 0.08, 0.92, 0.42, 'url(#fpsFold)'),
+          furniturePanel(c, 0, 0.62, 1, 0.38, '#fff8e6', { rx: 0 }));
+        let blacks = '';
+        for (let i = 1; i < keys; i++) if (i % 7 !== 3 && i % 7 !== 0) {
+          const w = c.W / keys;
+          blacks += `M${c.X + w * (i - 0.32)} ${c.Y + c.H * 0.62}h${w * 0.64}v${c.H * 0.23}h${-w * 0.64}Z`;
+        }
+        n.push(mk('path', { d: blacks, fill: '#192029' }));
+      }
       for (let i = 1; i < keys; i++) {
         const x = c.X + (c.W * i) / keys;
         n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + c.H * 0.62, x2: x, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8 } });
@@ -1560,32 +2033,35 @@
      * reads `attrs` only, so a top-level `cls` never reaches the DOM, and
      * nothing in the app or the card ever defined `fps-water` to begin with. */
     water(c) {
-      const wall = c.P.S(num(c.p.wall, 0.33));
-      const variant = c.p.variant || 'rect';
-      if (variant === 'cylindrical') {
-        const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
-        return [
-          { tag: 'circle', attrs: { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } },
-          { tag: 'circle', attrs: { cx, cy, r: Math.max(1, r - wall), fill: '#1d4e78', opacity: 0.75, stroke: c.t.levelOk, 'stroke-width': 2 } },
-          /* The inspection lid, which is what tells a cylindrical tank apart
-           * from a round planter at a glance. Struck in the furniture fill
-           * rather than the level colour: it has to read against the dark
-           * water below it, and the level colour is close enough to disappear. */
-          { tag: 'circle', attrs: { cx, cy, r: r * 0.3, fill: 'none', stroke: c.fill, 'stroke-width': 1.6, opacity: 0.9 } },
-        ];
+      const r = Math.min(c.W, c.H) / 2;
+      const wall = Math.max(0, Math.min(r, c.P.S(num(c.p.wall, 0.33))));
+      const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+      const round = c.p.variant === 'cylindrical', buried = c.p.variant === 'sump';
+      const dash = buried ? { 'stroke-dasharray': '5 3' } : {};
+      const outline = round
+        ? mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 })
+        : mk('rect', frame(c, dash));
+      const water = { fill: '#1d4e78', opacity: buried ? 0.55 : 0.75,
+        stroke: c.t.levelOk, 'stroke-width': buried ? 1.6 : 2, ...dash };
+      const well = round
+        ? mk('circle', { cx, cy, r: r - wall, ...water })
+        : mk('rect', { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, ...water });
+      const n = [outline, well];
+      if (hasFinish(c)) {
+        n.push(mk(well.tag, { ...well.attrs, fill: 'url(#fpsBowl)', stroke: 'none' }));
+        if (round) {
+          n.push(mk('circle', { cx, cy, r: r * 0.3, fill: 'url(#fpsChrome)' }),
+            mk('circle', { cx, cy, r: r * 0.22, fill: c.fill, stroke: c.line, 'stroke-width': 1 }),
+            mk('path', { d: 'M-72 -12 A73 73 0 0 1 -18 -71 M72 12 A73 73 0 0 1 18 71 M-12 0H12',
+              transform: `translate(${cx} ${cy}) scale(${r / 100})`, fill: 'none', stroke: '#d9faff',
+              'stroke-width': 5, 'stroke-linecap': 'round', opacity: 0.72 }));
+        } else {
+          n.push(waterRipples(well.attrs));
+          if (buried) n.push(plantPath(c, 'M23 12V53M30 12V53M23 23H30M23 34H30M23 45H30', '#cedfe5', 2));
+        }
       }
-      if (variant === 'sump') {
-        /* Below ground: a dashed outline, because you are looking at it
-         * through the slab. */
-        return [
-          { tag: 'rect', attrs: Object.assign(frame(c), { 'stroke-dasharray': '5 3' }) },
-          { tag: 'rect', attrs: { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, fill: '#1d4e78', opacity: 0.55, stroke: c.t.levelOk, 'stroke-width': 1.6, 'stroke-dasharray': '5 3' } },
-        ];
-      }
-      return [
-        { tag: 'rect', attrs: frame(c) },
-        { tag: 'rect', attrs: { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2, fill: '#1d4e78', opacity: 0.75, stroke: c.t.levelOk, 'stroke-width': 2 } },
-      ];
+      if (round) n.push(mk('circle', { cx, cy, r: r * 0.3, fill: 'none', stroke: c.fill, 'stroke-width': 1.6, opacity: 0.9 }));
+      return n;
     },
 
     /* Panel grid with cell lines, drawn dark because a panel is near-black glass. */
@@ -1601,6 +2077,19 @@
       for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
         const x = c.X + i * (pw + gap), y = c.Y + j * (ph + gap);
         n.push({ tag: 'rect', attrs: { x, y, width: pw, height: ph, fill: c.p.color || '#16202f', stroke: '#3c4f6b', 'stroke-width': 1.1 } });
+        if (hasFinish(c)) {
+          const along = Math.max(pw, ph), across = Math.min(pw, ph);
+          const strings = Math.min(24, Math.round(cells * along / Math.max(1, across)));
+          const nx = pw > ph ? strings : cells, ny = pw > ph ? cells : strings;
+          let grid = '';
+          for (let k = 1; k < nx; k++) grid += `M${x + pw * k / nx} ${y}v${ph}`;
+          for (let k = 1; k < ny; k++) grid += `M${x} ${y + ph * k / ny}h${pw}`;
+          n.push(mk('rect', { x, y, width: pw, height: ph, fill: 'url(#fpsSurface)', stroke: '#abc4d7', 'stroke-width': 0.8 }),
+            mk('path', { d: grid, fill: 'none', stroke: '#97b4d7', 'stroke-width': 0.65, opacity: 0.74 }),
+            mk('path', { d: 'M0 68L46 0H70L0 99ZM12 100L80 0H85L17 100Z',
+              transform: `translate(${x} ${y}) scale(${pw / 100} ${ph / 100})`, fill: '#afdfff', opacity: 0.14 }));
+          continue;
+        }
         // cell lines run along the panel's short axis, which is what a real
         // module looks like from above
         const vertical = ph >= pw;
@@ -1653,7 +2142,11 @@
       const ink = { fill: 'none', stroke: c.line, 'stroke-width': 1, opacity: 0.55 };
       const nodes = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.fill, opacity: 0.22, stroke: c.line, 'stroke-width': 1.4 } }];
       if (look === 'plain') return nodes;
-
+      if (hasFinish(c)) {
+        nodes.push(mk('rect', { ...frame(c), fill: 'url(#fpsLens)', opacity: 0.6 }),
+          mk('path', { d: `M${c.X + c.W * 0.08} ${c.Y + c.H}l${c.W * 0.48} ${-c.H}h${c.W * 0.16}l${-c.W * 0.48} ${c.H}Z`,
+            fill: '#ffffff', opacity: 0.34 }));
+      }
       /* A motif smaller than a few pixels is grey mush at plan scale, and a
        * huge panel at a fine pitch is thousands of nodes nobody can see. Both
        * ends are clamped rather than trusted. */
@@ -1745,44 +2238,78 @@
 
     /* Beams one way, joists the other. */
     pergola(c) {
-      const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: 'none', stroke: c.line, 'stroke-width': 1.2, 'stroke-dasharray': '5 3' } }];
-      const pitch = c.P.S(num(c.p.pitch, 1));
-      for (let x = c.X + pitch; x < c.X + c.W; x += pitch) {
-        n.push({ tag: 'line', attrs: { x1: x, y1: c.Y, x2: x, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 0.8, opacity: 0.65 } });
-      }
-      // A cross-battened pergola casts a lattice rather than stripes, which
-      // matters if its shading is ever modelled.
-      if (c.p.cross) {
-        for (let y = c.Y + pitch; y < c.Y + c.H; y += pitch) {
-          n.push({ tag: 'line', attrs: { x1: c.X, y1: y, x2: c.X + c.W, y2: y, stroke: c.line, 'stroke-width': 0.8, opacity: 0.5 } });
-        }
-      }
+      const pitch = Math.max(c.W / 160, c.H / 160, c.P.S(num(c.p.pitch, 1)), 0.01);
+      const n = [mk('rect', frame(c, { fill: 'none', 'stroke-dasharray': '5 3', opacity: 0.48 }))];
+      const width = Math.min(pitch * 0.26, c.P.S(0.21));
+      const beams = (d, w) => {
+        if (!d) return;
+        const slats = (stroke, weight, opacity, offset = 0) => mk('path', { d, stroke, fill: 'none',
+          opacity, 'stroke-width': weight, transform: `translate(${offset} ${offset})` });
+        if (c.relief) n.push(slats('#231c16', w * 1.12, 0.25, w * 0.56),
+          slats(c.line, w, 1), slats(c.fill, w * 0.72, 1), slats('#fff5ce', w * 0.16, 0.52, -w * 0.29));
+        else n.push(slats(c.line, 0.9, 0.68));
+      };
+      let columns = '', rows = '';
+      for (let x = pitch; x < c.W; x += pitch) columns += `M${c.X + x} ${c.Y}v${c.H}`;
+      if (c.p.cross) for (let y = pitch; y < c.H; y += pitch) rows += `M${c.X} ${c.Y + y}h${c.W}`;
+      if (c.relief) beams(`M${c.X} ${c.Y + c.H * 0.09}h${c.W}M${c.X} ${c.Y + c.H * 0.91}h${c.W}`, width * 1.7);
+      beams(columns, width);
+      beams(rows, width * 0.8);
       return n;
     },
 
     pooja(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
+      if (hasFinish(c)) {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+        n.push(furniturePanel(c, 0.07, 0.08, 0.86, 0.77, 'url(#fpsFold)'),
+          mk('path', { transform, d: 'M27 63V36Q28 24 50 13Q72 24 73 36V63Z', fill: '#853b27', stroke: '#dfaa54', 'stroke-width': 4 }),
+          mk('path', { transform, d: 'M50 28Q31 45 50 55Q69 45 50 28ZM13 70H35Q24 88 13 70ZM65 70H87Q76 88 65 70Z', fill: '#ffcb55' }),
+          mk('path', { transform, d: 'M24 54Q13 68 24 69Q35 68 24 54ZM76 54Q65 68 76 69Q87 68 76 54Z', fill: '#f47a28' }));
+        return n;
+      }
       const cx = c.X + c.W / 2;
       n.push({ tag: 'path', attrs: { d: `M ${cx} ${c.Y + c.H * 0.18} L ${c.X + c.W * 0.78} ${c.Y + c.H * 0.5} L ${c.X + c.W * 0.22} ${c.Y + c.H * 0.5} Z`, fill: c.line, opacity: 0.3 } });
       return n;
     },
 
     oven(c) {
-      const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-      for (const [fx, fy] of [[.3,.3],[.7,.3],[.3,.7],[.7,.7]]) n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: Math.min(c.W,c.H) * .14, fill: 'none', stroke: c.line, 'stroke-width': 1 } });
+      const u = Math.min(c.W, c.H), metal = hasFinish(c) ? chromeFinish : c.line;
+      const n = [mk('rect', frame(c, { rx: u * 0.07 }))];
+      kitchenGlass(n, c, 0.08, 0.29, 0.84, 0.63);
+      n.push(furniturePanel(c, 0.35, 0.09, 0.3, 0.11, hasFinish(c) ? '#213440' : c.line),
+        furniturePanel(c, 0.15, 0.33, 0.7, 0.073, metal));
+      for (const f of [0.18, 0.82]) n.push(mk('circle', { cx: c.X + c.W * f, cy: c.Y + c.H * 0.15,
+        r: u * 0.073, fill: metal, stroke: c.line, 'stroke-width': u * 0.018 }));
+      if (hasFinish(c)) {
+        for (const f of [0.64, 0.77]) n.push(furniturePanel(c, 0.18, f, 0.64, 0.023, '#c4d4d9', { stroke: 'none', opacity: 0.65 }));
+      }
       return n;
     },
 
     microwave(c) {
-      return [
-        { tag: 'rect', attrs: frame(c, { rx: 2 }) },
-        { tag: 'rect', attrs: { x: c.X + c.W * .08, y: c.Y + c.H * .12, width: c.W * .66, height: c.H * .76, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
-        { tag: 'circle', attrs: { cx: c.X + c.W * .86, cy: c.Y + c.H * .32, r: Math.min(c.W,c.H) * .06, fill: c.line } },
-        { tag: 'line', attrs: { x1: c.X + c.W * .82, y1: c.Y + c.H * .58, x2: c.X + c.W * .9, y2: c.Y + c.H * .58, stroke: c.line, 'stroke-width': 1.4 } },
-      ];
+      const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.09 }))];
+      kitchenGlass(n, c, 0.055, 0.105, 0.66, 0.79);
+      n.push(furniturePanel(c, 0.635, 0.2, 0.046, 0.6, detailed ? chromeFinish : c.line),
+        furniturePanel(c, 0.77, 0.13, 0.17, 0.16, detailed ? '#213440' : c.line),
+        mk('circle', { cx: c.X + c.W * 0.855, cy: c.Y + c.H * 0.73, r: u * 0.084,
+          fill: detailed ? chromeFinish : c.line, stroke: c.line, 'stroke-width': u * 0.02 }));
+      if (detailed) for (const fx of [0.8, 0.9]) for (const fy of [0.4, 0.515]) {
+        n.push(dot(c, c.X + c.W * fx, c.Y + c.H * fy, u * 0.034, c.line));
+      }
+      return n;
     },
 
     changing_table(c) {
+      if (hasFinish(c)) {
+        const u = Math.min(c.W, c.H);
+        return [mk('rect', frame(c, { rx: u * 0.08 })),
+          furniturePanel(c, 0.08, 0.09, 0.84, 0.82, 'url(#fpsCushion)', { rx: u * 0.18 }),
+          ...[0.09, 0.74].map(y => furniturePanel(c, 0.15, y, 0.7, 0.17, 'url(#fpsFold)', { rx: u * 0.08 })),
+          furniturePanel(c, 0.54, 0.16, 0.07, 0.68, c.line, { opacity: 0.75 }),
+          furniturePanel(c, 0.51, 0.42, 0.13, 0.16, chromeFinish)];
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 2 }) },
         { tag: 'rect', attrs: { x: c.X + c.W * .1, y: c.Y + c.H * .1, width: c.W * .8, height: c.H * .8, rx: Math.min(c.W,c.H) * .24, fill: 'none', stroke: c.line, 'stroke-width': 1 } },
@@ -1791,6 +2318,15 @@
     },
 
     dressing_table(c) {
+      if (hasFinish(c)) {
+        const mirror = { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.3, rx: c.W * 0.3, ry: c.H * 0.24 };
+        const n = [mk('rect', frame(c, { rx: 2 })),
+          mk('ellipse', { ...mirror, fill: '#aecddc', stroke: c.line, 'stroke-width': 1.3 }),
+          mk('ellipse', { ...mirror, fill: 'url(#fpsLens)' })];
+        for (const x of [0.07, 0.63]) n.push(furniturePanel(c, x, 0.62, 0.3, 0.29, 'url(#fpsFold)'),
+          dot(c, c.X + c.W * (x + 0.15), c.Y + c.H * 0.77, Math.min(c.W, c.H) * 0.055, chromeFinish));
+        return n;
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 2 }) },
         { tag: 'ellipse', attrs: { cx: c.X + c.W * .5, cy: c.Y + c.H * .25, rx: c.W * .25, ry: c.H * .18, fill: 'none', stroke: c.line, 'stroke-width': 1.1 } },
@@ -1809,18 +2345,28 @@
     },
 
     bar_counter(c) {
-      const n=[{tag:'rect',attrs:frame(c,{rx:2})}];
-      /* Stools you SET, falling back to what the counter has room for. It was
-       * derived only, so the declared property changed nothing. */
-      const seats=Math.max(0,Math.round(num(c.p.seats,Math.max(2,Math.round(c.W/Math.max(12,c.H))))));
-      for(let i=0;i<seats;i++)n.push({tag:'circle',attrs:{cx:c.X+c.W*(i+.5)/seats,cy:c.Y+c.H+c.P.S(.55),r:c.P.S(.42),fill:'none',stroke:c.line,'stroke-width':1}});
-      n.push({tag:'line',attrs:{x1:c.X+c.W*.08,y1:c.Y+c.H*.25,x2:c.X+c.W*.92,y2:c.Y+c.H*.25,stroke:c.line,'stroke-width':.9,opacity:.55}});
+      const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.09 }))];
+      const seats = Math.max(0, Math.min(32, Math.round(num(c.p.seats, Math.max(2, c.W / Math.max(12, c.H))))));
+      n.push(furniturePanel(c, 0.035, 0.1, 0.93, 0.15, detailed ? 'url(#fpsFold)' : 'none', { opacity: 0.7 }));
+      for (let i = 0; i < seats; i++) {
+        const r = Math.min(c.P.S(0.42), c.W * 0.43 / seats, u * 0.55);
+        const cx = c.X + c.W * (i + 0.5) / seats, cy = c.Y + c.H + r * 1.31;
+        n.push(mk('circle', { cx, cy, r, fill: detailed ? c.fill : 'none', stroke: c.line, 'stroke-width': Math.min(1, r * 0.15) }));
+        if (detailed) n.push(mk('circle', { cx, cy, r: r * 0.9, fill: 'url(#fpsCushion)', stroke: c.line, 'stroke-width': r * 0.055 }));
+      }
       return n;
     },
 
     kitchen_trolley(c) {
-      const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }, { tag: 'rect', attrs: { x: c.X + c.W * .12, y: c.Y + c.H * .16, width: c.W * .76, height: c.H * .68, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': .9 } }];
-      for (const [fx,fy] of [[.08,.12],[.92,.12],[.08,.88],[.92,.88]]) n.push({ tag: 'circle', attrs: { cx: c.X+c.W*fx, cy:c.Y+c.H*fy, r:Math.min(c.W,c.H)*.07, fill:c.line, opacity:.6 } });
+      const u = Math.min(c.W, c.H), detailed = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.11 })),
+        furniturePanel(c, 0.15, 0.1, 0.7, 0.8, detailed ? 'url(#fpsBowl)' : 'none')];
+      for (const fx of [0.075, 0.925]) {
+        n.push(furniturePanel(c, fx - 0.026, 0.14, 0.052, 0.72, detailed ? chromeFinish : c.line));
+        for (const fy of [0.14, 0.86]) n.push(mk('circle', { cx: c.X + c.W * fx, cy: c.Y + c.H * fy,
+          r: u * 0.06, fill: detailed ? chromeFinish : c.line, stroke: c.line, 'stroke-width': u * 0.018 }));
+      }
       return n;
     },
 
@@ -1834,13 +2380,32 @@
     },
 
     wine_rack(c) {
-      const n=[{tag:'rect',attrs:frame(c,{rx:1})}];
-      /* Rows of bottle ends. `shelves` is the number of rows; the columns
-       * follow from how wide the rack is, so a 6 ft rack is not drawn with
-       * the same four bottles as a 2 ft one. */
-      const rows=Math.max(1,Math.min(8,Math.round(num(c.p.shelves,3))));
-      const cols=Math.max(2,Math.min(14,Math.round((c.W/Math.max(1,c.H))*rows)));
-      for(let i=0;i<rows;i++)for(let j=0;j<cols;j++)n.push({tag:'circle',attrs:{cx:c.X+c.W*(j+.5)/cols,cy:c.Y+c.H*(i+.5)/rows,r:Math.min(c.W/cols,c.H/rows)*.32,fill:'none',stroke:c.line,'stroke-width':.9}});
+      const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.04 }))];
+      const rows = Math.max(1, Math.min(8, Math.round(num(c.p.shelves, 3))));
+      const cols = Math.max(2, Math.min(14, Math.round(c.W / Math.max(1, c.H) * rows)));
+      const w = c.W / cols, h = c.H / rows, r = Math.min(w, h) * 0.36;
+      const detailed = hasFinish(c);
+      // A row of bottles is one dashed stroke, including in thumbnails.
+      // The two colours and the corks cost at most two more paths per rack.
+      let red = '', corks = '', shelves = '';
+      for (let i = 0; i < rows; i++) {
+        const y = c.Y + h * (i + 0.5);
+        n.push(mk('path', { d: `M${c.X + w / 2} ${y}h${c.W - w / 2}`,
+          stroke: detailed ? '#294539' : c.line, 'stroke-linecap': 'round',
+          'stroke-dasharray': `${r * 0.02} ${w - r * 0.02}`, 'stroke-width': 2 * r }));
+        if (!detailed) continue;
+        if (i) shelves += `M${c.X} ${c.Y + h * i}h${c.W}`;
+        for (let j = 0; j < cols; j++) {
+          const bottle = `M${c.X + w * (j + 0.5)} ${y}h${r * 0.02}`;
+          if ((i + j) % 3 === 0) red += bottle;
+          corks += bottle;
+        }
+      }
+      if (detailed) {
+        if (shelves) n.push(mk('path', { d: shelves, stroke: c.line, opacity: 0.65, 'stroke-width': r * 0.23 }));
+        n.push(mk('path', { d: red, stroke: '#632f40', 'stroke-width': 2 * r, 'stroke-linecap': 'round' }),
+          mk('path', { d: corks, stroke: '#dbbc8b', 'stroke-width': r * 0.78, 'stroke-linecap': 'round' }));
+      }
       return n;
     },
 
@@ -1855,55 +2420,91 @@
     },
 
     generator_set(c) {
-      return [
-        { tag:'rect', attrs:frame(c,{rx:3}) },
-        { tag:'circle', attrs:{cx:c.X+c.W*.34,cy:c.Y+c.H*.5,r:Math.min(c.W,c.H)*.24,fill:'none',stroke:c.line,'stroke-width':1.2} },
-        { tag:'rect', attrs:{x:c.X+c.W*.64,y:c.Y+c.H*.22,width:c.W*.22,height:c.H*.56,rx:1,fill:'none',stroke:c.line,'stroke-width':1} },
-        { tag:'line', attrs:{x1:c.X+c.W*.1,y1:c.Y+c.H*.88,x2:c.X+c.W*.9,y2:c.Y+c.H*.88,stroke:c.line,'stroke-width':1.6} },
-      ];
+      const cx = c.X + c.W * 0.34, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) * 0.24;
+      const detail = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: 3 })),
+        mk('circle', { cx, cy, r, fill: detail ? '#253443' : 'none', stroke: c.line, 'stroke-width': 1.2 }),
+        mk('rect', { x: c.X + c.W * 0.64, y: c.Y + c.H * 0.22, width: c.W * 0.22, height: c.H * 0.56,
+          rx: 1, fill: detail ? '#253443' : 'none', stroke: c.line, 'stroke-width': 1 }),
+        plantPath(c, 'M10 88H90', c.line, 3)];
+      if (detail) {
+        // Cooling fan behind its guard and a bank of exhaust louvres.
+        for (let a = 0; a < 360; a += 72) n.push(mk('path', {
+          d: 'M0 0Q-48 -36 -17 -85Q8 -98 40 -74Q6 -48 13 0Z', fill: 'url(#fpsChrome)',
+          transform: `translate(${cx} ${cy}) rotate(${a}) scale(${r / 100})` }));
+        n.push(mk('circle', { cx, cy, r: r * 0.24, fill: 'url(#fpsChrome)' }),
+          plantPath(c, 'M67 30H83M67 40H83M67 50H83M67 60H83M67 70H83', '#a6b9c8', 3),
+          plantPath(c, 'M10 12H90', c.line, 3));
+      }
+      return n;
     },
 
     ups_rack(c) {
-      const n=[{tag:'rect',attrs:frame(c,{rx:2})}];
-      /* One box per battery/UPS unit on the rack, from the declared count. */
-      const u=Math.max(1,Math.min(8,Math.round(num(c.p.shelves,3))));
-      const pitch=.88/u;
-      for(let i=0;i<u;i++){const y=c.Y+c.H*(.06+i*pitch);const bh=c.H*pitch*.72;n.push({tag:'rect',attrs:{x:c.X+c.W*.12,y,width:c.W*.76,height:bh,rx:1,fill:'none',stroke:c.line,'stroke-width':.9}});n.push({tag:'circle',attrs:{cx:c.X+c.W*.78,cy:y+bh/2,r:Math.min(c.W,c.H)*.035,fill:c.line}})}
+      const n = [mk('rect', frame(c, { rx: 2 }))];
+      const units = Math.max(1, Math.min(8, Math.round(num(c.p.shelves, 3))));
+      const pitch = c.H * 0.88 / units, h = pitch * 0.72, detail = hasFinish(c);
+      for (let i = 0; i < units; i++) {
+        const y = c.Y + c.H * 0.06 + i * pitch;
+        n.push(mk('rect', { x: c.X + c.W * 0.12, y, width: c.W * 0.76, height: h, rx: 1,
+          fill: detail ? '#243342' : 'none', stroke: c.line, 'stroke-width': 0.9 }),
+          mk('circle', { cx: c.X + c.W * 0.78, cy: y + h / 2, r: Math.min(c.W * 0.035, h * 0.26),
+            fill: detail ? 'url(#fpsChrome)' : c.line }));
+        if (detail) n.push(mk('path', { d: 'M19 25H38V75H19ZM44 25H48V75H44ZM52 25H56V75H52ZM60 25H64V75H60Z',
+          transform: `translate(${c.X} ${y}) scale(${c.W / 100} ${h / 100})`, fill: '#93b5ca' }));
+      }
       return n;
     },
 
     boiler_unit(c) {
-      return [
-        { tag:'rect', attrs:frame(c,{rx:Math.min(c.W,c.H)*.18}) },
-        { tag:'ellipse', attrs:{cx:c.X+c.W/2,cy:c.Y+c.H*.28,rx:c.W*.36,ry:c.H*.18,fill:'none',stroke:c.line,'stroke-width':1.1} },
-        { tag:'circle', attrs:{cx:c.X+c.W/2,cy:c.Y+c.H*.67,r:Math.min(c.W,c.H)*.13,fill:'none',stroke:c.line,'stroke-width':1} },
-      ];
+      const u = Math.min(c.W, c.H), detail = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.18 })),
+        mk('ellipse', { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.28, rx: c.W * 0.36, ry: c.H * 0.18,
+          fill: detail ? 'url(#fpsBowl)' : 'none', stroke: c.line, 'stroke-width': 1.1 }),
+        mk('circle', { cx: c.X + c.W / 2, cy: c.Y + c.H * 0.67, r: u * 0.13,
+          fill: detail ? '#ebf3f8' : 'none', stroke: c.line, 'stroke-width': 1 })];
+      if (detail) {
+        n.push(plantPath(c, 'M24 30H32L38 21L46 35L54 21L62 35L68 26H76', '#b7653f', 5),
+          plantPath(c, 'M22 80V90M78 80V90', c.line, 6),
+          mk('path', { d: `M${c.X + c.W / 2} ${c.Y + c.H * 0.67}l${u * 0.065} ${-u * 0.065}`, stroke: '#833e2e', 'stroke-width': u * 0.045 }));
+      }
+      return n;
     },
 
     softener_unit(c) {
-      return [
-        { tag:'ellipse', attrs:{cx:c.X+c.W*.3,cy:c.Y+c.H/2,rx:c.W*.28,ry:c.H*.48,fill:c.fill,stroke:c.line,'stroke-width':1.2} },
-        { tag:'ellipse', attrs:{cx:c.X+c.W*.72,cy:c.Y+c.H/2,rx:c.W*.24,ry:c.H*.4,fill:c.fill,stroke:c.line,'stroke-width':1.2} },
-        { tag:'line', attrs:{x1:c.X+c.W*.3,y1:c.Y+c.H*.12,x2:c.X+c.W*.72,y2:c.Y+c.H*.18,stroke:c.line,'stroke-width':1} },
-      ];
+      const n = [];
+      for (const [x, w, h] of [[0.3, 0.28, 0.48], [0.72, 0.24, 0.4]]) {
+        const tank = { cx: c.X + c.W * x, cy: c.Y + c.H / 2, rx: c.W * w, ry: c.H * h };
+        n.push(mk('ellipse', { ...tank, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
+        if (hasFinish(c)) n.push(mk('ellipse', { ...tank, fill: 'url(#fpsLens)' }),
+          mk('ellipse', { ...tank, rx: tank.rx * 0.58, ry: tank.ry * 0.58, fill: 'url(#fpsFold)', stroke: c.line, 'stroke-width': 1 }));
+      }
+      const pipe = 'M30 50V16H72V50';
+      n.push(plantPath(c, pipe, c.line, 8));
+      if (hasFinish(c)) n.push(plantPath(c, pipe, '#dbeaf4', 4), plantPath(c, 'M18 44H42V57H18Z', c.line, 1, '#243342'));
+      return n;
     },
 
     sump(c) {
-      const wall=Math.min(c.W,c.H)*.1;
-      return [
-        {tag:'rect',attrs:frame(c)},
-        {tag:'rect',attrs:{x:c.X+wall,y:c.Y+wall,width:c.W-wall*2,height:c.H-wall*2,fill:c.t.coolTint,stroke:c.t.coolRim,'stroke-width':1}},
-        {tag:'circle',attrs:{cx:c.X+c.W*.78,cy:c.Y+c.H*.28,r:Math.min(c.W,c.H)*.09,fill:'none',stroke:c.line,'stroke-width':1.2}},
-      ];
+      const u = Math.min(c.W, c.H), wall = u * 0.1;
+      const well = { x: c.X + wall, y: c.Y + wall, width: c.W - wall * 2, height: c.H - wall * 2 };
+      const n = [mk('rect', frame(c)), mk('rect', { ...well, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1 })];
+      if (hasFinish(c)) n.push(mk('rect', { ...well, fill: 'url(#fpsBowl)' }), waterRipples(well),
+        plantPath(c, 'M78 28H94V66', c.line, 6), plantPath(c, 'M78 28H94V66', '#cddfe6', 3));
+      n.push(mk('circle', { cx: c.X + c.W * 0.78, cy: c.Y + c.H * 0.28, r: u * 0.09,
+        fill: hasFinish(c) ? 'url(#fpsChrome)' : 'none', stroke: c.line, 'stroke-width': 1.2 }));
+      return n;
     },
 
     septic(c) {
-      return [
-        {tag:'rect',attrs:frame(c,{rx:Math.min(c.W,c.H)*.28})},
-        {tag:'line',attrs:{x1:c.X+c.W/2,y1:c.Y,x2:c.X+c.W/2,y2:c.Y+c.H,stroke:c.line,'stroke-width':1}},
-        {tag:'circle',attrs:{cx:c.X+c.W*.25,cy:c.Y+c.H/2,r:Math.min(c.W,c.H)*.1,fill:'none',stroke:c.line,'stroke-width':1}},
-        {tag:'circle',attrs:{cx:c.X+c.W*.75,cy:c.Y+c.H/2,r:Math.min(c.W,c.H)*.1,fill:'none',stroke:c.line,'stroke-width':1}},
-      ];
+      const u = Math.min(c.W, c.H), detail = hasFinish(c);
+      const n = [mk('rect', frame(c, { rx: u * 0.28 })), plantPath(c, 'M50 0V100', c.line, 2)];
+      if (detail) n.push(plantPath(c, 'M12 22H38M12 78H38M62 22H88M62 78H88', c.line, 3));
+      for (const x of [0.25, 0.75]) {
+        const cx = c.X + c.W * x, cy = c.Y + c.H / 2;
+        n.push(mk('circle', { cx, cy, r: u * 0.1, fill: detail ? 'url(#fpsChrome)' : 'none', stroke: c.line, 'stroke-width': 1 }));
+        if (detail) n.push(mk('circle', { cx, cy, r: u * 0.054, fill: c.line }));
+      }
+      return n;
     },
 
     appliance: (c) => [{ tag: 'rect', attrs: frame(c, { rx: 2 }) },
@@ -2034,7 +2635,14 @@
 
     bench(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 2 }) }];
-      const slats = Math.max(2, Math.round(num(c.p.slats, 4)));
+      const slats = Math.min(32, Math.max(2, Math.round(num(c.p.slats, 4))));
+      if (hasFinish(c)) {
+        for (let i = 0; i < slats; i++) n.push(furniturePanel(c, 0, i / slats, 1, 1 / slats,
+          'url(#fpsFold)', { stroke: 'none' }));
+        for (const x of [0.08, 0.92]) for (const y of [0.5 / slats, 1 - 0.5 / slats]) {
+          n.push(dot(c, c.X + c.W * x, c.Y + c.H * y, Math.min(c.W * 0.02, c.H * 0.16 / slats), c.line));
+        }
+      }
       for (let i = 1; i < slats; i++) {
         const y = c.Y + (c.H * i) / slats;
         n.push({ tag: 'line', attrs: { x1: c.X, y1: y, x2: c.X + c.W, y2: y, stroke: c.line, 'stroke-width': 0.8 } });
@@ -2043,12 +2651,20 @@
     },
 
     mirror(c) {
+      if (c.relief) return [
+        mk('rect', frame(c, { fill: 'url(#fpsChrome)', rx: Math.min(c.W, c.H) * 0.22 })),
+        mk('rect', { x: c.X + c.W * 0.035, y: c.Y + c.H * 0.12, width: c.W * 0.93, height: c.H * 0.76,
+          fill: c.t.apertureGlass, opacity: 0.6 }),
+      ];
       return [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, fill: c.t.apertureGlass, opacity: 0.28, stroke: c.line, 'stroke-width': 1.4 } }];
     },
 
     curtain(c) {
       const n = [];
-      const waves = Math.max(3, Math.round(c.W / 8));
+      const waves = Math.max(3, Math.min(96, Math.round(c.W / 8)));
+      if (c.relief) {
+        n.push(mk('rect', frame(c, { fill: 'url(#fpsFold)', rx: c.H * 0.2, opacity: 0.76 })));
+      }
       let d = `M ${c.X} ${c.Y}`;
       for (let i = 0; i < waves; i++) {
         const x0 = c.X + (c.W * i) / waves, x1 = c.X + (c.W * (i + 1)) / waves;
@@ -2064,6 +2680,37 @@
      * ladder on the near edge so a pool is not just a blue rectangle. `shape`
      * makes it a kidney or a circle without a second function. */
     pool(c) {
+      if (c.relief) {
+        const variant = c.p.variant || c.p.shape || 'rectangular';
+        const round = variant === 'oval' || variant === 'round', kidney = variant === 'kidney';
+        const { X: x, Y: y, W: w, H: h } = c;
+        const rim = Math.min(c.P.S(0.7), w * 0.065, h * 0.065);
+        const edge = (inset, fill, stroke = 'none', width = 0) => {
+          const attrs = { fill, stroke, 'stroke-width': width };
+          if (kidney) return mk('path', { ...attrs, 'vector-effect': 'non-scaling-stroke',
+            transform: `translate(${x + inset} ${y + inset}) scale(${(w - inset * 2) / 100} ${(h - inset * 2) / 100})`,
+            d: 'M0 57C0 15 20 0 36 8C57 20 58 0 78 0C108 0 107 80 75 80C49 80 45 100 24 100C8 100 0 84 0 57Z' });
+          if (round) return mk('ellipse', { ...attrs, cx: x + w / 2, cy: y + h / 2, rx: w / 2 - inset, ry: h / 2 - inset });
+          return mk('rect', { ...attrs, x: x + inset, y: y + inset, width: w - 2 * inset, height: h - 2 * inset,
+            rx: Math.max(0, num(c.p.radius, 6) - inset * 0.5) });
+        };
+        const transform = `translate(${x} ${y}) scale(${w / 100} ${h / 100})`;
+        const n = [
+          edge(0, c.fill, c.line, 1.2), edge(0, 'url(#fpsFold)'),
+          edge(rim * 0.67, 'none', '#fffcf4', 1.2), edge(rim, c.t.coolTint, c.t.coolRim, 2),
+          edge(rim, 'url(#fpsWater)'), edge(rim * 1.26, 'none', '#ffffff80', 0.85),
+          mk('path', { transform, d: 'M18 35q4 -3 8 0t8 0t8 0M25 39q4 -3 8 0t8 0M57 54q5 -3 10 0t10 0M63 59q4 -3 8 0t8 0M32 70q4 -3 8 0t8 0',
+            fill: 'none', stroke: '#edffff', 'stroke-linecap': 'round', 'stroke-width': 0.85, opacity: 0.67 }),
+        ];
+        if (c.p.ladder !== false) {
+          const s = Math.min(c.P.S(2), w * 0.13, h * 0.2);
+          const rails = { d: 'M0 0V100M100 0V100M0 46H100M0 81H100', fill: 'none', 'stroke-linecap': 'round',
+            transform: `translate(${x + w * (round ? 0.5 : 0.76) - s / 2} ${y + rim * 0.24}) scale(${s / 100})` };
+          n.push(mk('path', { ...rails, stroke: '#254254', 'stroke-width': 14 }),
+            mk('path', { ...rails, stroke: 'url(#fpsChrome)', 'stroke-width': 9 }));
+        }
+        return n;
+      }
       const variant = c.p.variant || c.p.shape || 'rectangular';
       const round = variant === 'round' || variant === 'oval';
       const kidney = variant === 'kidney';
@@ -2104,18 +2751,38 @@
     /* Mown grass. Tufts on a seeded grid rather than randomly, so the lawn does
      * not shimmer on every repaint — the same rule the flooring generators use. */
     lawn(c) {
-      const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 3, fill: c.t.levelOk, opacity: 0.16, stroke: c.t.levelOk, 'stroke-width': 1.2 } }];
-      const step = 11;
-      for (let x = c.X + 5; x < c.X + c.W - 3; x += step) {
-        for (let y = c.Y + 6; y < c.Y + c.H - 3; y += step) {
-          const j = ((x * 7 + y * 13) % 5) - 2;
-          n.push({ tag: 'path', attrs: { d: `M ${x + j} ${y} l -1.6 -3.4 M ${x + j} ${y} l 0 -4.2 M ${x + j} ${y} l 1.6 -3.4`, stroke: c.t.levelOk, 'stroke-width': 0.9, fill: 'none', opacity: 0.55 } });
-        }
+      const { X: x, Y: y, W: w, H: h } = c;
+      const n = [mk('rect', frame(c, { rx: 3, fill: c.t.levelOk, opacity: c.relief ? 0.31 : 0.18, stroke: c.t.levelOk }))];
+      if (!c.relief) return n;
+      let stripes = '', tufts = '';
+      const step = Math.max(12, Math.sqrt(w * h / 360), Math.max(w, h) / 160);
+      for (let i = 0; i < 8; i += 2) stripes += `M${x + w * i / 8} ${y}h${w / 8}v${h}h${-w / 8}Z`;
+      for (let i = 0; i < Math.floor(w / step); i++) for (let j = 0; j < Math.floor(h / step); j++) {
+        const bx = Math.round((i + 0.25 + (i * 5 + j * 7) % 13 / 26) * step);
+        const by = Math.round((j + 0.4 + (i * 7 + j * 3) % 11 / 22) * step);
+        tufts += `M${bx} ${by}l-2 -3m2 3l1 -4m-1 4l2 -2`;
       }
+      n.push(mk('path', { d: stripes, fill: '#d3f187', opacity: 0.19 }),
+        mk('path', { d: tufts, transform: `translate(${x} ${y})`, stroke: c.t.levelOk, opacity: 0.43, fill: 'none', 'stroke-width': 0.9 }));
       return n;
     },
 
     garden_bed(c) {
+      if (c.relief && c.fill !== 'transparent' && c.fill !== 'none') {
+        const { X: x, Y: y, W: w, H: h } = c, rim = Math.min(w, h) * 0.075;
+        const soil = { x: x + rim, y: y + rim, width: w - rim * 2, height: h - rim * 2, rx: 2 };
+        const n = [mk('rect', frame(c, { rx: 2 })), mk('rect', frame(c, { rx: 2, fill: 'url(#fpsFold)' })),
+          mk('rect', { ...soil, fill: '#523824', opacity: 0.87 }), mk('rect', { ...soil, fill: 'url(#fpsCushion)' })];
+        const size = Math.max(Math.min(w, h) / 2, Math.max(w, h) / 12);
+        const cols = Math.max(1, Math.round(w / size)), rows = Math.max(1, Math.round(h / size));
+        const scale = Math.min(soil.width / cols, soil.height / rows) / 100;
+        for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+          const transform = `translate(${soil.x + (i + 0.5) * soil.width / cols} ${soil.y + (j + 0.5) * soil.height / rows}) rotate(${i * 39 + j * 53}) scale(${scale})`;
+          n.push(mk('path', { transform, d: 'M0 0Q-41 17 -46 -14Q-23 -30 0 0Q-13 -33 17 -45Q33 -15 0 0Q35 -14 46 16Q23 29 0 0Q18 36 -14 45Q-31 21 0 0', fill: '#608e3b' }),
+            mk('path', { transform, d: 'M0 0Q-33 -8 -22 -35Q4 -31 0 0Q16 -31 36 -20Q35 2 0 0Q31 4 21 32Q-6 26 0 0Q-7 30 -32 23Q-31 3 0 0', fill: '#a0c853' }));
+        }
+        return n;
+      }
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 2, 'stroke-width': 2 }) }];
       const rows = Math.max(2, Math.min(6, Math.round(c.H / Math.max(8, c.W * 0.12))));
       for (let i = 0; i < rows; i++) {
@@ -2127,20 +2794,52 @@
     },
 
     hedge(c) {
-      const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
       const horizontal = c.W >= c.H;
-      const count = Math.max(3, Math.round((horizontal ? c.W : c.H) / Math.max(8, (horizontal ? c.H : c.W) * 0.55)));
-      const n = [];
-      for (let i = 0; i < count; i++) {
-        const t = (i + 0.5) / count;
-        n.push({ tag: 'ellipse', attrs: horizontal
-          ? { cx: c.X + c.W * t, cy: cy + (i % 2 ? c.H * 0.05 : -c.H * 0.05), rx: c.W / count * 0.68, ry: c.H * 0.48, fill: c.fill, stroke: c.line, 'stroke-width': 1 }
-          : { cx: cx + (i % 2 ? c.W * 0.05 : -c.W * 0.05), cy: c.Y + c.H * t, rx: c.W * 0.48, ry: c.H / count * 0.68, fill: c.fill, stroke: c.line, 'stroke-width': 1 } });
+      const w = Math.max(c.W, c.H), h = Math.min(c.W, c.H);
+      const transform = horizontal ? `translate(${c.X} ${c.Y})` : `translate(${c.X + c.W} ${c.Y}) rotate(90)`;
+      const rnd = c.random || (() => 0.5);
+      const steps = Math.max(6, Math.min(180, Math.ceil(w / Math.max(3, h * 0.32))));
+      const strip = (top, bottom) => {
+        let d = '';
+        for (const edge of [0, 1]) for (let i = 0; i <= steps; i++) {
+          const x = w * (edge ? steps - i : i) / steps;
+          const y = h * (edge ? bottom - rnd() * 0.14 : top + rnd() * 0.14);
+          d += (d ? 'L' : 'M') + Math.round(x) + ' ' + Math.round(y);
+        }
+        return d + 'Z';
+      };
+      const band = (d, fill, opacity) => ({ tag: 'path', attrs: { d, transform, fill, opacity } });
+      const n = [band(strip(0, 1), c.line, 1), band(strip(0, 0.84), c.fill, 1),
+        band(strip(0.04, 0.46), '#eff7ab', 0.22)];
+      if (c.relief) {
+        for (const [color, y] of [[c.line, 0.4], ['#eff7ab', 0.16]]) {
+          let leaves = '';
+          const size = Math.round(Math.min(w, h) * 0.16);
+          for (let i = 0; i < steps * 2; i++) {
+            leaves += `M${Math.round(rnd() * (w - size))} ${Math.round(h * (y + rnd() * 0.42))}q0 ${-size} ${size} 0q0 ${size} ${-size} 0Z`;
+          }
+          n.push(band(leaves, color, 0.31));
+        }
       }
       return n;
     },
 
     pond(c) {
+      if (c.relief) {
+        const rx = c.W / 2, ry = c.H / 2, cx = c.X + rx, cy = c.Y + ry;
+        const edge = { cx, cy, rx, ry };
+        const transform = `translate(${cx} ${cy}) scale(${rx / 100} ${ry / 100})`;
+        const n = [mk('ellipse', { ...edge, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 2 }),
+          mk('ellipse', { ...edge, fill: 'url(#fpsWater)' }), mk('ellipse', { ...edge, fill: 'url(#fpsCrown)', opacity: 0.48 }),
+          mk('path', { transform, d: 'M-85 0A85 85 0 0 1 -27 -81M42 74A85 85 0 0 0 84 15M-14 17a23 17 0 1 1 38 4M-4 12a12 8 0 1 1 20 2',
+            fill: 'none', stroke: '#f0ffff', opacity: 0.67, 'stroke-width': 2.4 })];
+        for (const [x, y, size, angle] of [[-58, 25, 16, 40], [-37, 53, 21, -75], [-58, 47, 11, 190], [45, -37, 24, 60], [14, -48, 13, 120]]) {
+          n.push(mk('path', { transform: transform + ` translate(${x} ${y}) rotate(${angle}) scale(${size / 10})`,
+            d: 'M0 0L9 -4A10 10 0 1 0 9 4Z', fill: '#82af54', stroke: '#426d45', 'stroke-width': 1 }));
+        }
+        blossom(n, cx + rx * 0.34, cy - ry * 0.25, Math.min(rx, ry) * 0.16, '#fff0df');
+        return n;
+      }
       return [
         { tag: 'ellipse', attrs: { cx: c.X + c.W / 2, cy: c.Y + c.H / 2, rx: c.W / 2, ry: c.H / 2, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.4 } },
         { tag: 'ellipse', attrs: { cx: c.X + c.W * 0.42, cy: c.Y + c.H * 0.45, rx: c.W * 0.16, ry: c.H * 0.13, fill: 'none', stroke: c.t.coolRim, 'stroke-width': 1, opacity: 0.6 } },
@@ -2149,6 +2848,20 @@
     },
 
     fountain(c) {
+      if (c.relief) {
+        const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
+        const disc = (size, fill, stroke = 'none') => mk('circle', { cx, cy, r: size * r, fill, stroke, 'stroke-width': 1.2 });
+        const n = [disc(1, c.fill, c.line), disc(1, 'url(#fpsCushion)'), disc(0.88, c.t.coolTint, c.t.coolRim),
+          disc(0.88, 'url(#fpsWater)'), disc(0.77, 'none', '#d0ffff'), disc(0.37, c.fill, c.line),
+          disc(0.37, 'url(#fpsLens)'), disc(0.28, c.t.coolRim), disc(0.28, 'url(#fpsBowl)')];
+        for (let i = 0; i < 8; i++) {
+          const transform = `translate(${cx} ${cy}) rotate(${i * 45}) scale(${r / 100})`;
+          n.push(mk('path', { transform, d: 'M0 -9Q-7 -31 0 -66M-9 -65a9 9 0 1 0 18 0a9 9 0 1 0 -18 0',
+            fill: 'none', stroke: '#f5ffff', 'stroke-linecap': 'round', 'stroke-width': 3.5, opacity: 0.88 }));
+        }
+        n.push(disc(0.14, 'url(#fpsChrome)', c.line));
+        return n;
+      }
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
       const n = [
         { tag: 'circle', attrs: { cx, cy, r, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.6 } },
@@ -2160,6 +2873,21 @@
     },
 
     gazebo(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const transform = `translate(${c.X + c.W / 2} ${c.Y + c.H / 2}) scale(${c.W / 200} ${c.H / 200})`;
+        const d = 'M-41 -100H41L100 -41V41L41 100H-41L-100 41V-41Z';
+        const n = [mk('path', { transform, d, fill: c.fill, stroke: c.line, 'stroke-width': 3 })];
+        for (let i = 0; i < 8; i++) {
+          const facet = transform + ` rotate(${45 * i})`;
+          const light = [0.32, 0.18, -0.04, -0.23, -0.32, -0.17, 0.1, 0.36][i];
+          n.push(mk('path', { transform: facet, d: 'M0 0L-41 -100H41Z', fill: light > 0 ? '#fff6db' : '#281d20', opacity: Math.abs(light) }),
+            mk('path', { transform: facet, d: 'M0 0L-41 -100M-38 -93H38M-32 -78H32M-26 -63H26M-20 -48H20M-14 -33H14',
+              fill: 'none', stroke: c.line, 'stroke-width': 1.8, opacity: 0.55 }));
+        }
+        n.push(mk('path', { transform: transform + ' scale(.25)', d, fill: c.fill, stroke: c.line, 'stroke-width': 11 }),
+          mk('path', { transform: transform + ' scale(.25)', d, fill: 'url(#fpsLens)' }));
+        return n;
+      }
       const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, rx = c.W / 2, ry = c.H / 2;
       const pts = [];
       for (let i = 0; i < 8; i++) { const a = -Math.PI / 2 + i * Math.PI / 4; pts.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); }
@@ -2173,6 +2901,22 @@
     },
 
     deck_chair(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const n = [mk('rect', frame(c, { rx: 4 }))];
+        const pad = (left, top, w, h, shade) => {
+          const rect = { x: c.X + c.W * left, y: c.Y + c.H * top, width: c.W * w, height: c.H * h, rx: c.W * 0.07 };
+          n.push(mk('rect', { ...rect, fill: c.fill, stroke: c.line, 'stroke-width': 0.8 }),
+            mk('rect', { ...rect, fill: shade }));
+        };
+        pad(0.08, 0.37, 0.84, 0.61, 'url(#fpsCushion)');
+        pad(0.08, 0.02, 0.84, 0.35, 'url(#fpsFold)');
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+        n.push(mk('path', { transform, d: 'M23 3V96M41 3V96M59 3V96M77 3V96', stroke: '#fff5db', 'stroke-width': 8, opacity: 0.58 }));
+        pad(0.17, 0.055, 0.66, 0.12, 'url(#fpsCushion)');
+        pad(0, 0.32, 0.1, 0.31, 'url(#fpsFold)');
+        pad(0.9, 0.32, 0.1, 0.31, 'url(#fpsFold)');
+        return n;
+      }
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 4 }) }];
       const split = c.Y + c.H * 0.36;
       n.push({ tag: 'line', attrs: { x1: c.X, y1: split, x2: c.X + c.W, y2: split, stroke: c.line, 'stroke-width': 1.2 } });
@@ -2182,6 +2926,22 @@
     },
 
     hammock(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 200} ${c.H / 100})`;
+        const d = 'M39 9Q100 29 161 9V91Q100 71 39 91Z';
+        const cords = 'M39 10L7 50L39 90M39 30L7 50L39 70M7 50H39';
+        const rope = { d: cords, stroke: c.line, 'stroke-width': 1.5, fill: 'none' };
+        const post = (cx) => mk('circle', { cx, cy: c.Y + c.H / 2, r: Math.min(c.W * 0.035, c.H * 0.1), fill: c.fill, stroke: c.line, 'stroke-width': 1.5 });
+        return [
+          mk('path', { transform, ...rope }), mk('path', { transform: transform + ' translate(200 0) scale(-1 1)', ...rope }),
+          post(c.X + c.W * 0.035), post(c.X + c.W * 0.965),
+          mk('path', { transform, d, fill: c.fill, stroke: c.line, 'stroke-width': 2 }),
+          mk('path', { transform, d: 'M39 18Q100 38 161 18M39 28Q100 44 161 28M39 72Q100 56 161 72M39 82Q100 62 161 82',
+            fill: 'none', stroke: '#fff6df', opacity: 0.75, 'stroke-width': 5 }),
+          mk('path', { transform, d, fill: 'url(#fpsBowl)' }),
+          mk('path', { transform, d: 'M39 5V95M161 5V95', stroke: c.line, 'stroke-width': 5, 'stroke-linecap': 'round' }),
+        ];
+      }
       const cy = c.Y + c.H / 2;
       return [
         { tag: 'circle', attrs: { cx: c.X + c.W * 0.06, cy, r: Math.max(2, c.H * 0.22), fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } },
@@ -2192,6 +2952,18 @@
     },
 
     swing_set(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, rect } = leisureParts(c);
+        const beams = 'M3 95L12 7L19 95M81 95L88 7L97 95M9 7H91';
+        const ropes = 'M25 8L27 76M43 8L41 76M57 8L59 76M75 8L73 76';
+        const n = [line(beams, c.line, 5), line(beams, c.fill, 3), line(beams, 'url(#fpsFold)', 3),
+          line(ropes, '#453a31', 1.9), line(ropes, '#dbcba8', 0.7)];
+        for (const x of [23, 55]) {
+          n.push(rect(x + 1, 75, 22, 15, 3, '#34324155'), rect(x, 71, 22, 15, 3, c.fill, c.line),
+            rect(x, 71, 22, 15, 3, 'url(#fpsFold)'), line(`M${x + 4} 78h14`, c.line, 1.2));
+        }
+        return n;
+      }
       const n = [];
       for (const x of [c.X + c.W * 0.08, c.X + c.W * 0.92]) {
         n.push({ tag: 'line', attrs: { x1: x, y1: c.Y, x2: x - c.W * 0.06, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.6 } });
@@ -2207,6 +2979,17 @@
     },
 
     slide(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, path } = leisureParts(c);
+        const rail = 'M20 2V50Q20 76 6 95M80 2V50Q80 76 94 95';
+        const chute = 'M20 29H80V50Q80 76 94 95Q50 101 6 95Q20 76 20 50Z';
+        return [
+          line('M20 5H80M20 13H80M20 21H80', c.line, 3),
+          path(chute, c.fill, c.line, 2), path(chute, 'url(#fpsBowl)'),
+          line('M32 34V50Q32 74 21 91', '#ffffff', 4, 0.64),
+          line(rail, c.line, 9), line(rail, c.fill, 5), line(rail, 'url(#fpsFold)', 5),
+        ];
+      }
       const n = [{ tag: 'path', attrs: { d: `M ${c.X + c.W * 0.18} ${c.Y} H ${c.X + c.W * 0.82} L ${c.X + c.W} ${c.Y + c.H} H ${c.X} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 } }];
       n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.5, y1: c.Y + c.H * 0.08, x2: c.X + c.W * 0.5, y2: c.Y + c.H * 0.9, stroke: c.line, 'stroke-width': 0.9, opacity: 0.5 } });
       for (let i = 1; i < 5; i++) n.push({ tag: 'line', attrs: { x1: c.X + c.W * 0.18, y1: c.Y + c.H * i * 0.1, x2: c.X + c.W * 0.5, y2: c.Y + c.H * i * 0.1, stroke: c.line, 'stroke-width': 0.9 } });
@@ -2215,6 +2998,33 @@
 
     /* A grill: hood, grate lines, and legs. */
     grill(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const round = c.p.variant === 'kamado', r = Math.min(c.W, c.H) / 2;
+        const cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+        const body = round ? mk('circle', { cx, cy, r, fill: c.fill, stroke: c.line, 'stroke-width': 1.4 })
+          : mk('rect', frame(c, { rx: 3 }));
+        const n = [body, mk(body.tag, { ...body.attrs, fill: round ? 'url(#fpsCushion)' : 'url(#fpsFold)' })];
+        const transform = `translate(${cx} ${cy}) scale(${round ? r / 100 : c.W / 200} ${round ? r / 100 : c.H / 200})`;
+        if (round) {
+          n.push(mk('circle', { cx, cy, r: r * 0.77, fill: '#242528', stroke: 'url(#fpsChrome)', 'stroke-width': r * 0.075 }),
+            mk('rect', { transform, x: -31, y: 85, width: 62, height: 14, rx: 5, fill: '#614334', stroke: c.line, 'stroke-width': 2 }));
+        } else {
+          n.push(mk('rect', { transform, x: -72, y: -91, width: 144, height: 139, rx: 6, fill: '#242528', stroke: c.line, 'stroke-width': 3 }),
+            mk('rect', { transform, x: -72, y: 48, width: 144, height: 47, rx: 4, fill: 'url(#fpsChrome)' }));
+          for (const i of [-1, 0, 1]) {
+            const knob = { cx: cx + c.W * i * 0.22, cy: c.Y + c.H * 0.86, r: r * 0.14 };
+            n.push(mk('circle', { ...knob, fill: '#202229', stroke: '#e8edf1', 'stroke-width': 0.7 }),
+              mk('line', { x1: knob.cx, x2: knob.cx, y1: knob.cy, y2: knob.cy - knob.r, stroke: '#fff', 'stroke-width': 0.9 }));
+          }
+        }
+        let grate = '';
+        for (let x = -60; x <= 60; x += 15) {
+          const span = Math.round(Math.sqrt(73 * 73 - x * x));
+          grate += round ? `M${x} ${-span}V${span}` : `M${x} -85V42`;
+        }
+        n.push(mk('path', { transform, d: grate, stroke: '#cad4db', 'stroke-width': 5, opacity: 0.86 }));
+        return n;
+      }
       const variant = c.p.variant || 'cart';
       if (variant === 'kamado') {
         const cx = c.X + c.W / 2, cy = c.Y + c.H / 2, r = Math.min(c.W, c.H) / 2;
@@ -2237,6 +3047,14 @@
 
     /* A belt with a console at one end — a treadmill from above. */
     treadmill(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, rect, circle } = leisureParts(c, c.W > c.H);
+        return [rect(4, 1, 92, 98, 5, c.fill, c.line), rect(4, 1, 92, 98, 5, 'url(#fpsFold)'),
+          rect(17, 22, 66, 72, 2, '#25303a'), rect(17, 22, 66, 72, 2, 'url(#fpsFold)'),
+          line('M24 30V90M76 30V90', '#99adbc', 1.6), rect(8, 5, 84, 20, 5, '#364452'),
+          rect(28, 8, 44, 9, 1, '#81d4db'), circle(50, 21, 4, '#ec654d'),
+          line('M8 17V42M92 17V42', '#334453', 8)];
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 2 }) },
         { tag: 'rect', attrs: { x: c.X + 1.5, y: c.Y + c.H * 0.28, width: c.W - 3, height: c.H * 0.62, rx: 2, fill: c.line, opacity: 0.22 } },
@@ -2246,6 +3064,15 @@
 
     /* Cloth, cushions, and the pockets that say which table it is. */
     pool_table(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { rect, circle } = leisureParts(c, c.W < c.H);
+        const n = [rect(1, 1, 98, 98, 4, c.fill, c.line), rect(1, 1, 98, 98, 4, 'url(#fpsFold)'),
+          rect(5, 9, 90, 82, 3, '#297457', c.line), rect(5, 9, 90, 82, 3, 'url(#fpsCushion)')];
+        for (const x of [5, 50, 95]) for (const y of [9, 91]) n.push(circle(x, y, 6, '#211d21'));
+        n.push(circle(27, 48, 4, '#fff'), circle(65, 50, 4, '#fac549'), circle(70, 45, 4, '#da4641'),
+          circle(70, 55, 4, '#416bc6'), circle(75, 50, 4, '#19232d'));
+        return n;
+      }
       const n = [
         { tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 3, fill: c.t.levelOk, opacity: 0.2, stroke: c.line, 'stroke-width': 1.6 } },
         { tag: 'rect', attrs: { x: c.X + 3, y: c.Y + 3, width: c.W - 6, height: c.H - 6, rx: 2, fill: 'none', stroke: c.line, 'stroke-width': 0.9, opacity: 0.6 } },
@@ -2257,6 +3084,14 @@
     },
 
     table_tennis(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { rect, circle, line } = leisureParts(c, c.W < c.H);
+        return [rect(1, 1, 98, 98, 2, c.fill, c.line), rect(1, 1, 98, 98, 2, 'url(#fpsBowl)'),
+          rect(4, 5, 92, 90, 1, 'none', '#fff'), line('M4 50H96', '#fff', 1.6),
+          line('M50 2V98', '#223849', 4), line('M49 2V98', '#eefaff', 1),
+          line('M22 28L14 41M78 72L86 59', '#896747', 4),
+          circle(22, 28, 11, '#ba4936'), circle(78, 72, 11, '#243442'), circle(33, 35, 4, '#fff')];
+      }
       const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2, fill: c.fill, stroke: c.line, 'stroke-width': 1.5 } }];
       const vertical = c.W >= c.H;
       if (vertical) n.push({ tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y - 2, x2: c.X + c.W / 2, y2: c.Y + c.H + 2, stroke: c.line, 'stroke-width': 1.6 } });
@@ -2267,6 +3102,14 @@
     },
 
     gym_bench(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, rect } = leisureParts(c, c.W > c.H);
+        return [line('M20 12H80M20 90H80M50 12V90', '#596876', 7),
+          rect(30, 4, 40, 56, 6, c.fill, c.line), rect(30, 4, 40, 56, 6, 'url(#fpsCushion)'),
+          rect(30, 62, 40, 34, 6, c.fill, c.line), rect(30, 62, 40, 34, 6, 'url(#fpsCushion)'),
+          rect(1, 22, 98, 4, 1, 'url(#fpsChrome)', c.line),
+          line('M9 16V32M18 13V35M82 13V35M91 16V32', '#293440', 7)];
+      }
       const n = [
         { tag: 'rect', attrs: { x: c.X + c.W * 0.22, y: c.Y + c.H * 0.08, width: c.W * 0.56, height: c.H * 0.84, rx: 4, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 } },
         { tag: 'line', attrs: { x1: c.X + c.W * 0.05, y1: c.Y + c.H * 0.15, x2: c.X + c.W * 0.05, y2: c.Y + c.H * 0.85, stroke: c.line, 'stroke-width': 1.6 } },
@@ -2278,6 +3121,16 @@
     },
 
     aquarium(c) {
+      if (hasFinish(c)) {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 160} ${c.H / 90})`;
+        const path = (d, fill) => mk('path', { transform, d, fill });
+        return [mk('rect', frame(c, { rx: 2 })),
+          furniturePanel(c, 0.04, 0.07, 0.92, 0.86, '#43bed3', { opacity: 0.65 }),
+          path('M19 74Q5 29 23 58Q19 10 32 57Q62 35 35 74ZM137 76Q105 39 131 56Q113 18 139 51Q148 17 147 69Z', '#327c61'),
+          path('M49 29Q71 8 90 29Q71 50 49 29L35 40V18ZM107 57Q84 37 64 57Q84 77 107 57L121 46V68Z', '#fa863d'),
+          path('M58 23L65 20V38L58 35ZM97 52L90 48V66L97 62Z', '#fff2cc'),
+          furniturePanel(c, 0.04, 0.07, 0.92, 0.86, bowlFinish)];
+      }
       const n = [
         { tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2, fill: c.t.coolTint, stroke: c.t.coolRim, 'stroke-width': 1.6 } },
         { tag: 'rect', attrs: { x: c.X + c.W * 0.08, y: c.Y + c.H * 0.1, width: c.W * 0.84, height: c.H * 0.8, rx: 2, fill: 'none', stroke: c.t.coolRim, 'stroke-width': 0.8, opacity: 0.7 } },
@@ -2297,6 +3150,13 @@
         const y = c.Y + (c.H * i) / shelves;
         n.push({ tag: 'line', attrs: { x1: c.X + 1, y1: y, x2: c.X + c.W - 1, y2: y, stroke: c.line, 'stroke-width': 1 } });
       }
+      if (hasFinish(c)) {
+        const h = c.H / shelves;
+        n.push(plantPath(c, 'M8 0V100M92 0V100', c.line, 5));
+        for (let i = 0; i < shelves; i++) n.push(mk('rect', {
+          x: c.X + c.W * 0.12, y: c.Y + h * (i + 0.12), width: c.W * 0.76, height: h * 0.76,
+          fill: 'url(#fpsFold)', rx: h * 0.1 }));
+      }
       return n;
     },
 
@@ -2304,6 +3164,18 @@
     crib(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 3 }) }];
       const bars = Math.max(3, Math.round(c.W / 6));
+      if (hasFinish(c)) {
+        let rails = '';
+        for (let i = 1; i < Math.min(32, bars); i++) {
+          const x = c.X + c.W * i / Math.min(32, bars);
+          rails += `M${x} ${c.Y}v${c.H * 0.13}M${x} ${c.Y + c.H}v${-c.H * 0.13}`;
+        }
+        n.push(furniturePanel(c, 0.065, 0.13, 0.87, 0.74, 'url(#fpsCushion)'),
+          furniturePanel(c, 0.12, 0.25, 0.22, 0.5, 'url(#fpsFold)'),
+          furniturePanel(c, 0.43, 0.15, 0.48, 0.7, 'url(#fpsFold)'),
+          mk('path', { d: rails, stroke: c.line, 'stroke-width': Math.min(2, c.W / bars * 0.32) }));
+        return n;
+      }
       for (let i = 1; i < bars; i++) {
         const x = c.X + (c.W * i) / bars;
         n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + 2, x2: x, y2: c.Y + c.H - 2, stroke: c.line, 'stroke-width': 0.9, opacity: 0.75 } });
@@ -2313,6 +3185,18 @@
 
     /* A pitched-roof outline — a shed, a greenhouse, a dog house. */
     shed(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+        return [
+          mk('rect', frame(c, { rx: 1.5 })),
+          mk('path', { transform, d: 'M0 0H50V100H0Z', fill: '#fff4de', opacity: 0.32 }),
+          mk('path', { transform, d: 'M50 0H100V100H50Z', fill: '#201823', opacity: 0.19 }),
+          mk('path', { transform, d: 'M10 0V100M20 0V100M30 0V100M40 0V100M60 0V100M70 0V100M80 0V100M90 0V100',
+            stroke: c.line, opacity: 0.42, 'stroke-width': 1.2 }),
+          mk('path', { transform, d: 'M50 0V100', stroke: c.line, 'stroke-width': 6 }),
+          mk('path', { transform, d: 'M49 0V100', stroke: c.fill, 'stroke-width': 3 }),
+        ];
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 1.5 }) },
         { tag: 'path', attrs: { d: `M ${c.X} ${c.Y + c.H * 0.34} L ${c.X + c.W / 2} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.34}`, fill: 'none', stroke: c.line, 'stroke-width': 1.3 } },
@@ -2320,6 +3204,19 @@
     },
 
     greenhouse(c) {
+      if (c.relief) {
+        const transform = `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})`;
+        const glass = { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 2 };
+        const bars = 'M50 0V100M0 25H100M0 50H100M0 75H100';
+        return [
+          mk('rect', { ...glass, fill: c.t.apertureGlass, 'fill-opacity': 0.35, stroke: c.line, 'stroke-width': 1.5 }),
+          mk('path', { transform, d: 'M22 6V94M78 6V94', stroke: '#486e39', 'stroke-width': 26, opacity: 0.48 }),
+          mk('rect', { ...glass, fill: 'url(#fpsLens)' }),
+          mk('path', { transform, d: 'M4 36L28 2H41L4 55ZM53 79L96 18V28L53 89Z', fill: '#f3fcff', opacity: 0.44 }),
+          mk('path', { transform, d: bars, stroke: c.line, 'stroke-width': 2.4 }),
+          mk('path', { transform, d: bars, stroke: '#edfaff', 'stroke-width': 1 }),
+        ];
+      }
       const n = [{ tag: 'rect', attrs: { x: c.X, y: c.Y, width: c.W, height: c.H, rx: 1.5, fill: c.t.apertureGlass, 'fill-opacity': 0.2, stroke: c.line, 'stroke-width': 1.4 } }];
       n.push({ tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y, x2: c.X + c.W / 2, y2: c.Y + c.H, stroke: c.line, 'stroke-width': 1.2 } });
       for (let i = 1; i < 4; i++) n.push({ tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * i / 4, x2: c.X + c.W, y2: c.Y + c.H * i / 4, stroke: c.line, 'stroke-width': 0.8, opacity: 0.55 } });
@@ -2328,6 +3225,17 @@
     },
 
     dog_house(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { path, line } = leisureParts(c);
+        const roof = 'M2 28L50 3L98 28V98H2Z';
+        return [
+          path(roof, c.fill, c.line, 2), path(roof, 'url(#fpsFold)'),
+          path('M50 3L98 28V98H50Z', '#20151b', 'none', 0, 0.17),
+          line('M2 28L50 3L98 28M50 3V54', c.line, 4),
+          line('M15 24V96M26 18V96M74 18V96M85 24V96', c.line, 1.5, 0.45),
+          path('M32 98V73A18 18 0 0 1 68 73V98Z', '#342c2c', c.line, 3),
+        ];
+      }
       return [
         { tag: 'path', attrs: { d: `M ${c.X + c.W / 2} ${c.Y} L ${c.X + c.W} ${c.Y + c.H * 0.25} V ${c.Y + c.H} H ${c.X} V ${c.Y + c.H * 0.25} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.4, 'stroke-linejoin': 'round' } },
         { tag: 'line', attrs: { x1: c.X + c.W / 2, y1: c.Y, x2: c.X + c.W / 2, y2: c.Y + c.H * 0.72, stroke: c.line, 'stroke-width': 0.9 } },
@@ -2423,6 +3331,15 @@
      * stationary bike has no rear wheel to draw, which is the whole
      * difference from `bike` above. */
     exercise_bike(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, path, rect } = leisureParts(c, c.W > c.H);
+        return [line('M14 8H86M14 92H86M50 8V92', '#405160', 8),
+          rect(34, 14, 32, 50, 10, c.fill, c.line), rect(34, 14, 32, 50, 10, 'url(#fpsCushion)'),
+          line('M24 43H40V53H60V63H76', '#516373', 5),
+          line('M12 43H27M73 63H88M9 25V13H91V25', '#263341', 8),
+          rect(38, 7, 24, 12, 2, '#7bc4d4', c.line),
+          path('M43 60Q50 54 57 60L75 80Q50 93 25 80Z', '#28313d')];
+      }
       const wheelR = Math.min(c.H, c.W) * 0.42;
       const wcx = c.X + wheelR + 2, wcy = c.Y + c.H / 2;
       const postX = c.X + c.W - Math.max(3, c.W * 0.14);
@@ -2439,6 +3356,14 @@
 
     /* A single drawer and a knob — the small cousin of `wardrobe`. */
     nightstand(c) {
+      if (hasFinish(c)) {
+        const n = [mk('rect', frame(c, { rx: Math.min(c.W, c.H) * 0.08 }))];
+        for (const y of [0.06, 0.52]) {
+          n.push(furniturePanel(c, 0.055, y, 0.89, 0.42, 'url(#fpsFold)'),
+            furniturePanel(c, 0.34, y + 0.17, 0.32, 0.085, chromeFinish));
+        }
+        return n;
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: 2 }) },
         { tag: 'line', attrs: { x1: c.X, y1: c.Y + c.H * 0.52, x2: c.X + c.W, y2: c.Y + c.H * 0.52, stroke: c.line, 'stroke-width': 1 } },
@@ -2458,6 +3383,18 @@
     /* A timber-edged frame with a scatter of sand, not a lawn's solid fill
      * or a rug's dashed border — both already mean something else. */
     sandpit(c) {
+      if (c.relief && c.fill !== 'none' && c.fill !== 'transparent') {
+        const { line, rect, circle, path } = leisureParts(c);
+        let sand = '';
+        for (let i = 0; i < 54; i++) sand += `M${12 + i * 43 % 76} ${12 + i * i * 13 % 77}h1`;
+        return [
+          rect(1, 1, 98, 98, 3, c.fill, c.line), rect(1, 1, 98, 98, 3, 'url(#fpsFold)'),
+          rect(8, 8, 84, 84, 1, '#e5c78c', c.line), rect(8, 8, 84, 84, 1, 'url(#fpsCushion)'),
+          line(sand, '#805433', 1.7, 0.55), path('M1 25L25 1H1ZM99 75L75 99H99Z', c.fill, c.line, 1.5),
+          circle(31, 51, 14, '#b65737'), circle(31, 51, 11, '#f09656'), circle(31, 51, 11, 'url(#fpsBowl)'),
+          line('M54 68L75 35', '#82563d', 4), path('M53 56L65 64L57 76Q43 78 45 68Z', '#396887'),
+        ];
+      }
       const n = [{ tag: 'rect', attrs: frame(c, { rx: 2, 'stroke-width': 2.2 }) }];
       for (const [fx, fy] of [[0.28, 0.32], [0.6, 0.5], [0.4, 0.68], [0.72, 0.28], [0.5, 0.5]]) {
         n.push({ tag: 'circle', attrs: { cx: c.X + c.W * fx, cy: c.Y + c.H * fy, r: Math.min(c.W, c.H) * 0.045, fill: c.line, opacity: 0.4 } });
@@ -2506,6 +3443,17 @@
     /* Two crossed lines of stitching, the one detail that separates a padded
      * footstool from a plain low box. */
     ottoman(c) {
+      if (hasFinish(c)) {
+        const u = Math.min(c.W, c.H), cx = c.X + c.W / 2, cy = c.Y + c.H / 2;
+        const n = [mk('rect', frame(c, { rx: u * 0.3 })),
+          furniturePanel(c, 0.055, 0.055, 0.89, 0.89, 'url(#fpsCushion)', { rx: u * 0.26 })];
+        for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+          n.push(mk('line', { x1: cx, y1: cy, x2: cx + dx * c.W * 0.27, y2: cy + dy * c.H * 0.27,
+            stroke: c.line, 'stroke-width': u * 0.035, opacity: 0.34 }));
+        }
+        n.push(dot(c, cx, cy, u * 0.065, c.line));
+        return n;
+      }
       return [
         { tag: 'rect', attrs: frame(c, { rx: Math.min(c.W, c.H) * 0.3 }) },
         { tag: 'line', attrs: { x1: c.X + c.W * 0.25, y1: c.Y + c.H * 0.25, x2: c.X + c.W * 0.75, y2: c.Y + c.H * 0.75, stroke: c.line, 'stroke-width': 0.7, opacity: 0.4 } },
@@ -2528,6 +3476,14 @@
      * it doesn't read as storage furniture rather than a basket. */
     laundry_basket(c) {
       const n = [{ tag: 'rect', attrs: frame(c, { rx: Math.min(c.W, c.H) * 0.35 }) }];
+      if (hasFinish(c)) {
+        const u = Math.min(c.W, c.H);
+        n.push(furniturePanel(c, 0.1, 0.1, 0.8, 0.8, bowlFinish, { rx: u * 0.29 }),
+          furniturePanel(c, 0.14, 0.14, 0.72, 0.72, 'none', { rx: u * 0.24, 'stroke-width': u * 0.085,
+            'stroke-dasharray': `${u * 0.048} ${u * 0.06}`, opacity: 0.57 }));
+        for (const x of [0.04, 0.895]) n.push(furniturePanel(c, x, 0.36, 0.065, 0.28, c.line));
+        return n;
+      }
       for (let i = 1; i < 4; i++) {
         const x = c.X + (c.W * i) / 4;
         n.push({ tag: 'line', attrs: { x1: x, y1: c.Y + 1, x2: x, y2: c.Y + c.H - 1, stroke: c.line, 'stroke-width': 0.8, opacity: 0.4 } });
@@ -2592,6 +3548,8 @@
   const bulbDot = (c, x, y, r) => mk('circle', {
     cx: x, cy: y, r, fill: c.on ? c.accent : c.glyph,
     opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1,
+    // A lit housing and its bulb share a colour. A fine socket separates them.
+    ...(c.on ? { stroke: c.glyph, 'stroke-width': Math.min(1, r * 0.48), 'stroke-opacity': 0.76 } : {}),
   });
   const rect = (c, x, y, w, h, extra) => mk('rect', Object.assign({ x, y, width: w, height: h, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }, extra || {}));
   /* Turn a node list about the marker centre, for variants with a front. */
@@ -2658,11 +3616,17 @@
         }));
       }
     }
+    if (c.relief) {
+      // A bevel on the original paths keeps the rotor at one node per blade.
+      for (const blade of g.children) Object.assign(blade.attrs, {
+        stroke: 'url(#fpsChrome)', 'stroke-width': c.R * 0.044, 'stroke-linejoin': 'round',
+        opacity: c.spin ? 0.78 : 0.94,
+      });
+    }
     return g;
   }
   MARKERS.fan = {
-    /* The three-blade hub the hand-written AK plan draws, kept as the default
-     * so an existing plan looks the same after this landed. */
+    /* Preserve the three-blade default for existing plans. */
     /* A ceiling fan has no full-size circular shell. `body(c)` used to draw
      * one behind the blades; the exposed pieces of its rim were the mysterious
      * extra arcs in the user's screenshot. Only the hub belongs here. */
@@ -2753,9 +3717,14 @@
         dot(c, c.cx, c.cy - 1 * u, 1.9 * u),
       ]);
     },
-    turret: (c) => {
-      const u = c.R / 10;
-      return face(c, [body(c), mk('circle', { cx: c.cx, cy: c.cy - 0.6 * u, r: c.R * 0.52, fill: 'none', stroke: c.glyph, 'stroke-width': 1.4 }), dot(c, c.cx, c.cy - 0.6 * u, 1.5 * u)]);
+    turret(c) {
+      const { cx: x, cy: y, R: r } = c;
+      const n = [body(c), dot(c, x, y, r * 0.66, c.relief ? '#1e2a3e' : c.glyph),
+        dot(c, x, y, r * 0.42, c.relief ? '#316581' : c.fill)];
+      if (c.relief) n.push(dot(c, x, y, r * 0.53, 'url(#fpsLens)'),
+        dot(c, x - r * 0.2, y - r * 0.22, r * 0.12, '#e2fbff'));
+      n.push(dot(c, x, y + r * 0.78, r * 0.105));
+      return face(c, n);
     },
     ptz: (c) => {
       const u = c.R / 10;
@@ -2786,6 +3755,12 @@
       const half = dep / 2;
       return face(c, [
         boxBody(c, c.R * 2.3, dep, Math.min(1 * u, half)),
+        ...(c.relief ? [
+          mk('rect', { x: c.cx - c.R, y: c.cy - dep * 0.32, width: c.R * 2, height: dep * 0.64,
+            rx: Math.min(0.6 * u, half), fill: '#1b2f48' }),
+          mk('path', { d: `M${c.cx - 6 * u} ${c.cy + dep * 0.28}l${u * 4} ${-dep * 0.56}h${4 * u}l${-4 * u} ${dep * 0.56}Z`,
+            fill: c.on ? '#87dcff' : '#bcc8d6', opacity: 0.47 }),
+        ] : []),
         /* The stand: a spine back from the panel and a foot across it, drawn
          * behind the screen so the depth you set is the PANEL's, not the
          * panel plus its furniture. */
@@ -2844,10 +3819,13 @@
     box: (c) => {
       const u = c.R / 10;
       const dep = (c.RY === undefined ? c.R * 1.05 : c.RY) * 2;
-      const tw = Math.min(2.4 * u, dep * 0.2), bw = Math.min(3.4 * u, dep * 0.28);
-      return [boxBody(c, c.R * 1.5, dep, Math.min(1.2 * u, dep / 2)),
-        mk('circle', { cx: c.cx, cy: c.cy - dep * 0.19, r: tw, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }),
-        mk('circle', { cx: c.cx, cy: c.cy + dep * 0.16, r: bw, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 })];
+      const n = [boxBody(c, c.R * 1.5, dep, Math.min(1.2 * u, dep / 2))];
+      for (const [y, r] of [[c.cy - dep * 0.24, Math.min(2.6 * u, dep * 0.15)],
+        [c.cy + dep * 0.17, Math.min(4.5 * u, dep * 0.22)]]) {
+        n.push(dot(c, c.cx, y, r, c.relief ? '#24334b' : c.glyph),
+          dot(c, c.cx, y, r * 0.57, c.relief ? 'url(#fpsChrome)' : c.fill));
+      }
+      return n;
     },
     round: (c) => [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.62, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy, c.R * 0.2)],
     /* A soundbar has a front — it is aimed at the seating, and on a plan that
@@ -2869,64 +3847,132 @@
     },
   };
 
-  /* ---- cool ---- air conditioning, by how the box is mounted
-   *
-   * These all had a `Facing (deg)` control and drew the same at every angle —
-   * `device.ac` even DEFAULTS it to 270°, which is somebody recording which way
-   * the unit points and getting nothing back for it. A split unit blows out of
-   * one long side, a window unit sits in a wall, an outdoor condenser throws
-   * its air one way: all of them have a front, and the plan is where you check
-   * that it is not aimed at the bed.
-   *
-   * `cassette` stays unturned on purpose. A ceiling cassette is square and
-   * blows four ways, so it genuinely does look the same at every angle — the
-   * same reason a downlight offers no facing. */
+  /* Keep the state-coloured casing visible behind the moulded face.
+   * All vents scale with their own axis, even on a very shallow wall unit. */
+  function appliance(c, w, h) {
+    const shell = boxBody(c, w, h, Math.min(w, h) * 0.13);
+    if (!c.relief) return [shell];
+    return [shell, mk('rect', { ...shell.attrs, fill: 'url(#fpsFold)', stroke: 'none' })];
+  }
+
+  function vent(c, x, y, w, h) {
+    return mk('rect', { x, y, width: w, height: h, rx: Math.min(w, h) * 0.32,
+      fill: c.relief ? '#203248' : c.glyph });
+  }
+
+  function indicator(c, x, y, r) {
+    return mk('circle', { cx: x, cy: y, r, fill: c.on ? '#82ffde' : c.glyph,
+      stroke: c.on ? '#145661' : 'none', 'stroke-width': r * 0.42 });
+  }
+
   MARKERS.cool = {
-    split: (c) => {
-      const u = c.R / 10;
-      const dep = (c.RY === undefined ? c.R * 0.525 : c.RY) * 2;
-      const n = [boxBody(c, c.R * 2.4, dep, Math.min(1.6 * u, dep / 2))];
-      /* The louvre lines are the face it blows out of, so they stay on the
-       * front half however deep the body is drawn. */
-      for (let i = -1; i <= 1; i++) {
-        const y = c.cy + dep * (0.12 + i * 0.19);
-        n.push(ln(c, c.cx - c.R * 0.9, y, c.cx + c.R * 0.9, y, 1));
+    split(c) {
+      const w = c.R * 2.4, h = num(c.RY, c.R * 0.525) * 2;
+      const x = c.cx - w / 2, y = c.cy, u = Math.min(w / 2, h);
+      const n = appliance(c, w, h);
+      n.push(vent(c, x + w * 0.055, y + h * 0.09, w * 0.89, h * 0.30),
+        indicator(c, x + w * 0.86, y - h * 0.18, u * 0.074));
+      if (c.relief) {
+        n.push(mk('path', { d: `M${x + w * 0.065} ${y + h * 0.14}h${w * 0.87}l${-w * 0.055} ${h * 0.12}h${-w * 0.76}Z`,
+          fill: c.on ? '#88ebff' : '#879bae' }),
+        mk('path', { d: `M${x + w * 0.09} ${y - h * 0.35}h${w * 0.82}`, fill: 'none',
+          stroke: 'white', opacity: 0.77, 'stroke-width': u * 0.052, 'stroke-linecap': 'round' }),
+        ln(c, x + w * 0.44, y - h * 0.14, x + w * 0.56, y - h * 0.14, u * 0.055));
       }
-      return face(c, n);
-    },
-    cassette: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 1.9, c.R * 1.9, 1.4 * u), rect(c, c.cx - c.R * 0.5, c.cy - c.R * 0.5, c.R, c.R, { rx: 0.6 * u })];
-      n.push(ln(c, c.cx - c.R * 0.95, c.cy - c.R * 0.95, c.cx - c.R * 0.5, c.cy - c.R * 0.5, 1));
-      n.push(ln(c, c.cx + c.R * 0.95, c.cy - c.R * 0.95, c.cx + c.R * 0.5, c.cy - c.R * 0.5, 1));
-      n.push(ln(c, c.cx - c.R * 0.95, c.cy + c.R * 0.95, c.cx - c.R * 0.5, c.cy + c.R * 0.5, 1));
-      n.push(ln(c, c.cx + c.R * 0.95, c.cy + c.R * 0.95, c.cx + c.R * 0.5, c.cy + c.R * 0.5, 1));
       return n;
     },
-    window: (c) => {
-      const u = c.R / 10;
-      const dep = (c.RY === undefined ? c.R * 0.7 : c.RY) * 2;
-      const n = [boxBody(c, c.R * 1.9, dep, Math.min(1 * u, dep / 2))];
-      for (let i = 0; i < 4; i++) {
-        const x = c.cx - c.R * 0.7 + i * c.R * 0.47;
-        n.push(ln(c, x, c.cy - dep * 0.36, x, c.cy + dep * 0.36, 1));
+    cassette(c) {
+      const r = c.R * 0.95, x = c.cx, y = c.cy;
+      const n = appliance(c, r * 2, r * 2);
+      // Four dark discharge slots around a recessed square return grille.
+      let slots = '', grille = '';
+      for (const s of [-1, 1]) {
+        const a = s * r * 0.84, b = s * r * 0.63, t = r * 0.73, v = r * 0.53;
+        slots += `M${x - t} ${y + a}H${x + t}L${x + v} ${y + b}H${x - v}Z`
+          + `M${x + a} ${y - t}V${y + t}L${x + b} ${y + v}V${y - v}Z`;
       }
-      return face(c, n);
+      n.push(mk('path', { d: slots, fill: c.relief ? '#293b50' : c.glyph }),
+        mk('rect', { x: x - r * 0.5, y: y - r * 0.5, width: r, height: r, rx: r * 0.08,
+          fill: c.relief ? 'url(#fpsBowl)' : c.glyph, opacity: c.relief ? 1 : 0.4 }));
+      if (c.relief) {
+        for (let i = -2; i <= 2; i++) grille += `M${x - r * 0.38} ${y + r * i * 0.16}h${r * 0.76}`;
+        n.push(mk('path', { d: grille, stroke: c.glyph, opacity: 0.62, 'stroke-width': r * 0.08 }));
+      }
+      return n;
     },
-    outdoor: (c) => {
-      const u = c.R / 10;
-      const dep = (c.RY === undefined ? c.R * 0.8 : c.RY) * 2;
-      const fan = Math.min(c.R * 0.56, dep * 0.35);
-      return face(c, [boxBody(c, c.R * 2, dep, Math.min(1.2 * u, dep / 2)),
-        mk('circle', { cx: c.cx, cy: c.cy, r: fan, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy, 1.1 * u)]);
+    window(c) {
+      const w = c.R * 1.9, h = num(c.RY, c.R * 0.7) * 2;
+      const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w, h);
+      const n = appliance(c, w, h);
+      n.push(vent(c, x + w * 0.09, y + h * 0.14, w * 0.62, h * 0.69),
+        indicator(c, x + w * 0.85, y + h * 0.28, u * 0.08));
+      const slats = [0.31, 0.49, 0.67].map(t => `M${x + w * 0.14} ${y + h * t}h${w * 0.52}`).join('');
+      n.push(mk('path', { d: slats, stroke: c.relief ? '#afc9d7' : c.fill, 'stroke-width': h * 0.075 }));
+      if (c.relief) n.push(dot(c, x + w * 0.85, y + h * 0.66, u * 0.1, 'url(#fpsChrome)'));
+      return n;
     },
-    portable: (c) => {
-      const u = c.R / 10;
-      return face(c, [boxBody(c, c.R * 1.2, c.R * 2, 1.6 * u), ln(c, c.cx - c.R * 0.4, c.cy - c.R * 0.6, c.cx + c.R * 0.4, c.cy - c.R * 0.6, 1.1), ln(c, c.cx - c.R * 0.4, c.cy - c.R * 0.2, c.cx + c.R * 0.4, c.cy - c.R * 0.2, 1.1), d(c, `M ${c.cx + c.R * 0.6} ${c.cy + c.R * 0.7} q ${2 * u} ${-2 * u} ${4 * u} 0`, 1.1)]);
+    outdoor(c) {
+      const w = c.R * 2, h = num(c.RY, c.R * 0.8) * 2;
+      const x = c.cx - w * 0.13, y = c.cy, r = Math.min(w * 0.315, h * 0.415);
+      const n = appliance(c, w, h);
+      n.push(dot(c, x, y, r, c.relief ? '#213448' : c.glyph));
+      let blades = '';
+      const at = (angle, radius) => `${x + r * radius * Math.cos(angle)} ${y + r * radius * Math.sin(angle)}`;
+      for (let i = 0; i < 5; i++) {
+        const a = i * Math.PI * 0.4;
+        blades += `M${x} ${y}Q${at(a - 0.26, 0.79)} ${at(a + 0.2, 0.88)}Q${at(a + 0.83, 0.97)} ${at(a + 0.86, 0.54)}Z`;
+      }
+      n.push(mk('path', { d: blades, fill: c.relief ? '#adc4d2' : c.fill }),
+        dot(c, x, y, r * 0.22, c.relief ? 'url(#fpsChrome)' : c.fill),
+        indicator(c, c.cx + w * 0.335, y - h * 0.23, Math.min(w, h) * 0.065));
+      if (c.relief) {
+        const g = c.cx + w * 0.235;
+        n.push(mk('circle', { cx: x, cy: y, r: r * 0.69, stroke: '#d4e1eb', fill: 'none', 'stroke-width': r * 0.046 }),
+          mk('path', { d: [0, 0.12, 0.24].map(t => `M${g} ${y + t * h}h${w * 0.18}`).join(''),
+            stroke: c.glyph, 'stroke-width': h * 0.047 }));
+      }
+      return n;
+    },
+    portable(c) {
+      const r = c.R, x = c.cx, y = c.cy;
+      const n = appliance(c, r * 1.2, r * 2);
+      n.push(vent(c, x - r * 0.46, y - r * 0.72, r * 0.92, r * 0.48),
+        indicator(c, x, y + r * 0.09, r * 0.12));
+      if (c.relief) n.push(mk('path', { d: `M${x - r * 0.37} ${y - r * 0.48}h${r * 0.74}`,
+        stroke: '#c6dde7', 'stroke-width': r * 0.1 }), ln(c, x - r * 0.38, y + r * 0.74, x + r * 0.38, y + r * 0.74, r * 0.08));
+      return n;
     },
   };
 
   /* ---- heat ---- */
+  // A storage heater may be controlled by its own entity or by a smart
+  // outlet. Sharing the Look leaves the entity and its actions untouched.
+  function rectangularHeater(c) {
+    const w = 2 * c.R, h = 2 * num(c.RY, c.R * 0.64);
+    const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w * 0.5, h);
+    const n = [mk('rect', { x, y, width: w, height: h * 0.86, rx: u * 0.16,
+      fill: c.fill, stroke: c.line, 'stroke-width': Math.min(u * 0.13, c.on ? 1.6 : 1.2) })];
+    if (hasFinish(c)) {
+      n.push(mk('path', { d: `M${x + w * 0.1} ${y + h * 0.13}h${w * 0.8}`,
+        stroke: '#fff', 'stroke-width': u * 0.06, 'stroke-linecap': 'round', opacity: 0.65 }));
+    }
+    n.push(mk('rect', { x: x + w * 0.044, y: y + h * 0.53, width: w * 0.912, height: h * 0.25,
+      rx: u * 0.085, fill: '#202e43' }));
+    // Single pilot light, not a simulated temperature reading.
+    const panelY = y + h * 0.655;
+    n.push(dot(c, c.cx, panelY, u * 0.085, c.on ? '#ffae48' : '#94a5b9'));
+    if (hasFinish(c)) {
+      n.push(mk('path', { d: `M${c.cx - w * 0.16} ${panelY}h${w * 0.07}m${w * 0.18} 0h${w * 0.07}`,
+        stroke: '#d8e6f2', 'stroke-width': u * 0.04, 'stroke-linecap': 'round' }));
+    }
+    for (const sign of [-1, 1]) {
+      const port = c.cx + sign * w * 0.092;
+      n.push(mk('rect', { x: port - w * 0.029, y: y + h * 0.87, width: w * 0.058, height: h * 0.13,
+        fill: sign < 0 ? '#d75145' : '#408dd8', rx: u * 0.016 }));
+    }
+    return n;
+  }
+
   MARKERS.heat = {
     radiant: (c) => {
       const u = c.R / 10;
@@ -2952,38 +3998,92 @@
       const u = c.R / 10;
       return [body(c), d(c, `M ${c.cx - 5 * u} ${c.cy + 2 * u} q ${2.5 * u} ${-5 * u} ${5 * u} 0 q ${2.5 * u} ${5 * u} ${5 * u} 0`, 1.5)];
     },
+    rectangular_heater: rectangularHeater,
   };
 
   /* ---- water ---- */
+  // The same droplet look serves air, weather and plumbing sensors. Keep
+  // each silhouette legible in one colour at a radius of ten pixels.
+  const waterSymbols = {
+    humidifier: ['M-6 1H6V4Q6 7 3 7H-3Q-6 7-6 4Z', 'M-3 -2C-6 -4 -1 -5 -3 -7M2 -2C-1 -4 4 -5 2 -7'],
+    dehumidifier: ['M-5 -7H5V7H-5Z', 'M-2.5 -4H2.5M-2.5 -1H2.5M-5 2H5M-1 4.5H1'],
+    leak: ['M-7 -4H-2L-3 0H-7ZM7 -4H3L2 0H7Z', 'M0 1Q-4 6 0 7Q4 6 0 1Z'],
+    humidity: ['M0 -7Q-5 0 -5.5 2A5.5 5 0 0 0 5.5 2Q5 0 0 -7Z', 'M-2 4L2 0M-2 0h.2M2 4h.2'],
+    rain_sensor: ['M-5 0A2.6 2.6 0 0 1 -4 -5A4.3 4.3 0 0 1 4 -4Q8 -4 6 0Z', 'M-4 3L-5 5M0 3L-1 7M4 3L3 5'],
+    soil_moisture: ['M0 1Q-6 1 -6 -5Q0 -5 0 1Q0 -6 6 -6Q6 0 0 1Z', 'M0 1V6M-6 3H6M-3 6H3'],
+    weather_station: ['M-7 -4L-3 -6V-2ZM3 -6L7 -4L3 -2Z', 'M-4 -4H4M0 -4V7M-3 7H3M-4 1H4'],
+  };
+
+  // The casing stays fixed around the spinning impeller.
+  const pumpCases = {
+    pump_borewell: 'M-4 -7V7H4V-7ZM-4 -5H4M-4 5H4',
+    pump_sump: 'M-7 -2V5H7V-2M-3 5H3V-4H-3ZM0 -4V-7H5',
+    pump_booster: 'M-5 -4L-8 0L-5 4M4 -4L8 0L4 4M-3 -5H2M-3 5H2',
+    pump_pool: 'M-6 4Q-4 2 -2 4T2 4T6 4M-4 7Q-2 5 0 7T4 7M-5 -3V-6H5V-3',
+  };
+
   MARKERS.water = {
     drop: (c) => {
-      const u = c.R / 10;
-      return [body(c), d(c, `M ${c.cx} ${c.cy - 5 * u} C ${c.cx + 3 * u} ${c.cy - 1.4 * u} ${c.cx + 4 * u} ${c.cy + 0.6 * u} ${c.cx + 4 * u} ${c.cy + 2.2 * u} A ${4 * u} ${4 * u} 0 0 1 ${c.cx - 4 * u} ${c.cy + 2.2 * u} C ${c.cx - 4 * u} ${c.cy + 0.6 * u} ${c.cx - 3 * u} ${c.cy - 1.4 * u} ${c.cx} ${c.cy - 5 * u} Z`, 1.3)];
+      const symbol = waterSymbols[c.device];
+      if (Array.isArray(symbol)) return instrument(c, body(c),
+        dialPath(c, symbol[0], 1.3, c.relief ? 'url(#fpsBowl)' : 'none'), dialPath(c, symbol[1], 1.6));
+      const n = instrument(c, body(c), dialPath(c, 'M0 -6.5C2 -3 5 0 5 2A5 5 0 0 1 -5 2C-5 0 -2 -3 0 -6.5Z',
+        1.2, c.relief ? (c.on ? c.accent : 'url(#fpsBowl)') : 'none'));
+      if (c.relief) n.push(dialPath(c, 'M-2.5 2Q-2.5 4 -1 4.4', 1.3, 'none', '#e5fbff'));
+      return n;
     },
     tank: (c) => {
       const u = c.R / 10;
       const lvl = Math.max(0, Math.min(100, num(c.pct, 60))) / 100;
       const w = c.R * 1.5, h = c.R * 1.9;
       const x = c.cx - w / 2, y = c.cy - h / 2;
-      return [
-        boxBody(c, w, h, 1.6 * u),
-        mk('rect', { x: x + 1.2, y: y + h - (h - 2.4) * lvl - 1.2, width: w - 2.4, height: (h - 2.4) * lvl, fill: c.on ? c.accent : c.glyph, opacity: 0.35, rx: 1 }),
-        ln(c, x, y + h * 0.5, x + w * 0.22, y + h * 0.5, 1),
-      ];
+      const depth = (h - 3 * u) * lvl;
+      // Reserve a dry strip for the treatment equipment or depth scale.
+      const treatment = c.device === 'water_softener' || c.device === 'chlorinator';
+      const inset = treatment || c.device === 'water_level' ? 7 * u : 1.5 * u;
+      let gauge = 'M-6 -4H-4M-6 0H-3M-6 4H-4';
+      if (c.device === 'water_level') gauge = 'M-4 -6V6M-6 -4L-4 -6L-2 -4M-6 4L-4 6L-2 4';
+      if (c.device === 'water_softener') gauge = 'M-6 -4Q-4 -8 -2 -4V5Q-4 8 -6 5ZM-6 2H-2M-4 -6V-8';
+      if (c.device === 'chlorinator') gauge = 'M-6 -4H-1M-3.5 -6.5V-1.5M-6 2H-1V6H-6Z';
+      const n = instrument(c, boxBody(c, w, h, 1.6 * u),
+        mk('rect', { x: x + inset, y: y + h - depth - 1.5 * u, width: w - inset - 1.5 * u, height: depth,
+          fill: c.on ? c.accent : c.glyph, opacity: 0.62, rx: u }),
+        dialPath(c, gauge, 1.2));
+      if (c.relief && lvl) n.push(ln(c, x + inset + 0.5 * u, c.cy + 8 * u - depth, x + w - 2 * u, c.cy + 8 * u - depth, u));
+      return n;
     },
     tap: (c) => {
-      const u = c.R / 10;
-      return face(c, [body(c), d(c, `M ${c.cx - 3.6 * u} ${c.cy + 4 * u} L ${c.cx - 3.6 * u} ${c.cy - 2 * u} q 0 ${-3 * u} ${3.4 * u} ${-3 * u} L ${c.cx + 4 * u} ${c.cy - 5 * u}`, 1.4), ln(c, c.cx + 3.4 * u, c.cy - 5 * u, c.cx + 3.4 * u, c.cy - 2.6 * u, 1.3)]);
+      if (c.device === 'ro_purifier') return instrument(c, body(c),
+        dialPath(c, 'M-6 -3H6V5H-6ZM-2 -3V5M2 -3V5', 1.3, c.relief ? 'url(#fpsChrome)' : 'none'),
+        dialPath(c, 'M0 -3V-6H5V-5'));
+      if (c.device === 'water_dispenser') return instrument(c, body(c),
+        dialPath(c, 'M-4 -7H4V-4H-4ZM0 -4V-2M-4 0H4L3 6H-3Z', 1.4, c.relief ? 'url(#fpsBowl)' : 'none'),
+        dialPath(c, 'M-2 3H2', 1.8, 'none', c.on ? c.accent : c.glyph));
+      const n = instrument(c, body(c), dialPath(c, 'M-7 -2H2Q6 -2 6 2V3H3V2Q3 1 2 1H-7ZM-2 -2V-5M-5 -5H1M-7 -4V3',
+        1.3, c.relief ? 'url(#fpsChrome)' : 'none'));
+      if (c.on) n.push(dialPath(c, 'M4.5 4.5Q7 7.5 4.5 7.5Q2 7.5 4.5 4.5Z', 0.6, c.accent));
+      return n;
     },
     pump: (c) => {
-      const u = c.R / 10;
+      const casing = pumpCases[c.device];
+      const compact = typeof casing === 'string';
+      const u = c.R / 10 * (compact ? 0.53 : 1);
       const g = { tag: 'g', attrs: { class: c.spin ? 'fps-spin' : null, style: c.spin ? `--fps-o:${c.cx}px ${c.cy}px;--fps-d:${c.period || '1.1s'}` : null, 'pointer-events': 'none' }, children: [] };
       for (let i = 0; i < 3; i++) g.children.push(mk('path', { d: `M ${c.cx} ${c.cy} q ${3.4 * u} ${-1.6 * u} ${4.6 * u} ${-3.4 * u}`, fill: 'none', stroke: c.on ? c.accent : c.glyph, 'stroke-width': 1.5, 'stroke-linecap': 'round', transform: `rotate(${i * 120} ${c.cx} ${c.cy})` }));
-      return [body(c), g, dot(c, c.cx, c.cy, 1.2 * u, c.line)];
+      const n = instrument(c, body(c));
+      if (compact) n.push(dialPath(c, casing, 1.5));
+      else if (c.relief) n.push(dialPath(c, 'M0 -6.5H6V-4M0 -6.5A6.5 6.5 0 1 0 0.01 -6.5', 1.1, 'url(#fpsBowl)'));
+      n.push(g, dot(c, c.cx, c.cy, 1.5 * u, c.relief ? 'url(#fpsChrome)' : c.line));
+      return n;
     },
     meter: (c) => {
-      const u = c.R / 10;
-      return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 }), ln(c, c.cx, c.cy, c.cx + c.R * 0.4, c.cy - c.R * 0.34, 1.3)];
+      if (c.device === 'water_quality') return instrument(c, body(c),
+        dialPath(c, 'M-3 -7H3M-2 -7V-2L-6 5Q-6 6 -4 6H4Q6 6 6 5L2 -2V-7', 1.4,
+          c.relief ? 'url(#fpsBowl)' : 'none'), dialPath(c, 'M-4 2H4M0 -1h.1', 1.5));
+      if (c.device === 'flow_meter') return instrument(c, body(c),
+        dialPath(c, 'M-5 -5H5M-5 5H5M-7 0H7M4 -3L7 0L4 3M-2 -2L0 0L-2 2', 1.5));
+      return instrument(c, body(c), dialPath(c, 'M-6.5 2A6.8 6.8 0 1 1 6.5 2M-4 -5L-3 -4M0 -6V-5M4 -5L3 -4M0 1L4 -2M-3 5H3',
+        1.25), dot(c, c.cx, c.cy + c.R * 0.1, c.R * 0.14));
     },
   };
 
@@ -3018,31 +4118,44 @@
       const u = c.R / 10;
       return [body(c), rect(c, c.cx - 5.2 * u, c.cy - 3.8 * u, 4.4 * u, 7.6 * u, { rx: 0.8 * u }), rect(c, c.cx + 0.8 * u, c.cy - 3.8 * u, 4.4 * u, 7.6 * u, { rx: 0.8 * u })];
     },
-    garage: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 2, c.R * 1.7, 1 * u)];
-      for (let i = 0; i < 3; i++) n.push(ln(c, c.cx - c.R * 0.85, c.cy - c.R * 0.4 + i * c.R * 0.44, c.cx + c.R * 0.85, c.cy - c.R * 0.4 + i * c.R * 0.44, 1));
-      return n;
-    },
+    garage: c => shadeMarker(c, 'garage'),
     gate: (c) => {
-      const u = c.R / 10;
-      const n = [body(c)];
-      for (let i = -2; i <= 2; i++) n.push(ln(c, c.cx + i * 2.2 * u, c.cy - 4.4 * u, c.cx + i * 2.2 * u, c.cy + 4.4 * u, 1.1));
-      n.push(ln(c, c.cx - 5 * u, c.cy, c.cx + 5 * u, c.cy, 1.1));
-      return n;
+      if (c.positionUnknown) return [body(c), unknownReading(c)];
+      const gap = Math.max(0, Math.min(100, num(c.pct, 40))) * 0.04;
+      let bars = '';
+      for (const side of [-1, 1]) {
+        const x = side * gap, w = side * (6 - gap);
+        bars += `M${x} -4h${w}v8h${-w}ZM${x + w / 2} -4v8`;
+      }
+      return [body(c), dialPath(c, bars, 1.15)];
     },
   };
 
   /* ---- lock ---- */
+  function unknownReading(c) {
+    return dialPath(c, 'M-3-3a3 3 0 1 1 5 2L0 1V2M0 5v.1', 1.75);
+  }
+
+  function lockFace(c, padlock) {
+    const state = c.lockState;
+    // Never draw a secure shackle for an unknown or jammed lock.
+    if (state === 'jammed') return [body(c), dialPath(c, 'M0-5V1M0 5v.2', 2.2, 'none', '#d65236')];
+    if (state === 'locking' || state === 'unlocking' || state === 'opening') {
+      return [body(c), dialPath(c, 'M-5-5H5L-5 5H5Z', 1.55)];
+    }
+    if (state && !['open', 'unlocked', 'locked'].includes(state)) {
+      return [body(c), unknownReading(c)];
+    }
+    const open = state === 'open' || state === 'unlocked';
+    const arc = open ? 'M3-1V-4A3 3 0 0 0-3-4' : 'M-3-1V-3A3 3 0 0 1 3-3V-1';
+    const casing = padlock ? 'M-4-1H4V5H-4Z' : 'M-5-1H5V4Q5 6 3 6H-3Q-5 6-5 4Z';
+    return [body(c), dialPath(c, arc, 1.7, 'none', open ? '#d66a27' : c.glyph),
+      dialPath(c, casing, 1.45, c.relief ? 'url(#fpsChrome)' : 'none'),
+      dialPath(c, 'M0 1V3', 1.7, 'none', c.relief ? '#233448' : c.glyph)];
+  }
   MARKERS.lock = {
-    deadbolt: (c) => {
-      const u = c.R / 10;
-      return [body(c), rect(c, c.cx - 4 * u, c.cy - 1 * u, 8 * u, 5.6 * u, { rx: 1 * u }), d(c, `M ${c.cx - 2.2 * u} ${c.cy - 1 * u} v ${-2 * u} a ${2.2 * u} ${2.2 * u} 0 0 1 ${4.4 * u} 0 v ${2 * u}`, 1.3)];
-    },
-    padlock: (c) => {
-      const u = c.R / 10;
-      return [body(c), rect(c, c.cx - 3.4 * u, c.cy - 0.4 * u, 6.8 * u, 5 * u, { rx: 1.2 * u }), d(c, `M ${c.cx - 2 * u} ${c.cy - 0.4 * u} v ${-2.4 * u} a ${2 * u} ${2 * u} 0 0 1 ${4 * u} 0 v ${2.4 * u}`, 1.3), dot(c, c.cx, c.cy + 2 * u, 0.8 * u)];
-    },
+    deadbolt: c => lockFace(c, false),
+    padlock: c => lockFace(c, true),
     keypad: (c) => {
       const u = c.R / 10;
       const n = [boxBody(c, c.R * 1.4, c.R * 1.9, 1.4 * u)];
@@ -3138,6 +4251,7 @@
       rect(c, c.cx + c.R * 0.1, c.cy + c.R * 0.26, c.R * 0.38, c.R * 0.17, { rx: c.R * 0.05 }),
       dot(c, c.cx + c.R * 0.6, c.cy - c.R * 0.6, c.R * 0.13, c.on ? c.accent : c.glyph),
     ]),
+    rectangular_heater: rectangularHeater,
   };
 
   /* ---- power ---- */
@@ -3376,10 +4490,12 @@
 
   /* ---- network ---- */
   MARKERS.network = {
-    router: (c) => {
-      const u = c.R / 10;
-      return [boxBody(c, c.R * 2, c.R * 0.9, 1.2 * u), ln(c, c.cx - 3 * u, c.cy - 4.4 * u, c.cx - 4.4 * u, c.cy - 0.8 * u, 1.2), ln(c, c.cx + 3 * u, c.cy - 4.4 * u, c.cx + 4.4 * u, c.cy - 0.8 * u, 1.2), dot(c, c.cx, c.cy + 0.2 * u, 0.9 * u)];
-    },
+    router: c => [
+      mk('rect', { ...boxBody(c, c.R * 1.92, c.R * 0.94, c.R * 0.16).attrs, y: c.cy - c.R * 0.12 }),
+      dialPath(c, 'M-6-1L-8-8M6-1L8-8M-6 5H0', 1.55),
+      indicator(c, c.cx + c.R * 0.55, c.cy + c.R * 0.46, c.R * 0.12),
+      ...(c.relief ? [dialPath(c, 'M-3-5Q0-8 3-5M-1-3H1', 1.1)] : []),
+    ],
     ap: (c) => {
       const u = c.R / 10;
       const n = [body(c), dot(c, c.cx, c.cy + 2 * u, 1.2 * u)];
@@ -3401,36 +4517,61 @@
   };
 
   /* ---- cover ---- */
+  // Draw the fabric in the space still covered. Missing telemetry gets a
+  // dashed outline, never the same picture as a known fully closed blind.
+  function shadeMarker(c, style) {
+    const slats = style === 'venetian', door = style === 'garage', shutter = style === 'shutter';
+    const n = [door || shutter ? boxBody(c, c.R * 1.94, c.R * 1.78, c.R * 0.12) : body(c)];
+    const span = door || shutter ? 7.6 : 6;
+    const depth = door || shutter ? 12 : 9;
+    const y = -depth / 2, w = span * 2;
+    const known = Number.isFinite(c.pct);
+    const drop = known ? depth * (1 - Math.max(0, Math.min(100, c.pct)) / 100) : depth;
+    const outline = dialPath(c, `M${-span} ${y}h${w}v${depth}h${-w}Z`, 0.8);
+    outline.attrs.opacity = 0.58;
+    if (!known) outline.attrs['stroke-dasharray'] = '2 1.4';
+    n.push(outline);
+    if (c.positionUnknown) {
+      n.push(unknownReading(c));
+      if (door) n.push(dialPath(c, 'M-8-5L0-8L8-5'));
+      return n;
+    }
+    if (style === 'curtain') {
+      const width = 1.3 + drop * 0.49;
+      for (const sign of [-1, 1]) {
+        const x = span * sign, inner = (span - width) * sign;
+        const panel = dialPath(c, `M${x} ${y}H${inner}Q${inner + sign * 1.5} 0 ${inner} ${-y}H${x}Z`, 0.65, c.glyph);
+        panel.attrs.opacity = known ? 0.86 : 0.36;
+        n.push(panel);
+      }
+    } else if (drop > 0) {
+      const sheet = dialPath(c, `M${-span} ${y}h${w}v${drop}h${-w}Z`, 0.25, c.glyph);
+      sheet.attrs.opacity = known ? 0.46 : 0.17;
+      n.push(sheet);
+      let bands = `M${-span} ${y + drop}h${w}`;
+      if (style !== 'roller') {
+        for (let k = slats ? 2 : 3; k < drop; k += slats ? 2 : 3) bands += `M${-span} ${y + k}h${w}`;
+      }
+      n.push(dialPath(c, bands, 0.98));
+    }
+    n.push(dialPath(c, door ? 'M-8-5L0-8L8-5' : `M${-span - 0.4} ${y}h${w + 0.8}`, 1.45));
+    return n;
+  }
+
   MARKERS.cover = {
-    curtain: (c) => {
-      const u = c.R / 10;
-      const n = [body(c), ln(c, c.cx - 5.4 * u, c.cy - 4.2 * u, c.cx + 5.4 * u, c.cy - 4.2 * u, 1.4)];
-      for (let i = -1; i <= 1; i += 2) n.push(d(c, `M ${c.cx + i * 2 * u} ${c.cy - 4 * u} q ${i * 2.6 * u} ${3.4 * u} 0 ${7.4 * u}`, 1.2));
+    curtain: c => shadeMarker(c, 'curtain'),
+    roller: c => shadeMarker(c, 'roller'),
+    venetian: c => shadeMarker(c, 'venetian'),
+    shutter: c => shadeMarker(c, 'shutter'),
+    awning(c) {
+      if (c.positionUnknown) return [boxBody(c, c.R * 2.1, c.R * 1.35), unknownReading(c)];
+      const length = 2 + 10 * Math.max(0, Math.min(100, num(c.pct, 60))) / 100;
+      const y = length - 6;
+      const n = [boxBody(c, c.R * 2.1, c.R * 1.35, c.R * 0.1)];
+      let stripes = '';
+      for (const x of [-8, -2, 4]) stripes += `M${x} -6h3l1 ${length}h-3Z`;
+      n.push(dialPath(c, stripes, 0.3, c.glyph), dialPath(c, `M-9 ${y}H9`, 1.2));
       return n;
-    },
-    roller: (c) => {
-      const u = c.R / 10;
-      const pos = Math.max(0, Math.min(100, num(c.pct, 50))) / 100;
-      return [body(c), mk('rect', { x: c.cx - 5 * u, y: c.cy - 4.6 * u, width: 10 * u, height: Math.max(1.2, 8.6 * u * (1 - pos)), fill: c.glyph, opacity: 0.3 }), ln(c, c.cx - 5.4 * u, c.cy - 4.6 * u, c.cx + 5.4 * u, c.cy - 4.6 * u, 1.4)];
-    },
-    venetian: (c) => {
-      const u = c.R / 10;
-      const n = [body(c)];
-      for (let i = 0; i < 5; i++) n.push(ln(c, c.cx - 4.6 * u, c.cy - 4 * u + i * 2 * u, c.cx + 4.6 * u, c.cy - 4 * u + i * 2 * u, 1.1));
-      return n;
-    },
-    shutter: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 1.9, c.R * 1.9, 0.8 * u)];
-      for (let i = 0; i < 4; i++) n.push(ln(c, c.cx - c.R * 0.8, c.cy - c.R * 0.6 + i * c.R * 0.4, c.cx + c.R * 0.8, c.cy - c.R * 0.6 + i * c.R * 0.4, 1));
-      return n;
-    },
-    awning: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 2.1, c.R * 1.35, 1 * u)];
-      for (let i = 0; i < 5; i++) n.push(mk('path', { d: `M ${c.cx - c.R * 0.85 + i * c.R * 0.42} ${c.cy - c.R * 0.62} L ${c.cx - c.R * 0.72 + i * c.R * 0.36} ${c.cy + c.R * 0.55}`, fill: 'none', stroke: c.glyph, 'stroke-width': 1 }));
-      n.push(ln(c, c.cx - c.R, c.cy + c.R * 0.56, c.cx + c.R, c.cy + c.R * 0.56, 1.4));
-      return face(c, n);
     },
     damper: (c) => {
       const u = c.R / 10;
@@ -3441,6 +4582,7 @@
      * rather than beside the television. `pct` drives how far it has dropped,
      * the same way the roller blind reads its own position. */
     projection: (c) => {
+      if (c.positionUnknown) return [body(c), unknownReading(c)];
       const u = c.R / 10;
       const pos = Math.max(0, Math.min(100, num(c.pct, 100))) / 100;
       const drop = Math.max(1.2, 8 * u * pos);
@@ -3453,28 +4595,76 @@
   };
 
   /* ---- laundry ---- */
+  /* The bezel and glass stay still. Only the asymmetric reflection from
+   * the turning drum moves, and only when motion and detail are enabled. */
+  function washerFace(c, w, h, top) {
+    const x = c.cx, y = c.cy + h * 0.09, t = c.cy - h * 0.371;
+    const r = Math.min(w, h) * (top ? 0.26 : 0.326);
+    const n = [vent(c, x - w * 0.39, t - r * 0.108, w * 0.29, r * 0.216),
+      indicator(c, x + w * 0.31, t, r * 0.145)];
+    if (top) n.push(mk('rect', { x: x - w * 0.416, y: y - h * 0.319, width: w * 0.832,
+      height: h * 0.638, rx: r * 0.41, stroke: c.glyph, 'stroke-width': r * 0.12, fill: 'none' }));
+    n.push(mk('circle', { cx: x, cy: y, r, fill: c.relief ? 'url(#fpsChrome)' : c.glyph,
+      stroke: c.line, 'stroke-width': r * 0.11 }));
+    if (!c.relief) {
+      n.push(dot(c, x, y, r * 0.69, c.fill), dot(c, x, y, r * 0.42, c.glyph));
+      return n;
+    }
+    n.push(dot(c, x, y, r * 0.79, '#172739'),
+      dot(c, x, y, r * 0.67, c.on ? '#307a94' : '#40596f'),
+      mk('path', { d: `M${x - r * 0.6} ${y + r * 0.14}q${r * 0.3} ${-r * 0.29} ${r * 0.6} 0t${r * 0.6} 0a${r * 0.62} ${r * 0.62} 0 0 1 ${-r * 1.2} 0Z`,
+        fill: c.on ? '#91e6f7' : '#a3becf', opacity: c.on ? 0.95 : 0.48,
+        ...(c.spin ? { class: 'fps-spin', style: `--fps-o:${x}px ${y}px;--fps-d:2.4s` } : {}) }),
+      dot(c, x, y, r * 0.72, 'url(#fpsLens)'),
+      dot(c, x + w * 0.055, t, r * 0.198, 'url(#fpsChrome)'),
+      mk('path', { d: `M${x - r * 0.48} ${y - r * 0.18}Q${x - r * 0.4} ${y - r * 0.46} ${x - r * 0.12} ${y - r * 0.52}`,
+        stroke: '#f2fbff', 'stroke-width': r * 0.11, 'stroke-linecap': 'round', fill: 'none' }));
+    return n;
+  }
+
+  function washer(c, top) {
+    const w = c.R * (top ? 1.7 : 1.8), h = c.R * (top ? 2 : 1.9);
+    return [...appliance(c, w, h), ...washerFace(c, w, h, top)];
+  }
+
   MARKERS.laundry = {
-    frontload: (c) => {
-      const u = c.R / 10;
-      return [boxBody(c, c.R * 1.8, c.R * 1.9, 1.2 * u), mk('circle', { cx: c.cx, cy: c.cy + 0.6 * u, r: c.R * 0.5, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3, class: c.spin ? 'fps-spin' : null, style: c.spin ? `--fps-o:${c.cx}px ${c.cy + 0.6 * u}px;--fps-d:2.4s` : null }), ln(c, c.cx - c.R * 0.7, c.cy - c.R * 0.68, c.cx + c.R * 0.2, c.cy - c.R * 0.68, 1.1)];
+    frontload(c) {
+      if (c.device !== 'dryer') return washer(c, false);
+      const n = appliance(c, c.R * 1.8, c.R * 1.9);
+      n.push(dialPath(c, 'M-6-6h5M4-6h1', 1.6),
+        dot(c, c.cx, c.cy + c.R * 0.16, c.R * 0.59, c.relief ? '#392c39' : c.glyph),
+        dialPath(c, 'M-3 4q-1-1 0-2t0-2M0 5q-1-2 0-3t0-3M3 4q-1-1 0-2t0-2', 1.2, 'none', c.relief ? '#ffcc86' : c.fill));
+      if (c.relief) n.push(dot(c, c.cx, c.cy + c.R * 0.16, c.R * 0.59, 'url(#fpsLens)'));
+      return n;
     },
-    toploaded: (c) => {
-      const u = c.R / 10;
-      return [boxBody(c, c.R * 1.7, c.R * 2, 1.2 * u), ln(c, c.cx - c.R * 0.75, c.cy - c.R * 0.5, c.cx + c.R * 0.75, c.cy - c.R * 0.5, 1.2), mk('circle', { cx: c.cx, cy: c.cy + c.R * 0.3, r: c.R * 0.42, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 })];
-    },
+    toploaded: c => washer(c, true),
     dishwasher: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 1.8, c.R * 1.9, 1.2 * u), ln(c, c.cx - c.R * 0.8, c.cy - c.R * 0.55, c.cx + c.R * 0.8, c.cy - c.R * 0.55, 1.2)];
-      for (let i = 0; i < 2; i++) n.push(ln(c, c.cx - c.R * 0.55, c.cy + i * c.R * 0.5, c.cx + c.R * 0.55, c.cy + i * c.R * 0.5, 1));
+      const r = c.R, x = c.cx, y = c.cy;
+      const detailed = hasFinish(c);
+      const n = detailed ? appliance(c, r * 1.8, r * 1.9) : [boxBody(c, r * 1.8, r * 1.9, r * 0.12)];
+      n.push(ln(c, x - r * 0.8, y - r * 0.5, x + r * 0.8, y - r * 0.5, r * 0.095),
+        ln(c, x - r * 0.48, y - r * 0.73, x + r * 0.18, y - r * 0.73, r * 0.15),
+        detailed ? indicator(c, x + r * 0.58, y - r * 0.73, r * 0.09) : dot(c, x + r * 0.58, y - r * 0.73, r * 0.09));
+      // Plates standing in the lower basket.
+      for (const f of [-0.42, 0, 0.42]) {
+        n.push(mk('ellipse', { cx: x + r * f, cy: y + r * 0.18, rx: r * 0.2, ry: r * 0.42,
+          fill: detailed ? '#edf6fc' : 'none', stroke: c.glyph, 'stroke-width': r * 0.095 }));
+      }
+      n.push(d(c, `M${x - r * 0.71} ${y + r * 0.38}l${r * 0.12} ${r * 0.28}h${r * 1.18}l${r * 0.12} ${-r * 0.28}`, r * 0.13));
       return n;
     },
   };
 
   /* ---- robot / air ---- */
   MARKERS.robot = {
-    round: (c) => {
-      const u = c.R / 10;
-      return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: 'none', stroke: c.glyph, 'stroke-width': 1.2 }), dot(c, c.cx, c.cy - c.R * 0.6, 1 * u)];
+    round(c) {
+      const mop = c.device === 'mop_robot';
+      const n = [body(c), dialPath(c, 'M-7-3A7.6 7.6 0 0 1 7-3', 1.6),
+        dot(c, c.cx, c.cy - c.R * 0.19, c.R * 0.28, c.relief ? '#23334a' : c.glyph)];
+      if (mop) n.push(dialPath(c, 'M-6 3H6Q0 12-6 3Z', 0.9, c.relief ? '#77c9e7' : c.glyph));
+      else n.push(dialPath(c, 'M-5 4Q0 7 5 4', 1.55));
+      if (c.relief) n.push(dot(c, c.cx, c.cy - c.R * 0.19, c.R * 0.18, 'url(#fpsLens)'));
+      return n;
     },
     dock: (c) => {
       const u = c.R / 10;
@@ -3484,12 +4674,11 @@
       const u = c.R / 10;
       return face(c, [body(c), d(c, `M ${c.cx - 4.4 * u} ${c.cy + 3 * u} l ${4 * u} ${-4.4 * u} l ${4.4 * u} 0`, 1.4), rect(c, c.cx + 2.4 * u, c.cy - 3 * u, 3 * u, 3.2 * u, { rx: 0.6 * u })]);
     },
-    purifier: (c) => {
-      const u = c.R / 10;
-      const n = [boxBody(c, c.R * 1.2, c.R * 2, 2 * u)];
-      for (let i = -1; i <= 1; i++) n.push(d(c, `M ${c.cx + i * 2 * u} ${c.cy + 1 * u} q ${1.6 * u} ${-2.4 * u} 0 ${-4.4 * u}`, 1.1, c.spin));
-      return n;
-    },
+    purifier: c => [
+      boxBody(c, c.R * 1.35, c.R * 2, c.R * 0.24),
+      dialPath(c, 'M-4-6H4M-4 2H4M-4 5H4', 1.4),
+      indicator(c, c.cx, c.cy - c.R * 0.2, c.R * 0.14),
+    ],
     mower: (c) => {
       const u = c.R / 10;
       return face(c, [
@@ -3523,66 +4712,106 @@
     },
   };
 
+  // Local coordinates for fittings on equipment and symbols on round housings.
+  function plantPath(c, path, stroke, width, fill = 'none') {
+    return mk('path', { d: path, stroke, 'stroke-width': width, fill, 'stroke-linejoin': 'round',
+      transform: `translate(${c.X} ${c.Y}) scale(${c.W / 100} ${c.H / 100})` });
+  }
+
+  function waterRipples({ x, y, width, height }) {
+    return plantPath({ X: x, Y: y, W: width, H: height },
+      'M35 29q7 -5 14 0t14 0t14 0M19 64q8 -5 16 0t16 0t16 0M46 76q8 -5 16 0t16 0', '#acf2fb', 2.5);
+  }
+
+  function instrument(c, shell, ...details) {
+    const n = [shell];
+    if (hasFinish(c)) n.push(mk(shell.tag, { ...shell.attrs, stroke: 'none', 'pointer-events': 'none',
+      fill: shell.tag === 'circle' ? 'url(#fpsLens)' : 'url(#fpsFold)' }));
+    return n.concat(details);
+  }
+
+  function dialPath(c, path, width = 1.4, fill = 'none', stroke = c.glyph) {
+    return mk('path', { d: path, fill, stroke, 'stroke-width': width, 'stroke-linejoin': 'round',
+      'stroke-linecap': 'round', transform: `translate(${c.cx} ${c.cy}) scale(${c.R / 10})` });
+  }
+
   /* ---- energy ---- */
   MARKERS.energy = {
-    bolt: (c) => {
-      const u = c.R / 10;
-      return [body(c), d(c, `M ${c.cx + 1.4 * u} ${c.cy - 5.4 * u} L ${c.cx - 3 * u} ${c.cy + 0.6 * u} L ${c.cx + 0.4 * u} ${c.cy + 0.6 * u} L ${c.cx - 1 * u} ${c.cy + 5.4 * u} L ${c.cx + 3.4 * u} ${c.cy - 0.8 * u} L ${c.cx} ${c.cy - 0.8 * u} Z`, 1.2)];
+    bolt(c) {
+      return instrument(c, body(c), dialPath(c, 'M2 -6.8L-4 1H0L-2 6.8L4 -1H0Z',
+        1.2, c.on ? c.accent : c.glyph));
     },
-    meter: (c) => {
+    meter(c) {
       const u = c.R / 10;
-      const n = [boxBody(c, c.R * 1.7, c.R * 1.9, 1.4 * u), mk('circle', { cx: c.cx, cy: c.cy - c.R * 0.4, r: c.R * 0.4, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 })];
-      n.push(rect(c, c.cx - c.R * 0.6, c.cy + c.R * 0.28, c.R * 1.2, c.R * 0.42, { 'stroke-width': 1 }));
+      if (c.device === 'pressure_sensor') return instrument(c, body(c),
+        dialPath(c, 'M-5 4A6.4 6.4 0 1 1 5 4M-5 0H-4M5 0H4M0 -5V-4M0 0L-3 -3M-2 4H2V7H-2Z',
+          1.25, c.relief ? 'url(#fpsBowl)' : 'none'), dot(c, c.cx, c.cy, u * 1.5));
+      const n = instrument(c, boxBody(c, 17 * u, 19 * u, 1.4 * u),
+        dialPath(c, 'M-5 0A5 5 0 0 1 5 0ZM0 0L2 -3M-6 3H6V7H-6Z', 1.1));
+      if (c.relief) n.push(dialPath(c, 'M-3 4V6M0 4V6M3 4V6', 1.4));
       return n;
     },
-    battery: (c) => {
+    battery(c) {
       const u = c.R / 10;
       const lvl = Math.max(0, Math.min(100, num(c.pct, 70))) / 100;
-      const w = c.R * 1.1, h = c.R * 1.8;
-      const x = c.cx - w / 2, y = c.cy - h / 2 + 1 * u;
-      return [
-        boxBody(c, w, h, 1 * u),
-        mk('rect', { x: c.cx - 1.6 * u, y: y - 2.4 * u, width: 3.2 * u, height: 1.6 * u, rx: 0.5 * u, fill: c.line }),
-        mk('rect', { x: x + 1.4, y: y + h - (h - 2.8) * lvl - 1.4, width: w - 2.8, height: Math.max(1, (h - 2.8) * lvl), fill: c.on ? c.accent : c.glyph, opacity: 0.4, rx: 0.8 }),
-      ];
+      const depth = 15 * u * lvl;
+      if (c.device === 'ups') return instrument(c, boxBody(c, 17 * u, 18 * u, 1.5 * u),
+        dialPath(c, 'M-6 -6H0V-1H-6ZM-6 3H0M-6 6H0', 1.3),
+        mk('rect', { x: c.cx + 2 * u, y: c.cy + 7.5 * u - depth, width: 4.5 * u, height: depth,
+          fill: c.on ? c.accent : c.glyph, opacity: 0.85, rx: u }));
+      const n = instrument(c, boxBody(c, 11 * u, 18 * u, u),
+        mk('rect', { x: c.cx - 2 * u, y: c.cy - 11 * u, width: 4 * u, height: 2 * u, rx: 0.5 * u, fill: c.line }),
+        mk('rect', { x: c.cx - 4 * u, y: c.cy + 7.5 * u - depth, width: 8 * u, height: depth,
+          fill: c.on ? c.accent : c.glyph, opacity: 0.8, rx: 0.8 * u }));
+      if (c.relief) n.push(dialPath(c, 'M-4 -3.75H4M-4 0H4M-4 3.75H4', 0.8, 'none', c.fill));
+      return n;
     },
-    inverter: (c) => {
+    inverter(c) {
       const u = c.R / 10;
-      return [boxBody(c, c.R * 1.6, c.R * 1.9, 1.2 * u), d(c, `M ${c.cx - 3.4 * u} ${c.cy + 1 * u} q ${1.7 * u} ${-4 * u} ${3.4 * u} 0 q ${1.7 * u} ${4 * u} ${3.4 * u} 0`, 1.3)];
+      const n = instrument(c, boxBody(c, 16 * u, 19 * u, 1.2 * u),
+        dialPath(c, 'M-5 -1Q-2.5 -7 0 -1T5 -1', 1.6));
+      if (c.relief) n.push(dialPath(c, 'M-4 4H4M-4 6H4', 1), indicator(c, 4 * u + c.cx, c.cy - 6 * u, u));
+      return n;
     },
   };
 
   /* ---- valve ---- */
   MARKERS.valve = {
-    gate: (c) => {
-      const u = c.R / 10;
-      return [body(c), mk('path', { d: `M ${c.cx - 4.4 * u} ${c.cy - 3.2 * u} L ${c.cx - 4.4 * u} ${c.cy + 3.2 * u} L ${c.cx} ${c.cy} Z`, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), mk('path', { d: `M ${c.cx + 4.4 * u} ${c.cy - 3.2 * u} L ${c.cx + 4.4 * u} ${c.cy + 3.2 * u} L ${c.cx} ${c.cy} Z`, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), ln(c, c.cx, c.cy, c.cx, c.cy - 4.6 * u, 1.3)];
+    gate(c) {
+      const fill = c.relief ? 'url(#fpsChrome)' : 'none';
+      return instrument(c, body(c), dialPath(c, 'M-6 -2L6 6V-2L-6 6ZM0 2V-5M-3 -5H3', 1.3, fill));
     },
-    ball: (c) => {
-      const u = c.R / 10;
-      return [body(c), mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.46, fill: 'none', stroke: c.glyph, 'stroke-width': 1.3 }), ln(c, c.cx - c.R * 0.9, c.cy, c.cx + c.R * 0.9, c.cy, 1.2), ln(c, c.cx, c.cy - c.R * 0.46, c.cx, c.cy - c.R, 1.4)];
-    },
-    solenoid: (c) => {
-      const u = c.R / 10;
-      const n = [body(c), ln(c, c.cx - c.R * 0.9, c.cy + 2 * u, c.cx + c.R * 0.9, c.cy + 2 * u, 1.3)];
-      for (let i = 0; i < 3; i++) n.push(mk('circle', { cx: c.cx - 2.2 * u + i * 2.2 * u, cy: c.cy - 2 * u, r: 1.4 * u, fill: 'none', stroke: c.glyph, 'stroke-width': 1.1 }));
+    ball(c) {
+      const n = instrument(c, body(c), dialPath(c, 'M-8 0H8', 3),
+        mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.48, fill: c.relief ? 'url(#fpsChrome)' : c.fill,
+          stroke: c.glyph, 'stroke-width': c.R * 0.12 }));
+      const lever = c.on ? 'M0 0H8' : 'M0 0V-8';
+      n.push(dialPath(c, lever, 3.2), dialPath(c, lever, 1.5, 'none', c.on ? c.accent : c.fill));
       return n;
+    },
+    solenoid(c) {
+      if (c.device === 'sprinkler') return instrument(c, body(c),
+        dialPath(c, 'M-5 6H5M0 6V1M-2 1H2', 2),
+        dialPath(c, 'M-1 -1Q-4 -6 -7 -2M1 -1Q4 -6 7 -2M0 -3V-7', 1.5,
+          'none', c.on ? c.accent : c.glyph));
+      return instrument(c, body(c), dialPath(c, 'M-7 4H7M0 4V1M-5 -5H5V1H-5Z',
+        1.4, c.relief ? 'url(#fpsChrome)' : 'none'), dialPath(c, 'M-4 0L-2 -4M-1 0L1 -4M2 0L4 -4', 1));
     },
   };
 
   /* ---- solar ---- */
   MARKERS.solar = {
-    panel: (c) => {
-      const u = c.R / 10;
-      const n = [mk('path', { d: `M ${c.cx - c.R} ${c.cy + c.R * 0.66} L ${c.cx - c.R * 0.6} ${c.cy - c.R * 0.66} L ${c.cx + c.R} ${c.cy - c.R * 0.66} L ${c.cx + c.R * 0.6} ${c.cy + c.R * 0.66} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.3, 'stroke-linejoin': 'round' })];
-      for (let i = 1; i <= 2; i++) n.push(ln(c, c.cx - c.R + i * c.R * 0.53, c.cy + c.R * 0.66, c.cx - c.R * 0.6 + i * c.R * 0.53, c.cy - c.R * 0.66, 1));
-      n.push(ln(c, c.cx - c.R * 0.8, c.cy, c.cx + c.R * 0.8, c.cy, 1));
+    panel(c) {
+      const n = instrument(c, dialPath(c, 'M-10 6.6L-6 -6.6H10L6 6.6Z', 1.3, c.fill, c.line),
+        dialPath(c, 'M-4.67 6.6L-0.67 -6.6M0.67 6.6L4.67 -6.6M-8 0H8', 0.9));
+      if (c.relief) n.push(dialPath(c, 'M-7 3L-1 -6H2L-6 6H-8Z', 0, '#ffffff40'));
       return n;
     },
-    array: (c) => {
-      const u = c.R / 10;
-      const one = (dy) => mk('path', { d: `M ${c.cx - c.R} ${c.cy + dy + c.R * 0.3} L ${c.cx - c.R * 0.75} ${c.cy + dy - c.R * 0.3} L ${c.cx + c.R} ${c.cy + dy - c.R * 0.3} L ${c.cx + c.R * 0.75} ${c.cy + dy + c.R * 0.3} Z`, fill: c.fill, stroke: c.line, 'stroke-width': 1.2, 'stroke-linejoin': 'round' });
-      return [one(-c.R * 0.42), one(c.R * 0.5)];
+    array(c) {
+      const n = instrument(c, dialPath(c, 'M-10 -1.2L-7.5 -7.2H10L7.5 -1.2ZM-10 8L-7.5 2H10L7.5 8Z',
+        1.2, c.fill, c.line));
+      if (c.relief) n.push(dialPath(c, 'M-4 -1.2L-1.5 -7.2M2 -1.2L4.5 -7.2M-4 8L-1.5 2M2 8L4.5 2', 0.9));
+      return n;
     },
   };
 
@@ -3590,7 +4819,8 @@
    * Every device that has no more specific family still gets variants here, so
    * "pick a look" is never an empty list. */
   MARKERS.sense = {
-    disc: (c) => [body(c)],
+    disc: c => c.device === 'mosquito_trap'
+      ? [boxBody(c, c.R * 1.6, c.R * 2, c.R * 0.18)] : [body(c)],
     tag: (c) => {
       const u = c.R / 10;
       return [boxBody(c, c.R * 1.9, c.R * 1.3, 3 * u)];
@@ -3602,228 +4832,254 @@
     diamond: (c) => [mk('path', { d: `M ${c.cx} ${c.cy - c.R} L ${c.cx + c.R} ${c.cy} L ${c.cx} ${c.cy + c.R} L ${c.cx - c.R} ${c.cy} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 })],
   };
 
-  /* ---- chandelier ----
-   * The one family here that reads `c.p` — every other marker's look is
-   * chosen by NAME (variant), never by a number on the item — because a
-   * chandelier's arm count is exactly the kind of thing a real one has a
-   * specific number of, the same reason a fan's blade count is a number and
-   * not five separate variants called "3 blades", "4 blades"... `count`
-   * already means "how many lamps for the lighting model to add up" for
-   * every fixture that has it (`lighting.js`), so reading it here for the
-   * arm count too means the drawing and the lumen total can never disagree
-   * about how many lights are on this one marker. */
+  // Keep the painted body first. Relief is one shared highlight over its
+  // silhouette, leaving the scheme or the emitted colour visible beneath.
+  function lampBody(c, shell, ...details) {
+    if (!c.relief) return [shell, ...details];
+    const lens = mk(shell.tag, { ...shell.attrs, fill: 'url(#fpsLens)', stroke: 'none' });
+    return [shell, lens, ...details];
+  }
+  const lampShade = (c, path) => mk('path', {
+    d: path, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2, 'stroke-linejoin': 'round',
+  });
+  const lampRim = (c, cx, cy, rx, ry) => mk('ellipse', {
+    cx, cy, rx, ry, fill: c.glyph, opacity: 0.72,
+  });
+
+  /* ---- chandelier ---- The arm count follows the item just as it does
+   * in the lighting model. Batch the glass highlights across all arms. */
   MARKERS.chandelier = {
     classic: (c) => {
       const n = Math.max(3, Math.min(12, Math.round(num(c.p.count, 6))));
-      const arm = c.R * 0.82;
-      const nodes = [dot(c, c.cx, c.cy, c.R * 0.2, c.line)];
+      const arm = c.R * 0.79, r = c.R * (n > 10 ? 0.15 : 0.2);
+      const nodes = lampBody(c, body(c, { r: c.R * 0.24 }));
+      let glints = '';
       for (let i = 0; i < n; i++) {
         const a = (c.facing + (i * 360) / n) * Math.PI / 180;
-        const ex = c.cx + Math.cos(a) * arm, ey = c.cy + Math.sin(a) * arm;
-        nodes.push(ln(c, c.cx, c.cy, ex, ey, 1));
-        nodes.push(mk('circle', { cx: ex, cy: ey, r: c.R * 0.17, fill: c.on ? c.accent : c.fill, stroke: c.line, 'stroke-width': 1, opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1 }));
+        const dx = Math.cos(a) * arm, dy = Math.sin(a) * arm;
+        const x = c.cx + dx, y = c.cy + dy;
+        nodes.push(ln(c, c.cx + dx * 0.3, c.cy + dy * 0.3, x, y, Math.max(0.7, c.R * 0.11)));
+        nodes.push(mk('circle', { cx: x, cy: y, r, fill: c.on ? c.accent : c.fill, stroke: c.line, 'stroke-width': 1, opacity: c.on ? 0.4 + 0.6 * num(c.bright, 1) : 1 }));
+        if (c.relief) glints += `M${x - r * 0.48} ${y}q0 ${-r * 0.48} ${r * 0.48} ${-r * 0.48}`;
       }
+      if (c.relief) nodes.push(mk('path', { d: glints, fill: 'none', stroke: '#fff', 'stroke-width': r * 0.46, 'stroke-linecap': 'round', opacity: 0.64 }));
       return nodes;
     },
-    /* A drum shade with the arms' lamps peeking out along its lower rim —
-     * the modern-fixture answer to the classic candle-arm frame above. */
     drum: (c) => {
       const n = Math.max(3, Math.min(10, Math.round(num(c.p.count, 5))));
-      const w = c.R * 1.5, h = c.R * 1.05;
-      const nodes = [boxBody(c, w, h, c.R * 0.12)];
+      const { cx: x, cy: y, R: r } = c;
+      const nodes = lampBody(c, boxBody(c, r * 1.7, r, r * 0.17));
+      if (c.relief) nodes.push(
+        d(c, `M${x - r * 0.59} ${y - r * 0.5}L${x} ${y - r * 0.95} ${x + r * 0.59} ${y - r * 0.5}`, r * 0.1),
+        lampRim(c, x, y + r * 0.43, r * 0.82, r * 0.16),
+      );
       for (let i = 0; i < n; i++) {
-        const t = n === 1 ? 0.5 : i / (n - 1);
-        const x = c.cx - w / 2 + 0.14 * w + t * 0.72 * w;
-        nodes.push(bulbDot(c, x, c.cy + h / 2 - c.R * 0.08, c.R * 0.09));
+        const dx = (i / (n - 1) - 0.5) * r * 1.28;
+        nodes.push(bulbDot(c, x + dx, y + r * 0.49, r * Math.min(0.13, 0.58 / (n - 1))));
       }
       return face(c, nodes);
     },
   };
 
-  /* ---- pendant ---- a light hung from a cord, the cord itself part of what
-   * says "hanging fixture" rather than "ceiling fixture" at a glance.
-   *
-   * Every variant turns with `facing`. The cord enters from one side and the
-   * lamp sits off that axis, so a pendant over a run of worktop reads wrong
-   * unless it can be turned to follow it — and `cluster` is a LINE of fittings,
-   * where which way the line runs is most of the information. */
+  /* ---- pendant ---- A cord and ferrule suspend each shade. */
+  function pendant(c, shade, top, bulbY, radius, rimWidth) {
+    const { cx: x, cy: y, R: r } = c;
+    const nodes = lampBody(c, shade, ln(c, x, y - r, x, y + r * top, r * 0.12));
+    if (c.relief) {
+      nodes.push(ln(c, x - r * 0.1, y + r * top, x + r * 0.1, y + r * top, r * 0.2));
+      if (rimWidth) nodes.push(lampRim(c, x, y + r * (bulbY - 0.09), rimWidth * r, r * 0.11));
+    }
+    nodes.push(bulbDot(c, x, y + r * bulbY, radius * r));
+    return face(c, nodes);
+  }
   MARKERS.pendant = {
-    dome: (c) => face(c, [
-      ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.42, 1.2),
-      mk('path', { d: `M ${c.cx - c.R * 0.78} ${c.cy - c.R * 0.1} A ${c.R * 0.78} ${c.R * 0.55} 0 0 1 ${c.cx + c.R * 0.78} ${c.cy - c.R * 0.1}`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      ln(c, c.cx - c.R * 0.78, c.cy - c.R * 0.1, c.cx + c.R * 0.78, c.cy - c.R * 0.1, 1.3),
-      bulbDot(c, c.cx, c.cy + c.R * 0.14, c.R * 0.15),
-    ]),
-    drum: (c) => face(c, [
-      ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.5, 1.2),
-      boxBody(c, c.R * 1.05, c.R * 0.85, c.R * 0.1),
-      bulbDot(c, c.cx, c.cy + c.R * 0.42, c.R * 0.14),
-    ]),
-    globe: (c) => face(c, [
-      ln(c, c.cx, c.cy - c.R, c.cx, c.cy - c.R * 0.6, 1.2),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.6, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      bulbDot(c, c.cx, c.cy, c.R * 0.24),
-    ]),
-    /* Several small pendants at staggered heights on one line — the kitchen-
-     * island look, and `count` earns its keep again: this is one item on the
-     * plan drawing several fittings, which is exactly what the lighting
-     * model already assumed "count" meant for a fixture like this. */
+    dome: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      const shade = lampShade(c, `M${x - r * 0.83} ${y + r * 0.33}a${r * 0.83} ${r * 0.78} 0 0 1 ${r * 1.66} 0Z`);
+      return pendant(c, shade, -0.45, 0.42, 0.22, 0.83);
+    },
+    drum: (c) => pendant(c, boxBody(c, c.R * 1.24, c.R * 0.92, c.R * 0.1), -0.46, 0.55, 0.17, 0.61),
+    globe: (c) => pendant(c, body(c, { r: c.R * 0.67 }), -0.67, 0, 0.28),
+    // A single rail supports staggered globes. Narrow them to fit a full set.
     cluster: (c) => {
       const n = Math.max(2, Math.min(6, Math.round(num(c.p.count, 3))));
       const nodes = [];
-      const span = c.R * 1.5;
+      const span = c.R * 1.5, r = Math.min(c.R * 0.25, span * 0.42 / (n - 1));
+      let glints = '';
       for (let i = 0; i < n; i++) {
-        const t = n === 1 ? 0.5 : i / (n - 1);
-        const x = c.cx - span / 2 + span * t;
-        const dy = Math.sin(t * Math.PI) * c.R * 0.35;
-        nodes.push(ln(c, x, c.cy - c.R, x, c.cy - c.R * 0.35 + dy, 1));
-        nodes.push(mk('circle', { cx: x, cy: c.cy + dy, r: c.R * 0.24, fill: c.fill, stroke: c.line, 'stroke-width': 1.2 }));
-        nodes.push(bulbDot(c, x, c.cy + dy, c.R * 0.09));
+        const t = i / (n - 1);
+        const x = c.cx + span * (t - 0.5), y = c.cy + Math.sin(t * Math.PI) * c.R * 0.45;
+        nodes.push(body(c, { cx: x, cy: y, r, 'stroke-width': Math.min(1.2, r * 0.5) }));
+        nodes.push(ln(c, x, c.cy - c.R * 0.88, x, y - r, c.R * 0.09));
+        nodes.push(bulbDot(c, x, y, r * 0.43));
+        if (c.relief) glints += `M${x - r} ${y}a${r} ${r} 0 0 1 ${r * 2} 0Z`;
       }
+      if (c.relief) nodes.push(
+        ln(c, c.cx - span * 0.6, c.cy - c.R * 0.88, c.cx + span * 0.6, c.cy - c.R * 0.88, c.R * 0.16),
+        mk('path', { d: glints, fill: 'url(#fpsLens)' }),
+      );
       return face(c, nodes);
     },
   };
 
-  /* ---- floor_lamp ---- a pole from the floor to a shade, drawn tall rather
-   * than round: at a glance this is the one fixture that isn't overhead.
-   *
-   * Both variants turn with `facing`; `arc` reaches to ONE side, so which side
-   * is the whole reason you would put one behind a particular chair. */
+  /* ---- floor_lamp ---- A broad upward bowl or a low dome on a swept arm. */
   MARKERS.floor_lamp = {
-    torchiere: (c) => face(c, [
-      ln(c, c.cx, c.cy + c.R * 0.92, c.cx, c.cy - c.R * 0.35, 1.4),
-      mk('ellipse', { cx: c.cx, cy: c.cy + c.R * 0.92, rx: c.R * 0.42, ry: c.R * 0.12, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }),
-      mk('path', { d: `M ${c.cx - c.R * 0.5} ${c.cy - c.R * 0.35} L ${c.cx - c.R * 0.28} ${c.cy - c.R * 0.88} L ${c.cx + c.R * 0.28} ${c.cy - c.R * 0.88} L ${c.cx + c.R * 0.5} ${c.cy - c.R * 0.35} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      bulbDot(c, c.cx, c.cy - c.R * 0.6, c.R * 0.13),
-    ]),
-    /* A curved arm reaching up and over — the swept overhead shade is the
-     * whole visual difference from a torchiere's straight pole. */
+    torchiere: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      const shade = lampShade(c, `M${x - r * 0.68} ${y - r * 0.75}h${r * 1.36}Q${x} ${y + r * 0.32} ${x - r * 0.68} ${y - r * 0.75}Z`);
+      return face(c, lampBody(c, shade,
+        ln(c, x, y + r * 0.86, x, y - r * 0.22, r * 0.16),
+        lampRim(c, x, y + r * 0.86, r * 0.46, r * 0.14),
+        ...(c.relief ? [lampRim(c, x, y - r * 0.75, r * 0.68, r * 0.13)] : []),
+        bulbDot(c, x, y - r * 0.79, r * 0.18),
+      ));
+    },
     arc: (c) => {
-      const headX = c.cx + c.R * 0.55, headY = c.cy - c.R * 0.85;
-      return face(c, [
-        mk('ellipse', { cx: c.cx - c.R * 0.35, cy: c.cy + c.R * 0.92, rx: c.R * 0.4, ry: c.R * 0.11, fill: 'none', stroke: c.line, 'stroke-width': 1.2 }),
-        mk('path', { d: `M ${c.cx - c.R * 0.35} ${c.cy + c.R * 0.9} Q ${c.cx - c.R * 0.35} ${c.cy - c.R * 0.7} ${headX} ${headY}`, fill: 'none', stroke: c.line, 'stroke-width': 1.4 }),
-        mk('circle', { cx: headX, cy: headY, r: c.R * 0.24, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-        bulbDot(c, headX, headY, c.R * 0.1),
-      ]);
+      const { cx: x, cy: y, R: r } = c;
+      const hx = x + r * 0.54, hy = y - r * 0.31;
+      const shade = lampShade(c, `M${hx - r * 0.4} ${hy}a${r * 0.4} ${r * 0.46} 0 0 1 ${r * 0.8} 0Z`);
+      return face(c, lampBody(c, shade,
+        d(c, `M${x - r * 0.5} ${y + r * 0.86}Q${x - r * 0.5} ${y - r * 1.16} ${hx} ${hy - r * 0.46}`, r * 0.16),
+        lampRim(c, x - r * 0.5, y + r * 0.86, r * 0.42, r * 0.14),
+        ...(c.relief ? [lampRim(c, hx, hy, r * 0.4, r * 0.08)] : []),
+        bulbDot(c, hx, hy + r * 0.08, r * 0.16),
+      ));
     },
   };
 
-  /* ---- spot ---- the recessed downlight, and the most common fitting in most
-   * houses by a wide margin.
-   *
-   * It shared the generic disc-and-bulb-glyph with seven other fixture types
-   * until now, which meant a ceiling full of downlights read as a ceiling full
-   * of light bulbs — and on a plan a downlight is not a bulb, it is a trim ring
-   * seen from below. The five lamp families above were split out for exactly
-   * this reason; this is the sixth and the one that mattered most.
-   *
-   * Every variant is drawn in terms of `R`, never fixed px, so a resized marker
-   * keeps its proportions instead of stranding a glyph in a big circle. */
+  /* ---- spot ---- Recessed and gimbal lamps have a shadowed reflector
+   * around a smaller lens. Keep the outer trim painted in the chosen finish. */
+  function reflector(c, y, r) {
+    return mk('circle', {
+      cx: c.cx, cy: y, r, fill: c.glyph, 'fill-opacity': 0.24,
+      stroke: c.glyph, 'stroke-width': c.R * 0.13, 'stroke-opacity': 0.8,
+    });
+  }
+  function glassEdge(c, y, r) {
+    return mk('path', {
+      d: `M${c.cx - r} ${y}a${r} ${r} 0 0 1 ${r} ${-r}`,
+      fill: 'none', stroke: '#fff', opacity: 0.72, 'stroke-width': r * 0.22, 'stroke-linecap': 'round',
+    });
+  }
   MARKERS.spot = {
-    /* Trim ring, inner reflector ring, lamp. The standard ceiling symbol. */
-    recessed: (c) => [
-      body(c),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.56, fill: 'none', stroke: c.glyph, 'stroke-width': 0.9, opacity: 0.75 }),
-      bulbDot(c, c.cx, c.cy, c.R * 0.3),
-    ],
-    /* Adjustable: the lamp sits off-centre toward where it is aimed, and the
-     * whole thing turns with `facing`, so a wall-washer aimed at the art reads
-     * as aimed rather than as another identical dot. */
-    gimbal: (c) => face(c, [
-      body(c),
-      mk('circle', { cx: c.cx, cy: c.cy - c.R * 0.2, r: c.R * 0.46, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.4 : 1 }),
-      bulbDot(c, c.cx, c.cy - c.R * 0.2, c.R * 0.24),
-    ]),
-    /* Surface mounted: no recess, so the plate reads as sitting proud — a
-     * collar OUTSIDE the body rather than a reflector inside it. */
-    surface: (c) => [
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.62, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.95, fill: 'none', stroke: c.line, 'stroke-width': 1, opacity: 0.6 }),
-      bulbDot(c, c.cx, c.cy, c.R * 0.28),
-    ],
-    /* Narrow-beam COB: a deep can, so the aperture is small against a wide
-     * trim and the lamp is a tight point. */
-    cob: (c) => [
-      body(c),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.7, fill: 'none', stroke: c.glyph, 'stroke-width': 0.8, opacity: 0.5 }),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.4, fill: 'none', stroke: c.glyph, 'stroke-width': 0.8, opacity: 0.7 }),
-      bulbDot(c, c.cx, c.cy, c.R * 0.17),
-    ],
+    recessed: (c) => lampBody(c, body(c),
+      reflector(c, c.cy, c.R * 0.65),
+      bulbDot(c, c.cx, c.cy, c.R * 0.34),
+      ...(c.relief ? [glassEdge(c, c.cy, c.R * 0.51)] : []),
+    ),
+    gimbal: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      const pivot = y - r * 0.24;
+      return face(c, lampBody(c, body(c),
+        ...(c.relief ? [d(c, `M${x - r * 0.84} ${pivot}h${r * 0.27}M${x + r * 0.57} ${pivot}h${r * 0.27}`, r * 0.16)] : []),
+        reflector(c, pivot, r * 0.54),
+        bulbDot(c, x, pivot, r * 0.29),
+        ...(c.relief ? [glassEdge(c, pivot, r * 0.42)] : []),
+      ));
+    },
+    /* The surface mount has a broad, proud diffuser and an outer collar. */
+    surface: (c) => lampBody(c, body(c, { r: c.R * 0.67 }),
+      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.93, fill: 'none', stroke: c.line, 'stroke-width': c.R * 0.13, opacity: 0.82 }),
+      bulbDot(c, c.cx, c.cy, c.R * 0.39),
+      ...(c.relief ? [glassEdge(c, c.cy, c.R * 0.51)] : []),
+    ),
+    /* Deep baffle and a pinpoint aperture on the narrow-beam COB. */
+    cob: (c) => lampBody(c, body(c),
+      reflector(c, c.cy, c.R * 0.69),
+      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.42, fill: c.glyph, opacity: 0.7 }),
+      bulbDot(c, c.cx, c.cy, c.R * 0.2),
+    ),
   };
 
-  /* ---- bollard ---- a short outdoor post light, drawn squat and grounded
-   * rather than round-and-floating like every ceiling fixture above.
-   *
-   * Both variants turn with `facing`. A bollard lines a path, and a row of them
-   * along a curving drive that all point the same way is drawn wrong — the
-   * lit aperture and the post silhouette both have an axis. */
+  /* ---- bollard ---- A wraparound window or an overhanging cap on a post. */
   MARKERS.bollard = {
-    cylinder: (c) => face(c, [
-      boxBody(c, c.R * 0.7, c.R * 1.75, c.R * 0.14),
-      mk('rect', { x: c.cx - c.R * 0.32, y: c.cy - c.R * 0.08, width: c.R * 0.64, height: c.R * 0.4, rx: c.R * 0.06, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.4 + 0.45 * num(c.bright, 1) : 0.4 }),
-    ]),
-    /* A domed cap head on a slim post — the mini street-lamp silhouette. */
-    dome_top: (c) => face(c, [
-      mk('line', { x1: c.cx, y1: c.cy + c.R * 0.85, x2: c.cx, y2: c.cy - c.R * 0.15, stroke: c.line, 'stroke-width': c.R * 0.22 }),
-      mk('path', { d: `M ${c.cx - c.R * 0.4} ${c.cy - c.R * 0.15} A ${c.R * 0.4} ${c.R * 0.32} 0 0 1 ${c.cx + c.R * 0.4} ${c.cy - c.R * 0.15} Z`, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      bulbDot(c, c.cx, c.cy - c.R * 0.28, c.R * 0.13),
-    ]),
+    cylinder: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      return face(c, lampBody(c, boxBody(c, r * 0.86, r * 1.8, r * 0.19),
+        rect(c, x - r * 0.4, y - r * 0.57, r * 0.8, r * 0.46, {
+          rx: r * 0.09, fill: c.on ? c.accent : c.glyph, 'stroke-width': r * 0.1,
+          opacity: c.on ? 0.4 + 0.45 * num(c.bright, 1) : 0.55,
+        }),
+        ...(c.relief ? [
+          lampRim(c, x, y - r * 0.8, r * 0.37, r * 0.095),
+          lampRim(c, x, y + r * 0.81, r * 0.44, r * 0.11),
+        ] : []),
+      ));
+    },
+    dome_top: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      const cap = lampShade(c, `M${x - r * 0.61} ${y - r * 0.4}a${r * 0.61} ${r * 0.5} 0 0 1 ${r * 1.22} 0Z`);
+      return face(c, lampBody(c, cap,
+        ln(c, x, y + r * 0.78, x, y - r * 0.06, r * 0.34),
+        bulbDot(c, x, y - r * 0.22, r * 0.25),
+        ...(c.relief ? [
+          ln(c, x - r * 0.34, y, x + r * 0.34, y, r * 0.12),
+          lampRim(c, x, y + r * 0.84, r * 0.36, r * 0.11),
+        ] : []),
+      ));
+    },
   };
 
-  /* ---- garden_spike ---- ground-mounted, so the spike itself is the detail
-   * that separates it from anything mounted on a wall or ceiling. */
+  /* ---- garden_spike ---- A pivoting head on a stake or a flush well light. */
   MARKERS.garden_spike = {
-    spot: (c) => face(c, [
-      mk('path', { d: `M ${c.cx} ${c.cy + c.R * 0.95} L ${c.cx - c.R * 0.16} ${c.cy + c.R * 0.35} L ${c.cx + c.R * 0.16} ${c.cy + c.R * 0.35} Z`, fill: c.line }),
-      mk('circle', { cx: c.cx, cy: c.cy + c.R * 0.05, r: c.R * 0.42, fill: c.fill, stroke: c.line, 'stroke-width': c.on ? 1.6 : 1.2 }),
-      mk('path', { d: `M ${c.cx - c.R * 0.28} ${c.cy - c.R * 0.35} L ${c.cx - c.R * 0.52} ${c.cy - c.R * 0.95} L ${c.cx + c.R * 0.52} ${c.cy - c.R * 0.95} L ${c.cx + c.R * 0.28} ${c.cy - c.R * 0.35} Z`, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.2 + 0.3 * num(c.bright, 1) : 0.3 }),
-      bulbDot(c, c.cx, c.cy - c.R * 0.02, c.R * 0.14),
-    ]),
-    /* Flush with the ground, uplighting only — no visible housing above
-     * grade at all, which is the entire point of one of these. */
-    well: (c) => [
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.55, fill: 'none', stroke: c.line, 'stroke-width': 1.6 }),
-      mk('circle', { cx: c.cx, cy: c.cy, r: c.R * 0.32, fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.35 + 0.55 * num(c.bright, 1) : 0.45 }),
-    ],
+    spot: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      const head = lampShade(c, `M${x - r * 0.5} ${y - r * 0.42}h${r}l${-r * 0.14} ${r * 0.69}q${-r * 0.36} ${r * 0.2} ${-r * 0.72} 0Z`);
+      return face(c, lampBody(c, head,
+        mk('path', { d: `M${x} ${y + r}l${-r * 0.2} ${-r * 0.67}h${r * 0.4}Z`, fill: c.line }),
+        mk('path', {
+          d: `M${x - r * 0.38} ${y - r * 0.42}l${-r * 0.32} ${-r * 0.56}h${r * 1.4}l${-r * 0.32} ${r * 0.56}Z`,
+          fill: c.on ? c.accent : c.glyph, opacity: c.on ? 0.2 + 0.3 * num(c.bright, 1) : 0.3,
+        }),
+        bulbDot(c, x, y - r * 0.4, r * 0.2),
+        ...(c.relief ? [ln(c, x - r * 0.46, y + r * 0.1, x + r * 0.46, y + r * 0.1, r * 0.15)] : []),
+      ));
+    },
+    well: (c) => {
+      const { cx: x, cy: y, R: r } = c;
+      return lampBody(c, body(c, { r: r * 0.82 }),
+        bulbDot(c, x, y, r * 0.44),
+        ...(c.relief ? [
+          d(c, `M${x - r * 0.67} ${y}h${r * 0.08}M${x + r * 0.59} ${y}h${r * 0.08}`, r * 0.14),
+          glassEdge(c, y, r * 0.31),
+        ] : []),
+      );
+    },
   };
 
-  /* ---- signage ---- an illuminated plaque or board mounted flush on a
-   * wall: a house number plate, a name board — anything backlit that
-   * identifies the place rather than lighting a room. Unlike every other
-   * fixture above, `R` here is HALF the sign's own WIDTH (`render.resize`
-   * is in feet, the same "a real footprint resizes to scale" convention a
-   * line fixture already uses), so a wider board draws as a wider plaque
-   * rather than a bigger dot. The two variants differ only in proportion —
-   * a number plate reads roughly square, a name board reads as a wide strip
-   * — because that is genuinely most of how the two are told apart on a
-   * plan; neither draws the actual text, which lives in the item's own
-   * "Label on the plan" name instead of a glyph nobody could read at scale. */
+  /* ---- signage ---- R and RY independently size the plaque. Use the short
+   * edge for trim, fixings and backlight so a long board keeps a thin rim. */
+  function signPanel(c, board) {
+    const { cx: x, cy: y } = c;
+    const w = c.R * 2, h = (c.RY === undefined ? c.R * (board ? 0.35 : 0.45) : c.RY) * 2;
+    const t = Math.min(w, h), radius = t * (board ? 0.12 : 0.18);
+    const nodes = lampBody(c, boxBody(c, w, h, radius));
+    if (c.on) {
+      const halo = t * 0.28;
+      nodes.push(rect(c, x - (w + halo) / 2, y - (h + halo) / 2, w + halo, h + halo, {
+        rx: radius + halo / 2, stroke: c.accent, 'stroke-width': halo, opacity: 0.12 + 0.2 * num(c.bright, 1),
+      }));
+    }
+    if (c.relief) {
+      const offset = w * 0.5 - t * 0.14;
+      nodes.push(dot(c, x - offset, y, t * 0.06), dot(c, x + offset, y, t * 0.06));
+    }
+    if (board) {
+      nodes.push(
+        ln(c, x - w * 0.29, y - h * 0.16, x + w * 0.29, y - h * 0.16, t * 0.16),
+        ln(c, x - w * 0.2, y + h * 0.18, x + w * 0.2, y + h * 0.18, t * 0.1),
+      );
+    } else {
+      nodes.push(
+        ln(c, x - w * 0.24, y, x - w * 0.09, y, t * 0.19),
+        ln(c, x + w * 0.09, y, x + w * 0.24, y, t * 0.19),
+      );
+    }
+    return face(c, nodes);
+  }
   MARKERS.signage = {
-    plate: (c) => {
-      const w = c.R * 2, h = (c.RY === undefined ? c.R * 0.45 : c.RY) * 2;
-      const t = Math.min(w, h);
-      return face(c, [
-        ...(c.on ? [mk('rect', { x: c.cx - w * 0.65, y: c.cy - h * 0.85, width: w * 1.3, height: h * 1.7, rx: t * 0.25, fill: c.accent, opacity: 0.12 + 0.2 * num(c.bright, 1) })] : []),
-        boxBody(c, w, h, t * 0.18),
-        ln(c, c.cx - w * 0.28, c.cy, c.cx - w * 0.06, c.cy, 1.6),
-        ln(c, c.cx + w * 0.06, c.cy, c.cx + w * 0.28, c.cy, 1.6),
-      ]);
-    },
-    /* Wider and flatter than a plate, with a second text line — the wash of
-     * light above a name board is drawn as one soft halo rather than the
-     * discrete spotlights that actually throw it, the same simplification
-     * `glow` already makes for every other lit fixture on the plan. */
-    board: (c) => {
-      const w = c.R * 2, h = (c.RY === undefined ? c.R * 0.35 : c.RY) * 2;
-      const t = Math.min(w, h);
-      return face(c, [
-        ...(c.on ? [mk('rect', { x: c.cx - w * 0.58, y: c.cy - h * 0.85, width: w * 1.16, height: h * 1.7, rx: t * 0.2, fill: c.accent, opacity: 0.1 + 0.2 * num(c.bright, 1) })] : []),
-        boxBody(c, w, h, t * 0.12),
-        ln(c, c.cx - w * 0.35, c.cy - h * 0.22, c.cx + w * 0.35, c.cy - h * 0.22, 1.3),
-        ln(c, c.cx - w * 0.22, c.cy + h * 0.28, c.cx + w * 0.22, c.cy + h * 0.28, 1),
-      ]);
-    },
+    plate: (c) => signPanel(c, false),
+    board: (c) => signPanel(c, true),
   };
 
   /* Which variant a family falls back to when a type or item names none. The
@@ -3842,6 +5098,142 @@
   /* The variants a family offers, for the editor's picker. */
   function variantsOf(family) {
     return MARKERS[family] ? Object.keys(MARKERS[family]) : [];
+  }
+
+  /* Devices that share a controller and a Look can have very different
+   * physical forms. Use the stock silhouette only for the matching Look,
+   * so a user-selected alternative keeps its own drawing. Paths use a
+   * 20-unit square and turn with the rest of the marker. */
+  const DEVICE_FACES = {
+    'fan.slim': {
+      air_curtain: ['M-10-6H10V2H-10Z', 'M-8-3H8V0H-8Z',
+        'M-6 5l-1 3M0 5v3M6 5l1 3', 'M-6-2H6'],
+    },
+    'alarm.smoke': {
+      gas: ['M-9-6Q-9-9-6-9H6Q9-9 9-6V6Q9 9 6 9H-6Q-9 9-9 6Z',
+        'M0-7C1-3 6-1 5 3A5 5 0 0 1-5 3Q-6-1 0-7Z', 'M0 0Q-4 4 0 5T0 0Z'],
+      heat_detector: ['M0-9A9 9 0 1 1-.01-9Z', '', 'M-5 5Q-6 3-4 1T-4-3M0 5Q-2 3 0 0T0-6M4 5Q3 3 5 1T5-3'],
+      co_sensor: ['M-9-7H9V7H-9Z', '', 'M-2-3Q-7-6-7 0T-2 3M1 0a2.5 4 0 1 0 5 0a2.5 4 0 1 0-5 0'],
+      co2_sensor: ['M-10-7H10V7H-10Z', '', 'M-4-3Q-8-6-8 0T-4 3M-2-1a2.3 3.3 0 1 0 4.6 0a2.3 3.3 0 1 0-4.6 0M5 1Q9-1 8 2L5 5H8'],
+    },
+    'lock.keypad': {
+      alarm_panel: ['M-9-8H9V8H-9Z', 'M-7-6H7V1H-7Z', 'M-5 5h1M0 5h1M5 5h1', 'M-4-3l2 2 4-4'],
+    },
+    'network.ap': {
+      remote_hub: ['M-8-6Q0-10 8-6V6Q0 10-8 6Z', 'M-6-2H6V4H-6Z', 'M-2-5h4', 'M-3 1h.2M0 1h.2M3 1h.2'],
+    },
+    'power.module': {
+      transformer: ['M-9-7H9V7H-9Z', '', 'M-6-4q5 1 0 3q5 1 0 3q5 1 0 3M6-4q-5 1 0 3q-5 1 0 3q-5 1 0 3M0-5V5'],
+    },
+    'power.symbol': {
+      air_compressor: ['M-5-3A5 5 0 0 0-5 7H5A5 5 0 0 0 5-3Z',
+        'M-5-3V-8H2V-3Z', 'M-4 7v2M5 7v2M-5 2h9M5-4V-7h2'],
+      generator: ['M-10-7H10V7H-10Z', 'M-8-5H0V5H-8Z','M3-3h4M3 0h4M3 3h4', 'M-3-3L-6 1H-2L-5 4'],
+    },
+    'heat.oven': {
+      oven: ['M-8-9H8Q9-9 9-8V8Q9 9 8 9H-8Q-9 9-9 8V-8Q-9-9-8-9Z',
+        'M-6-2H6V6H-6Z', 'M-5-5h.5M0-5h.5M5-5h.5M-4 0h8', 'M-4 4h8'],
+      microwave: ['M-9-7H9Q10-7 10-6V6Q10 7 9 7H-9Q-10 7-10 6V-6Q-10-7-9-7Z',
+        'M-8-5H3V5H-8Z', 'M6-3h1M6 0h1M6 3h1', 'M-6 1l3-4M-4 3l3-4'],
+      coffee: ['M-7-8Q-7-10-5-10H5Q7-10 7-8V8H8V10H-8V8H-7Z',
+        'M-5-3H5V7H-5Z', 'M-3-7H3M-4 1H2V3Q2 6-1 6T-4 3ZM2 2h1q3 0 0 2', 'M-1-3v2'],
+      air_fryer: ['M-7-5Q-7-9 0-9T7-5V6Q7 9 4 9H-4Q-7 9-7 6Z',
+        'M-5-6H5V-2H-5Z', 'M-6 1H6M0 1V6', 'M-2-4h4'],
+      rice_cooker: ['M-3-6V-9H3V-6Q9-6 9-1V4Q9 8 5 8H-5Q-9 8-9 4V-1Q-9-6-3-6Z',
+        'M-4 1H4V6H-4Z', 'M-9-2H9', 'M-1 3h2'],
+    },
+    'heat.boiler': {
+      kettle: ['M-6-5H3L6 4Q7 8 3 8H-5Q-9 8-8 4L-7 0L-10-5Z',
+        'M-4-3H0L1 5H-5Z', 'M-4-8H1M5-4Q12-5 8 2L6 4', 'M-4 2h4'],
+      geyser: ['M-7-6Q0-10 7-6V6Q0 10-7 6Z', 'M-2-4H2V0H-2Z',
+        'M-6 4H6M-3 8v2M3 8v2', 'M0-3v2'],
+    },
+    'heat.element': {
+      induction: ['M-9-8H9V8H-9Z', 'M-5-1a5 5 0 1 0 10 0a5 5 0 1 0-10 0',
+        'M-2 6h4', 'M-2-1a2 2 0 1 1 4 0a2 2 0 1 1-4 0'],
+      floor_heating: ['M-9-9H9V9H-9Z', '', 'M-6-5H4a2.5 2.5 0 0 1 0 5H-4a2.5 2.5 0 0 0 0 5H6'],
+    },
+    'heat.convector': {
+      towel_rail: ['M-7-9H7V9H-7Z', 'M-4-3H3V7H-4Z', 'M-7-5H7M-7 2h3M3 2h4', 'M-2 5H1'],
+    },
+    'cool.portable': {
+      freezer: ['M-7-9H7V9H-7Z', 'M-7-2H7V0H-7Z', 'M-4-6v1M-4 2v3'],
+      wine_cooler: ['M-7-9H7V9H-7Z', 'M-5-6H5V7H-5Z', 'M-4-2H4M-4 2H4', 'M-1-8H1'],
+      ice_maker: ['M-8-8H8V8H-8Z', 'M-6-5H6V6H-6Z', 'M-3-2l4-1 1 4-4 1Z', 'M-4 4h8'],
+    },
+    'network.server': {
+      nas: ['M-9-7H9V7H-9Z', 'M-6-5H-2V5H-6ZM0-5H4V5H0Z', 'M7-3v1', 'M-4 3v.1M2 3v.1'],
+      nvr: ['M-10-5H10V5H-10Z', 'M-8-2H2V2H-8Z', 'M6-1v2', 'M-6 0h6'],
+    },
+    'screen.box': {
+      console: ['M-9-6H9V6H-9Z', 'M-6-4H2V4H-6Z', 'M5 0h1M-4 0h4M-2-2v4'],
+    },
+    'contact.reed': {
+      glass_break: ['M-8-8H8V8H-8Z', '', 'M3-8L-2-1H2L-3 8M2-1L8-4M-2-1L-8-4'],
+    },
+  };
+
+  function deviceFace(c, [outline, inset, controls, detail]) {
+    const glass = c.relief ? '#213347' : c.glyph;
+    const ink = c.on ? '#85f5ea' : '#e8f2ff';
+    const nodes = [mk('path', { d: outline, fill: c.fill, stroke: c.line,
+      'stroke-linejoin': 'round', 'stroke-width': c.on ? 1.7 : 1.35 })];
+    if (hasFinish(c)) nodes.push(mk('path', { d: outline, fill: 'url(#fpsFold)' }));
+    if (inset) nodes.push(mk('path', { d: inset, fill: glass, opacity: c.relief ? 1 : 0.55 }));
+    nodes.push(d(c, controls, 1.65));
+    if (detail && c.relief) nodes.push(mk('path', { d: detail, stroke: ink, fill: 'none',
+      'stroke-width': 1.2, 'stroke-linecap': 'round', opacity: 0.84 }));
+    return [{ tag: 'g', attrs: { transform: `translate(${c.cx} ${c.cy}) scale(${c.R / 10})` }, children: nodes }];
+  }
+
+  // Top view. The flat back of the rail is exactly the rear of the
+  // footprint. Keep the canopy translucent above a separately drawn hob.
+  function wallHood(c, facing) {
+    const w = c.R * 2, h = 2 * num(c.RY, c.R * 0.48);
+    const x = c.cx - w / 2, y = c.cy - h / 2, u = Math.min(w / 3, h);
+    const detailed = hasFinish(c);
+    const metal = detailed ? 'url(#fpsChrome)' : c.fill;
+    const rim = c.unbound ? '#526575' : c.line;
+    const box = (left, top, width, height, fill, extra) => mk('rect', {
+      x: x + w * left, y: y + h * top, width: w * width, height: h * height, fill, ...extra,
+    });
+    const n = [
+      box(0, 0, 1, 1, '#75b7c9', { 'fill-opacity': 0.16, rx: u * 0.12 }),
+      mk('path', { d: `M${x} ${y}v${h * 0.84}q0 ${h * 0.14} ${u * 0.14} ${h * 0.14}h${w * 0.085}`
+        + `M${x + w} ${y}v${h * 0.84}q0 ${h * 0.14} ${-u * 0.14} ${h * 0.14}h${-w * 0.085}`,
+        stroke: rim, fill: 'none', 'stroke-width': u * 0.055 }),
+      box(0, 0, 1, 0.19, rim),
+      box(0.012, 0.025, 0.976, 0.115, metal),
+      box(0.405, 0.025, 0.19, 0.9, metal, {
+        stroke: rim, 'stroke-width': u * 0.05, rx: u * 0.07,
+      }),
+      box(0.421, 0.57, 0.158, 0.28, detailed ? '#223446' : c.glyph, { rx: u * 0.05 }),
+    ];
+    if (detailed) {
+      let vents = '';
+      for (const side of [0.044, 0.896]) {
+        for (let i = 0; i < 4; i++) vents += `M${x + w * side} ${y + h * (0.34 + i * 0.13)}h${w * 0.06}`;
+      }
+      n.push(mk('path', { d: vents, stroke: '#324653', opacity: 0.8, 'stroke-width': u * 0.055 }));
+    }
+    n.push(dot(c, c.cx, y + h * 0.71, u * 0.082, c.on ? '#7dfce1' : detailed ? '#bbceda' : c.fill));
+    return face({ ...c, facing }, n);
+  }
+
+  /* A single translucent overlay on the housing keeps live colours and
+   * schemes visible. Never cover a glyph or add a rim around fan blades. */
+  const HOUSINGS = new Set(['fan', 'camera', 'screen', 'speaker', 'heat', 'motion', 'contact',
+    'lock', 'alarm', 'plug', 'power', 'switch', 'network', 'cover', 'robot', 'thermostat', 'sense']);
+
+  function finishMarker(family, c, nodes) {
+    if (!c.relief || !HOUSINGS.has(family) || c.fill === 'none' || c.fill === 'transparent') return nodes;
+    const index = family === 'fan' && nodes[0]?.tag === 'g' ? 1 : 0;
+    const shell = nodes[index];
+    if (!shell || shell.attrs.fill !== c.fill || !['circle', 'rect', 'path'].includes(shell.tag)) return nodes;
+    const finish = shell.tag === 'circle' ? 'fpsLens' : 'fpsFold';
+    nodes.splice(index + 1, 0, mk(shell.tag, { ...shell.attrs, fill: `url(#${finish})`,
+      stroke: 'none', 'pointer-events': 'none', opacity: 0.72 }));
+    return nodes;
   }
 
   /* Draw one. Falls back family → sense → disc rather than throwing, because a
@@ -3863,17 +5255,26 @@
     const fn = fam[name];
     if (!fn) return MARKERS.sense.disc(c);
     const facing = (((Number(c.facing) || 0) % 360) + 360) % 360;
-    if (!facing) return fn(c);
+    if (c.device?.startsWith('device.')) c = { ...c, device: c.device.slice(7) };
+    if (family === 'fan' && name === 'caged' && c.device === 'hood') return wallHood(c, facing);
+    const stock = DEVICE_FACES[family + '.' + name];
+    const device = c.device;
+    if (stock && Object.prototype.hasOwnProperty.call(stock, device)) {
+      const nodes = deviceFace(c, stock[device]);
+      if (facing) nodes[0].attrs.transform = `rotate(${facing} ${c.cx} ${c.cy}) ` + nodes[0].attrs.transform;
+      return nodes;
+    }
+    if (!facing) return finishMarker(family, c, fn(c));
     const key = (MARKERS[family] ? family : 'sense') + ':' + name;
     if (!SELF_FACING.has(key)) {
       const at = (deg) => JSON.stringify(fn(Object.assign({}, c, { facing: deg })));
       SELF_FACING.set(key, at(0) !== at(90));
     }
-    if (SELF_FACING.get(key)) return fn(c);
+    if (SELF_FACING.get(key)) return finishMarker(family, c, fn(c));
     return [{
       tag: 'g',
       attrs: { transform: `rotate(${facing} ${c.cx} ${c.cy})` },
-      children: fn(Object.assign({}, c, { facing: 0 })),
+      children: finishMarker(family, c, fn(Object.assign({}, c, { facing: 0 }))),
     }];
   }
 
@@ -3888,9 +5289,31 @@
       { tag: 'line', attrs: { x1: 0, y1: -6.2, x2: 0, y2: -0.6, 'stroke-width': 1.7, 'stroke-linecap': 'round' } },
     ],
     bulb: () => [
-      { tag: 'path', attrs: { d: 'M 0 -6 A 4.4 4.4 0 0 1 2.6 1.6 L -2.6 1.6 A 4.4 4.4 0 0 1 0 -6 Z', fill: 'none', 'stroke-width': 1.4 } },
-      { tag: 'line', attrs: { x1: -2, y1: 3.4, x2: 2, y2: 3.4, 'stroke-width': 1.5, 'stroke-linecap': 'round' } },
-      { tag: 'line', attrs: { x1: -1.3, y1: 5.2, x2: 1.3, y2: 5.2, 'stroke-width': 1.5, 'stroke-linecap': 'round' } },
+      { tag: 'path', attrs: { d: 'M-2.3 3.6C-2.6 1.1 -5 1 -5 -2.1A5 5 0 0 1 5 -2.1C5 1 2.6 1.1 2.3 3.6ZM-1.6 6.6H1.6', fill: 'none', 'stroke-width': 1.8, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } },
+      { tag: 'path', attrs: { d: 'M-1.7 -2.2L0 -0.5L1.7 -2.2M0 -0.5V3.5', fill: 'none', 'stroke-width': 1.4, 'stroke-linecap': 'round' } },
+    ],
+    fan_light: () => [
+      { tag: 'path', attrs: { d: 'M-1.2 -1.8C-4.2 -5.6 -2.6 -8.2 1.3 -7.6C3.6 -7.2 1.7 -5.2 0.7 -2.1Z M2.2 -0.1C6.9 -0.8 8.4 1.8 5.9 4.9C4.4 6.7 3.7 4.1 1.5 1.7Z M-1 1.9C-2.7 6.4 -5.8 6.4 -7.2 2.7C-8 0.5 -5.4 1.1 -2.2 0.4Z', 'stroke-width': 0 } },
+      { tag: 'circle', attrs: { cx: 0, cy: 0, r: 2.4, fill: 'none', 'stroke-width': 1.6 } },
+    ],
+    string: () => [
+      { tag: 'path', attrs: { d: 'M-7 -4.6Q0 1 7 -4.6M-5.4 -3.5V0M0 -1.8V2.5M5.4 -3.5V0', fill: 'none', 'stroke-width': 1.6, 'stroke-linecap': 'round' } },
+      { tag: 'path', attrs: { d: 'M-7.5 1a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0 M-2.1 3.5a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0 M3.3 1a2.1 2.1 0 1 0 4.2 0a2.1 2.1 0 1 0 -4.2 0', 'stroke-width': 0 } },
+    ],
+    step_light: () => [
+      { tag: 'path', attrs: { d: 'M-6 5H-2V1H2V-3H6', fill: 'none', 'stroke-width': 2.2, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' } },
+      { tag: 'circle', attrs: { cx: -3.6, cy: -3.7, r: 2.3, 'stroke-width': 0 } },
+    ],
+    flood: () => [
+      { tag: 'path', attrs: { d: 'M-3.4 -6.2H3.4L5.6 -1.4H-5.6Z', 'stroke-width': 1.2, 'stroke-linejoin': 'round' } },
+      { tag: 'path', attrs: { d: 'M-3.7 1.7L-6 5M0 1.7V6.8M3.7 1.7L6 5', 'stroke-width': 1.9, 'stroke-linecap': 'round' } },
+    ],
+    pool_light: () => [
+      { tag: 'circle', attrs: { cx: 0, cy: -4, r: 3, 'stroke-width': 0 } },
+      { tag: 'path', attrs: { d: 'M-6.5 1.7Q-4.9 3.7 -3.3 1.7T0 1.7T3.3 1.7T6.5 1.7 M-5.2 5.1Q-3.9 7.1 -2.6 5.1T0 5.1T2.6 5.1T5.2 5.1', fill: 'none', 'stroke-width': 1.7, 'stroke-linecap': 'round' } },
+    ],
+    emergency: () => [
+      { tag: 'path', attrs: { d: 'M-5.6 5.5H5.6M-4.2 5.5L-3.7 0.8A3.7 3.7 0 0 1 3.7 0.8L4.2 5.5M0 -5.6V-7.5M-5 -3.2L-6.5 -4.7M5 -3.2L6.5 -4.7M0 0V2.5', fill: 'none', 'stroke-width': 1.8, 'stroke-linecap': 'round' } },
     ],
     snowflake: () => {
       const n = [];
@@ -3984,6 +5407,16 @@
     fanBlades: () => [
       { tag: 'circle', attrs: { cx: 0, cy: 0, r: 1.6, 'stroke-width': 0 } },
     ],
+    moon: () => [
+      { tag: 'path', attrs: { d: 'M2 -7A7 7 0 1 0 7 3A7 7 0 0 1 2 -7Z', fill: 'none', 'stroke-linejoin': 'round', 'stroke-width': 1.5 } },
+    ],
+    sun: () => [
+      { tag: 'circle', attrs: { cx: 0, cy: 0, r: 3.6, fill: 'none', 'stroke-width': 1.5 } },
+      { tag: 'path', attrs: { d: 'M0 -6V-8M0 6V8M-6 0H-8M6 0H8M4.2 4.2L5.6 5.6M-4.2 -4.2L-5.6 -5.6M4.2 -4.2L5.6 -5.6M-4.2 4.2L-5.6 5.6', 'stroke-linecap': 'round', 'stroke-width': 1.4 } },
+    ],
+    cloud: () => [
+      { tag: 'path', attrs: { d: 'M-4 5A3.5 3.5 0 0 1 -4.6 -2A5 5 0 0 1 5 -1A3 3 0 0 1 5 5Z', fill: 'none', 'stroke-width': 1.5 } },
+    ],
     dot: () => [{ tag: 'circle', attrs: { cx: 0, cy: 0, r: 2.4, 'stroke-width': 0 } }],
 
     /* The logic layer — automations, scenes, helpers. Nothing here is a thing
@@ -4060,9 +5493,77 @@
     }));
   }
 
+  /* Neutral highlights sit over the chosen scheme. One set of gradients
+   * serves the whole plan, without a filter surface per object. Standalone
+   * palette thumbnails and the low tier use the underlying drawing alone. */
+  function reliefDefs() {
+    const gradient = (id, radial, attrs, stops) => ({
+      tag: radial ? 'radialGradient' : 'linearGradient', attrs: { id, ...attrs },
+      children: stops.map(([offset, colour, opacity]) => ({ tag: 'stop',
+        attrs: { offset, 'stop-color': colour, 'stop-opacity': opacity } })),
+    });
+    const bright = '#fffaf0', dark = '#191628';
+    return [
+      gradient('fpsLens', true, { cx: '40%', cy: '33%', r: '68%' },
+        [[0, '#ffffff', 0.62], [0.42, '#ffffff', 0.08], [0.77, dark, 0.05], [0.94, dark, 0.23], [1, '#ffffff', 0.65]]),
+      gradient('fpsBowl', true, { cx: '54%', cy: '61%', r: '66%' },
+        [[0, '#ecfaff', 0.26], [0.43, '#a6d5e6', 0.14], [0.72, '#45778e', 0.18], [0.93, '#244258', 0.35], [1, '#24364c', 0.43]]),
+      gradient('fpsWater', false, { x2: '35%', y2: '100%' },
+        [[0, '#075e85', 0.59], [0.37, '#16aec4', 0.55], [0.49, '#80ede8', 0.47],
+          [0.53, '#35c5d3', 0.41], [0.82, '#218cb6', 0.56], [1, '#15577a', 0.7]]),
+      gradient('fpsChrome', false, { x2: '100%', y2: '20%' },
+        [[0, '#425667', 1], [0.25, '#c3d8df', 1], [0.4, '#ffffff', 1], [0.52, '#91a8b9', 1], [0.72, '#586d7e', 1], [1, '#e8f2f6', 1]]),
+      gradient('fpsCushion', true, { cx: '45%', cy: '39%', r: '66%' },
+        [[0, bright, 0.32], [0.56, bright, 0.08], [0.86, dark, 0.1], [1, dark, 0.31]]),
+      gradient('fpsFold', false, { x2: '0%', y2: '100%' },
+        [[0, bright, 0.44], [0.24, bright, 0.16], [0.8, dark, 0.05], [1, dark, 0.3]]),
+      gradient('fpsSurface', false, { x2: '55%', y2: '100%' },
+        [[0, bright, 0.26], [0.52, bright, 0.03], [1, dark, 0.16]]),
+      gradient('fpsCrown', true, { cx: '35%', cy: '29%', r: '69%' },
+        [[0, '#f1ff98', 0.48], [0.45, '#d6ed62', 0.04], [0.79, '#062916', 0.33], [1, '#061e15', 0.7]]),
+    ];
+  }
+
+  const RAISED = new Set(['bed', 'bunk', 'sofa', 'sectional', 'armchair', 'recliner',
+    'lift', 'appliance', 'screen', 'safe', 'filing_cabinet', 'workbench', 'pooja', 'crib',
+    'dressing_table', 'changing_table', 'ottoman', 'laundry_basket', 'ironing_board',
+    'table_dining', 'table_round', 'coffee_table', 'side_table', 'desk', 'nightstand',
+    'wardrobe', 'bookshelf', 'counter', 'island', 'tv_unit', 'console_table',
+    'oven', 'microwave', 'kitchen_trolley', 'wine_rack', 'bar_counter', 'bench', 'piano', 'chair',
+    'bathtub', 'basin', 'wc', 'bidet', 'fridge', 'washer', 'car', 'deck_chair', 'shed']);
+
   function furniture(name, c) {
     const fn = FURNITURE[name] || FURNITURE.rect;
-    return fn(c);
+    const nodes = fn(c);
+    if (!c.relief || !RAISED.has(name) || c.fill === 'transparent' || c.fill === 'none') return nodes;
+    const body = nodes[0];
+    if (!body || body.attrs.fill !== c.fill || body.attrs.transform || !['rect', 'circle', 'ellipse', 'path'].includes(body.tag)) return nodes;
+
+    const overlay = (fill, extra) => ({ tag: body.tag, attrs: { ...body.attrs, fill, stroke: 'none', ...extra } });
+    const d = Math.min(c.P.S(0.14), c.W / 10, c.H / 10);
+    /* Counter-rotate the cast offset so the ambient shadow always falls
+     * towards the bottom right, including on a turned sofa. */
+    const a = -num(c.p.rot, 0) * Math.PI / 180;
+    const dx = d * (0.65 * Math.cos(a) - Math.sin(a)), dy = d * (Math.cos(a) + 0.65 * Math.sin(a));
+    nodes.unshift({ ...overlay('#181521', { transform: `translate(${dx} ${dy})`, opacity: 0.19,
+      stroke: '#181521', 'stroke-width': d, 'stroke-linejoin': 'round' }), shadow: true });
+    const padded = name === 'armchair' || name === 'sofa';
+    nodes.splice(2, 0, overlay(padded ? 'url(#fpsCushion)' : 'url(#fpsSurface)'));
+    if (padded && (!c.p.variant || c.p.variant === 'straight' || c.p.variant === 'chesterfield')) {
+      const seats = name === 'armchair' ? 1 : sofaSeats(c);
+      const arm = name === 'armchair' ? c.W * 0.18 : c.p.variant === 'chesterfield'
+        ? Math.min(c.W * 0.17, c.P.S(0.85)) : Math.min(c.W * 0.14, c.P.S(0.7));
+      const w = (c.W - 2 * arm) / seats;
+      const back = name === 'armchair' ? c.H * 0.3 : Math.min(c.H * 0.3, c.P.S(0.7));
+      for (let i = 0; i < seats; i++) {
+        const x = c.X + arm + i * w;
+        nodes.splice(3, 0, { tag: 'rect', attrs: { x, y: c.Y + back, width: w,
+          height: c.H - back, rx: 4, fill: 'url(#fpsCushion)' } });
+        nodes.push({ tag: 'rect', attrs: { x, y: c.Y, width: w, height: back * 1.28,
+          rx: 3, fill: 'url(#fpsFold)', stroke: c.line, 'stroke-width': 0.7 } });
+      }
+    }
+    return nodes;
   }
 
   /* Furniture has no family/variant registry the way MARKERS does — one
@@ -4410,7 +5911,7 @@
   return {
     FURNITURE, ICONS, MARKERS, MARKER_DEFAULT, FURNITURE_VARIANTS,
     FURNITURE_VARIANT_SIZES, SWITCH_MAX_GANGS, SCHEMES,
-    furniture, icon, marker, variantsOf, furnitureVariantsOf, furnitureVariantSize, furnitureFront,
+    furniture, reliefDefs, icon, marker, variantsOf, furnitureVariantsOf, furnitureVariantSize, furnitureFront,
     resolveScheme, normaliseScheme, schemeList, schemeColour, contrastOn,
     names: {
       furniture: Object.keys(FURNITURE),

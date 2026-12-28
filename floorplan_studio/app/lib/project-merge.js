@@ -2,9 +2,7 @@
  * the project was written elsewhere after the editor loaded it — an MCP tool
  * call, a second tab. Shared by the editor and the suite.
  *
- * Without it the editor saved its whole, stale document over the newer one:
- * on 2026-09-13 an assistant turned the viewing deck's solar array three times
- * and an open editor put it back each time, silently.
+ * A stale editor must preserve concurrent edits to other objects.
  *
  * `base` is the copy the editor last had from the server, `mine` what it holds
  * now, `theirs` what the server holds now. A value only one side changed is

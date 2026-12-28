@@ -5,9 +5,9 @@ description: Draw and edit a Home Assistant floor plan through the Floorplan Stu
 
 # Floorplan Studio
 
-You are editing the **same project a human has open in the editor**. Every write
-saves immediately and their canvas updates live. There is no separate "apply"
-step and no draft copy.
+You are editing the **same project a human has open in the editor**. Writes
+save immediately. An idle editor updates live. Use `dryRun: true` on project
+edits to check a proposed change before it reaches their canvas.
 
 This file is the *how to work*. The MCP server is the *what is true right now*:
 it holds the project, the registries, and — through `list_entities` — the real
@@ -112,6 +112,9 @@ unbound), by free text `q`, or by `near: [x, y]` with `withinFt`. It returns
 whole objects by default; `fields: ["entity", "props.watt"]` projects a few
 dot paths, and `summary: true` gives an id/type/room/entity index. Every row
 carries its `floorId` and `id` — exactly what an edit takes.
+For more matches, repeat the query with `offset: nextOffset`. With `near`,
+all matches are ordered by distance before paging. If the `revision` changes
+between pages, refresh your search before patching.
 
 **An update is a patch, not a replacement.** `edit_collection` → `update`
 shallow-merges what you send, and `item.props` merges one level deeper, so
@@ -123,6 +126,24 @@ remove to several members of a collection, and `edit_batch` runs up to 200
 edit_collection calls as ONE read, one validation, one write and one editor
 refresh. A rejected entry names its index and writes nothing at all, so a
 batch never leaves the plan half-edited.
+
+**Check an edit before saving.** `edit_batch`, `edit_collection` and
+`edit_settings` accept `dryRun` and `ifRevision` at the top level. A dry run
+validates the result and returns warnings, proposed edits and the current
+project revision. It creates no backup and sends no editor update.
+
+```
+const query = find_objects({ collection: "items", floorId: "ground", ids: ["f3"] })
+const edit = { collection: "items", floorId: "ground", id: "f3",
+               op: "update", value: { props: { kelvin: 2700 } } }
+const trial = edit_collection({ ...edit, ifRevision: query.revision, dryRun: true })
+// Review the result before saving the same change.
+edit_collection({ ...edit, ifRevision: trial.revision })
+```
+
+If another save lands first, a guarded write is refused. Re-read the affected
+objects and reconsider the patch. The revision covers the project. Shared
+registry edits save immediately and have their own lifecycle.
 
 **You are not racing the human.** Every write here reads the project inside
 the same lock it writes under, so a save that lands while your edit is in
@@ -515,17 +536,32 @@ read it first and send it back whole. If a popup colour is hard to read and the
 report does NOT name a token for it, tell the human: that is a gap in the card
 and worth an issue, not a permanent override.
 
-**Generate the dashboard**
+**Generate or maintain the dashboard**
 
 ```
-preview_dashboard()      // always safe — writes nothing
-install_dashboard(...)   // only present if a human enabled it
+const options = { urlPath: "home-plan", includeHouse: true }
+const preview = preview_dashboard({ ...options, checkTarget: true })
+// Only after checking the report and getting authorization for this target
+install_dashboard({ ...options, previewId: preview.previewId })
 ```
 
-`preview_dashboard` reports any bound entity that does not exist, and any popup
-colour pair that is not readable. Fix those before installing: a typo'd sensor
-should fail the generate, not show up as a silent zero on a wall tablet, and a
-white-on-white light dot should not be found on somebody's phone.
+Review `validation`, `contrast` and `entities` before deployment. Only
+`entities.status: "checked"` confirms a successful lookup. An empty missing
+list when offline or unchecked proves nothing. `missing` lists unknown ids,
+`unavailable` lists existing bindings currently reporting unknown or
+unavailable, and `issues` gives up to five binding locations for each of
+the first 50 problems. Resolve problems with the person who owns the plan.
+
+`target.action` says whether the path would be created or updated. On update,
+check `sameProject` and confirm the intended target. A blocked, unknown or
+offline target gives no preview id. Keep every dashboard option the same
+when installing and omit the preview-only `checkTarget`. The id guards
+against changed local documents, options and remote dashboard configuration.
+It does not freeze live entity states. If refused, preview again and review
+the differences. A successful guarded install reports `previewChecked` and
+`verified`. Verification reads back the views and ownership stamp. If the
+read-back fails, a write may already have happened. Inspect the target before
+any retry.
 
 ## What this server will not do
 

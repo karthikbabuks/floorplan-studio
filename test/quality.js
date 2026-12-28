@@ -59,6 +59,25 @@ module.exports = function (ok) {
     const PS = require(path.join(APP, 'lib', 'plan-scene'));
     const themes = require(path.join(APP, 'defaults', 'themes.json'));
     const when = new Date('2026-09-21T21:40:00Z');
+    const opts = { states: S.statesFor(S.STILL), when: S.STILL.when, light: 'data', compositing: 'flat',
+      boundaries: require(path.join(APP, 'defaults', 'boundaries.json')), flooring: require(path.join(APP, 'defaults', 'flooring.json')) };
+    const draw = (lowDetail, reuse = null) => PS.build(S.project, S.floor, lib, themes.themes.frosted.plan, { ...opts, lowDetail, reuse });
+    const normal = draw(false), light = draw(true, normal), restored = draw(false, light);
+    const size = nodes => nodes.reduce((sum, n) => sum + 1 + size(n.children || []), 0);
+    const nodes = s => size(Object.values(s.layers).flat());
+    ok('low detail at least halves the demo scene node count', nodes(light) * 2 < nodes(normal), nodes(light) + ' / ' + nodes(normal));
+    ok('quality changes do not affect room counts, tap targets, or simulated light',
+      JSON.stringify(normal.roomLevels) === JSON.stringify(light.roomLevels)
+      && JSON.stringify(normal.light) === JSON.stringify(light.light)
+      && JSON.stringify(PS.hitTargets(S.floor, lib, normal.projector, opts.states, normal.chips))
+        === JSON.stringify(PS.hitTargets(S.floor, lib, light.projector, opts.states, light.chips)));
+    ok('switching quality restores the same surfaces and repeatable foliage',
+      PS.toSvg(normal) === PS.toSvg(restored) && !/fpsCushion|fpsCrown/.test(PS.toSvg(light))
+        && /url\(#fpsCushion\)/.test(PS.toSvg(normal)) && /url\(#fpsCrown\)/.test(PS.toSvg(normal)));
+    ok('a few granite wall tops do not keep a full slab of hidden speckles', size(normal.layers.boundaries) < 100);
+    const hedge = S.floor.items.find(i => i.type === 'hedge');
+    const leaves = normal.layers.furniture.filter(n => n.itemId === hedge.id);
+    ok('the long hedge uses a bounded set of green paths', leaves.length <= 5 && leaves.some(n => n.attrs.fill === '#527e42'));
     const stopsAt = (n) => {
       const sc = PS.build(S.project, S.floor, lib, themes.themes.frosted.plan, { states: S.statesFor(Object.assign({}, S.STILL, { when })),
         boundaries: require(path.join(APP, 'defaults', 'boundaries.json')), flooring: require(path.join(APP, 'defaults', 'flooring.json')),
