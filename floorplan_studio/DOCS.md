@@ -1,6 +1,6 @@
 # Floorplan Studio — usage
 
-## Getting started with 0.1.0
+## Getting started with 0.1.1
 
 Floorplan Studio is an experimental Home Assistant app. Try the
 [interactive demo](https://karthikbabuks.github.io/floorplan-studio/demo/)
@@ -502,9 +502,9 @@ The control surface is whichever design that room resolves to, with its
 brightness slider, per-type group buttons (`Spots 2/6`), individual lights with
 live colour swatches, and its devices.
 
-A partially lit fixture group switches on its remaining available members.
-Once all are on, a tap turns them off. **Pending** means the card is waiting
-for Home Assistant. **Unconfirmed** means the request failed or the state
+Tap a fixture group to turn all available lights on. If any are on, a tap
+turns them all off. While **Pending**, only that button waits for confirmation
+and any configured retries. **Unconfirmed** means the request failed or the state
 has yet to arrive. The count follows confirmed states.
 
 ### The overview cards

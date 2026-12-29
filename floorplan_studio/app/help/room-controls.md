@@ -37,10 +37,10 @@ visible. Hover to see the original name.
 
 ## Fixture groups
 
-Tap a group to switch its available lights on. If some are already on, the tap
-switches on the remaining lights. When all available lights are on, tapping
-switches them off. The count reflects confirmed states. **Pending** means the
-card is waiting for an update from Home Assistant. **Unconfirmed** means
+Tap a group to turn all available lights on. If even one is on, a tap turns
+them all off. The count reflects confirmed states. While **Pending**, that
+button waits for Home Assistant and any configured retries. Other controls
+remain available. **Unconfirmed** means
 the request failed or the state did not arrive in time. A late confirmation
 clears the message. This alone cannot tell you whether a radio command was
 lost. A relay and a light in the

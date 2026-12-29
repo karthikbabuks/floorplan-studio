@@ -356,11 +356,11 @@ const FIGURES = [
   },
   {
     id: 'fixture-group', topic: 'room-controls', after: 'Fixture groups', min: '10rem',
-    caption: 'Three downlights on separate switches. Tap the group once to light the remaining two. Tap again after confirmation to turn all three off.',
+    caption: 'Three downlights on separate switches. With one on, the first tap turns all three off. The next tap turns all three on.',
     cells: [
       { label: 'Start · 1 of 3 on', count: 1 },
-      { label: 'First tap · 3 of 3 on', count: 3 },
-      { label: 'Second tap · all off', count: 0 },
+      { label: 'First tap · all off', count: 0 },
+      { label: 'Second tap · 3 of 3 on', count: 3 },
     ],
     mini({ count }) {
       const states = {};

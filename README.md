@@ -11,7 +11,7 @@ and dashboard use the same renderer.
 [![Add repository to your Home Assistant instance](https://my.home-assistant.io/badges/supervisor_store.svg)](https://my.home-assistant.io/redirect/supervisor_store/?repository_url=https%3A%2F%2Fgithub.com%2Fkarthikbabuks%2Ffloorplan-studio)
 
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![App version](https://img.shields.io/badge/app-0.1.0-informational.svg)](floorplan_studio/CHANGELOG.md)
+[![App version](https://img.shields.io/badge/app-0.1.1-informational.svg)](floorplan_studio/CHANGELOG.md)
 [![Stage](https://img.shields.io/badge/stage-alpha-orange.svg)](#status)
 [![Tested](https://img.shields.io/badge/tested-on%20a%20real%20Home%20Assistant-2ea44f.svg)](#status)
 [![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen.svg)](THIRD_PARTY_NOTICES.md)
@@ -29,7 +29,13 @@ and dashboard use the same renderer.
 
 </div>
 
-## What's new in 0.1.0
+## What's new in 0.1.1
+
+Tap a fixture group to turn it off if even one light is on. If all are off,
+the tap turns them on. While the command and any retries are pending, only
+that group button pauses. Regenerate your dashboard after updating.
+
+## Highlights from 0.1.0
 
 ### Fixture overhaul
 
@@ -61,14 +67,13 @@ need a connection. Use **Jump to…** in a long inspector to reach a setting.
 Weather stays visible. Automatic room labels grow where space allows, and
 long action names wrap so you can read the difference between similar scenes.
 
-**Control a group.** Tap a partially lit group to turn on the remaining
-available lights. **Pending** means the card is waiting for confirmation.
-**Unconfirmed** means the request failed or timed out. Once all available
-lights are on, tap again to turn them off.
+**Control a group.** Tap to turn on all available lights. If even one is on,
+tap to turn them all off. While **Pending**, that button waits for confirmation
+and any configured retries. **Unconfirmed** means the request failed or timed out.
 
 | Start with one light on | First tap | Second tap |
 |:---:|:---:|:---:|
-| ![One of three downlights lit](docs/figures/fixture-group-1.svg) | ![All three downlights lit](docs/figures/fixture-group-2.svg) | ![All three downlights off](docs/figures/fixture-group-3.svg) |
+| ![One of three downlights lit](docs/figures/fixture-group-1.svg) | ![All three downlights off](docs/figures/fixture-group-2.svg) | ![All three downlights lit](docs/figures/fixture-group-3.svg) |
 
 ### Lighting, performance and automation
 
@@ -86,7 +91,7 @@ lights are on, tap again to turn them off.
 
 ## Status
 
-**0.1.0 is an experimental alpha.** The editor, dashboard generation and touch
+**0.1.1 is an experimental alpha.** The editor, dashboard generation and touch
 controls have been tested with Home Assistant OS. For a first installation,
 use a new dashboard path and keep a copy of your project.
 

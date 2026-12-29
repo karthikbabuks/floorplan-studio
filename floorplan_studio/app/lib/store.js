@@ -14,7 +14,7 @@ const fsp = fs.promises;
 const path = require('path');
 const { upgradeProject } = require('./project-upgrade');
 
-const VERSION = '0.1.0';
+const VERSION = '0.1.1';
 const DEFAULTS_DIR = path.join(__dirname, '..', 'defaults');
 const DATA_DIR = process.env.FPS_DATA_DIR || path.join(__dirname, '..', 'data');
 const registryListeners = new Set();

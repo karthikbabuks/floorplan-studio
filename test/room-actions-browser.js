@@ -73,20 +73,55 @@ const { chromium } = require('playwright');
         for (const id of ids) card._hass.states[id].state = 'on';
         card.render();
       }, ids);
-      await confirm('light.east', 'switch.relay');
-      await spots.tap();
-      assert.deepEqual((await calls()).slice(2), [['light', 'turn_on', { entity_id: ['light.west'] }]]);
-      await confirm('light.west');
-      await spots.tap();
-      assert.deepEqual((await calls()).slice(3).map(c => c[1]), ['turn_off', 'turn_off']);
+      await confirm('light.east');
+      assert(await spots.isDisabled());
+      await spots.dispatchEvent('click');
+      assert.equal((await calls()).length, 2);
       await panel.getByText('Preset — Early morning', { exact: true }).tap();
-      assert.deepEqual((await calls()).slice(5), [['scene', 'turn_on', { entity_id: 'scene.art_studio_0' }]]);
+      assert.deepEqual((await calls()).slice(2), [['scene', 'turn_on', { entity_id: 'scene.art_studio_0' }]]);
+      await spots.tap();
+      assert.deepEqual((await calls()).slice(3), [
+        ['light', 'turn_off', { entity_id: ['light.east', 'light.west'] }],
+        ['switch', 'turn_off', { entity_id: ['switch.relay'] }],
+      ]);
+      await page.evaluate(() => {
+        const card = window.demo.cards[1];
+        card._hass.states['light.east'].state = 'off';
+        card.render();
+      });
       await page.evaluate(() => {
         const card = window.demo.cards[1];
         card._hass.callService = () => Promise.reject(new Error('Simulated failure'));
       });
       await spots.tap();
       await page.waitForFunction(() => window.demo.cards[1].shadowRoot.textContent.includes('3 unconfirmed'));
+      // A retry belongs to the original tap, even with map pulses hidden.
+      await page.evaluate(() => {
+        const card = window.demo.cards[1];
+        Object.assign(card._config, { retries: 1, optimisticMs: 300, retryMs: 1000, pendingStyle: false });
+        window.calls = [];
+        card._hass.callService = (...args) => { window.calls.push(args); };
+      });
+      await spots.tap();
+      await page.waitForFunction(() => window.calls.length === 5);
+      assert(await spots.isDisabled());
+      await spots.dispatchEvent('click');
+      assert.equal((await calls()).length, 5);
+      await confirm('light.east', 'light.west', 'switch.relay');
+      assert(await spots.isEnabled());
+      // Without guesses, wait for both domain calls to finish.
+      await page.evaluate(() => {
+        const card = window.demo.cards[1];
+        card._config.optimistic = false;
+        window.finish = [];
+        card._hass.callService = () => new Promise(resolve => window.finish.push(resolve));
+      });
+      await spots.tap();
+      await spots.and(panel.locator(':disabled')).waitFor({ timeout: 1500 });
+      await page.evaluate(() => window.finish[0]());
+      assert(await spots.isDisabled());
+      await page.evaluate(() => window.finish[1]());
+      assert(await spots.isEnabled());
       const plug = await page.evaluate(() => {
         const card = window.demo.cards[1];
         card.closeControls();

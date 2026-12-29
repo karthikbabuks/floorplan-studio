@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- Tapping a fixture group turns all available lights off if even one is on.
+  When none are on, the tap turns them on.
+- A group button ignores repeat taps while its command and configured retries
+  are pending. Other controls stay available.
+
+Regenerate your dashboard and refresh the page to load the updated controls.
+
 ## 0.1.0
 
 **After updating**, open your saved project, preview the dashboard and

@@ -4,11 +4,17 @@ Draw your home's floor plan in the browser, bind rooms and devices to Home
 Assistant entities, and generate a live Lovelace dashboard from the same
 renderer that drew the plan.
 
-> **Experimental alpha · 0.1.0**
+> **Experimental alpha · 0.1.1**
 > [Try the demo](https://karthikbabuks.github.io/floorplan-studio/demo/) with
 > an invented house before installing. Use a new dashboard path for a first test.
 
-## What's new in 0.1.0
+## What's new in 0.1.1
+
+Tap a fixture group to turn it off if even one light is on. If all are off,
+the tap turns them on. While the command and any retries are pending, only
+that group button pauses. Regenerate your dashboard after updating.
+
+## Highlights from 0.1.0
 
 **Fixture overhaul.** All 20 lighting types distinguish on, off and unavailable.
 Fan, string, step, flood, pool and emergency lights have their own symbols.

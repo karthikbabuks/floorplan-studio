@@ -79,6 +79,7 @@ class FpsFloorplanCard extends HTMLElement {
     this._sig = null;
     this._hass = null;
     this._open = null;        // room id whose control surface is showing
+    this._groupSends = new Map();
     this._clock = null;
     this._layoutTop = null;
     this._resizeObserver = null;
@@ -213,6 +214,7 @@ class FpsFloorplanCard extends HTMLElement {
       for (const g of this._guesses.values()) clearTimeout(g.timer);
       this._guesses.clear();
     }
+    this._groupSends.clear();
     if (this._movingTimer) { clearTimeout(this._movingTimer); this._movingTimer = null; }
     if (this._resizeObserver) { this._resizeObserver.disconnect(); this._resizeObserver = null; }
     if (this._onWindowResize) {
@@ -516,12 +518,14 @@ class FpsFloorplanCard extends HTMLElement {
     for (const [id, g] of [...this._guesses]) {
       const real = states[id];
       const moved = real && real.state !== g.was;
+      // A mixed group sends off to every member, including those already off.
+      const alreadyThere = g.origin?.buttonKey && real?.state === g.state;
       /* With retries in play `until` is extended on every re-send, so it can no
        * longer retire a guess on its own — settleGuess owns that. This stays as
        * the backstop for the retries-off case, where it is the only clock. */
       const expired = now > g.until && g.tries >= g.max;
       if (expired && real && !moved && real.state !== g.state) this._unconfirmed?.set(id, g.state);
-      if (expired || moved) { clearTimeout(g.timer); this._guesses.delete(id); continue; }
+      if (expired || moved || alreadyThere) { clearTimeout(g.timer); this._guesses.delete(id); continue; }
       /* Keep the real attributes — brightness, colour, percentage — and change
        * only the state we are guessing about. A light told to turn on should
        * come up in its own last colour, not in the default. */
@@ -579,6 +583,10 @@ class FpsFloorplanCard extends HTMLElement {
      * attributes do not move with its state hit it: a switch, a fan that keeps
      * its speed while off. A lamp mostly escaped because its brightness moves. */
     parts.push('pending=' + [...this.pendingSet()].sort().join(','));
+    // Group buttons still need confirmation updates when map pulses are hidden.
+    for (const [id, guess] of this._guesses || []) {
+      if (guess.origin?.buttonKey) parts.push(guess.origin.buttonKey + '=' + id);
+    }
     return parts.join('|');
   }
 
@@ -1739,16 +1747,18 @@ class FpsFloorplanCard extends HTMLElement {
 
   // A downlight and a switched relay can share a fixture type. Each must
   // receive its own domain's service, once per distinct entity.
-  switchMembers(ids, on) {
+  switchMembers(ids, on, buttonKey) {
     const byDomain = new Map();
     for (const id of new Set(ids)) {
       const domain = id.split('.')[0];
       if (!byDomain.has(domain)) byDomain.set(domain, []);
       byDomain.get(domain).push(id);
     }
+    const sends = [];
     for (const [domain, entity_id] of byDomain) {
-      this.call(domain, on ? 'turn_on' : 'turn_off', { entity_id });
+      sends.push(this.call(domain, on ? 'turn_on' : 'turn_off', { entity_id }, buttonKey));
     }
+    return sends;
   }
 
   fixtureGroup(entities) {
@@ -1756,10 +1766,36 @@ class FpsFloorplanCard extends HTMLElement {
       const state = this._hass.states[id]?.state;
       return state && state !== 'unknown' && state !== 'unavailable';
     });
-    const off = available.filter(id => !this.isOn(id));
-    // A partial response leaves the next tap able to complete the group.
-    // Do not turn the bulbs that already answered back off.
-    return { on: available.length - off.length, available, off };
+    return { on: available.filter(id => this.isOn(id)).length, available };
+  }
+
+  // Popup nodes are replaced on state updates. Keep ownership on the card
+  // so another control targeting the same lights stays independent.
+  groupBusy(key, entities) {
+    return this._groupSends.has(key)
+      || entities.some(id => this._guesses?.get(id)?.origin?.buttonKey === key);
+  }
+
+  async toggleFixtureGroup(key, entities) {
+    if (this.groupBusy(key, entities)) return;
+    const { on, available } = this.fixtureGroup(entities);
+    if (!available.length) return;
+    const token = {};
+    this._groupSends.set(key, token);
+    try {
+      const sends = this.switchMembers(available, !on, key);
+      this._sig = null;
+      this.render();
+      await Promise.allSettled(sends);
+    } finally {
+      if (this._groupSends.get(key) === token) {
+        this._groupSends.delete(key);
+        if (!this.groupBusy(key, entities)) {
+          this._sig = null;
+          this.render();
+        }
+      }
+    }
   }
 
   /* Every entity a room-wide command actually has to reach.
@@ -1843,26 +1879,24 @@ class FpsFloorplanCard extends HTMLElement {
       if (!groups.length) return null;
       const row = document.createElement('div');
       row.className = 'fps-btns';
-      const pending = this.pendingSet();
       for (const g of groups) {
-        const { on, off, available } = this.fixtureGroup(g.entities);
+        const key = JSON.stringify([this._floor.id, room.id, cfg.sections.indexOf(section), g.type]);
+        const busy = this.groupBusy(key, g.entities);
+        const { on, available } = this.fixtureGroup(g.entities);
         const btn = document.createElement('button');
         btn.className = 'fps-btn' + (on ? ' on' : '');
         btn.type = 'button';
-        btn.disabled = !available.length;
-        const waiting = g.entities.filter(id => pending.has(id)).length;
+        btn.disabled = busy || !available.length;
+        const waiting = g.entities.filter(id => this._guesses?.get(id)?.origin?.buttonKey === key).length;
         const missing = g.entities.length - available.length;
         const delayed = available.filter(id => this._unconfirmed?.has(id)).length;
         btn.textContent = `${this.typeLabel(g.type)} ${on}/${g.entities.length}`
-          + (waiting ? ` · ${waiting} pending` : delayed ? ` · ${delayed} unconfirmed` : '')
+          + (waiting ? ` · ${waiting} pending` : busy ? ' · pending' : delayed ? ` · ${delayed} unconfirmed` : '')
           + (missing ? ` · ${missing} unavailable` : '');
-        btn.setAttribute('aria-busy', String(!!waiting));
-        btn.title = !available.length ? 'Unavailable' : off.length ? 'Turn on remaining lights' : 'Turn off lights';
-        btn.addEventListener('click', () => {
-          const current = this.fixtureGroup(g.entities);
-          const turnOn = current.off.length > 0;
-          this.switchMembers(turnOn ? current.off : current.available, turnOn);
-        });
+        btn.setAttribute('aria-busy', String(busy));
+        btn.title = !available.length ? 'Unavailable' : busy ? 'Waiting for Home Assistant'
+          : on ? 'Turn off lights' : 'Turn on lights';
+        btn.addEventListener('click', () => this.toggleFixtureGroup(key, g.entities));
         row.appendChild(btn);
       }
       wrap.appendChild(row);
@@ -2093,7 +2127,7 @@ class FpsFloorplanCard extends HTMLElement {
 
   /* Every service call in this card goes through here, which is what makes the
    * optimistic guess a single place rather than a flag on twenty call sites. */
-  call(domain, service, data) {
+  call(domain, service, data, buttonKey) {
     const ids = [].concat((data && data.entity_id) || []);
     /* One group tap used to redraw the whole plan once per light BEFORE
      * dispatching anything. Queue the guesses, send, then paint once. */
@@ -2105,7 +2139,7 @@ class FpsFloorplanCard extends HTMLElement {
       // request the desired state explicitly, never toggle a second time.
       const retry = service !== 'toggle' ? service : ['light', 'switch', 'fan', 'input_boolean'].includes(domain)
         ? 'turn_' + target : null;
-      const g = this.guess(id, target, retry ? { domain, service: retry, data } : null, true);
+      const g = this.guess(id, target, retry ? { domain, service: retry, data, buttonKey } : null, true);
       if (g) guesses.set(id, g);
     }
     const failed = () => {
@@ -2118,11 +2152,13 @@ class FpsFloorplanCard extends HTMLElement {
       this._sig = null;
       this.render();
     };
+    let sent;
     try {
-      const sent = this._hass.callService(domain, service, data);
-      if (sent?.catch) sent.catch(failed);
+      sent = this._hass.callService(domain, service, data);
+      if (sent?.catch) sent = sent.catch(failed);
     } catch { failed(); return; }
-    if (guesses.size) this.render();
+    if (guesses.size && !buttonKey) this.render();
+    return sent;
   }
 
   /* `view` is Home Assistant's own MoreInfoDialogParams key ('history',
